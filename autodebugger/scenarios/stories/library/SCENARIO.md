@@ -26,7 +26,7 @@ that is already out is lent again, which fails with `LendingException` wrapping
 database; returns are also stamped with the real `Instant.now()`, which no result depends on.
 
 **Ground truth.** `DatabaseLendingService.lend`, `DatabaseLendingService.giveBack` and
-`BranchFineCalculator.assess`. H2's messages quote an internal row key that depends on the order of
-concurrent inserts; comparisons between runs remove it.
+`BranchFineCalculator.assess`. The message of the database's exception is not logged (`_`), as for
+every library exception.
 
 **Complaint kinds.** `WRONG_FINE_<branch>`, `LENT_TWICE` (never expected).

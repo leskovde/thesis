@@ -59,14 +59,20 @@ public final class Text {
     return object(value);
   }
 
-  /** The throwable and its causes; stack traces are not part of it. */
+  /**
+   * The throwable and its causes, without stack traces. Messages are given only for the JDK's and
+   * the applications' own exceptions: a library may compose its message in {@code getMessage()}, so
+   * that no field holds it (H2 does, and adds internal row numbers).
+   */
   public static String thrown(Throwable thrown) {
     StringBuilder text = new StringBuilder("threw ");
     for (Throwable next = thrown; next != null; next = next.getCause()) {
       if (next != thrown) {
         text.append(" caused by ");
       }
-      text.append(next.getClass().getName()).append('(').append(of(next.getMessage())).append(')');
+      String type = next.getClass().getName();
+      boolean ours = type.startsWith("java.") || type.startsWith("org.example.");
+      text.append(type).append('(').append(ours ? of(next.getMessage()) : "_").append(')');
     }
     return text.toString();
   }

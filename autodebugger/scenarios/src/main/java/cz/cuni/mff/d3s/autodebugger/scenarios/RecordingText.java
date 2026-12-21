@@ -60,9 +60,12 @@ public final class RecordingText {
       if (previous != null) {
         text.append(" caused by ");
       }
+      // the same rule as the ground truth's: a library's message need not be in the field
+      boolean known =
+          throwable.type().startsWith("java.") || throwable.type().startsWith("org.example.");
       text.append(throwable.type())
           .append('(')
-          .append(value(snapshot, field(throwable, "detailMessage")))
+          .append(known ? value(snapshot, field(throwable, "detailMessage")) : "_")
           .append(')');
       previous = next;
       // a throwable without a cause refers to itself
