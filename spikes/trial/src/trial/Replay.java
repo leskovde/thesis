@@ -1,0 +1,7 @@
+package trial;
+import java.io.*; import java.lang.reflect.*; import java.util.*;
+/** Replays every captured call in a fresh JVM: args = calls.bin out.bin */
+public class Replay { @SuppressWarnings("unchecked") public static List<Call> read(String f) throws Exception { try(ObjectInputStream i=new ObjectInputStream(new BufferedInputStream(new FileInputStream(f)))){ i.readInt(); return (List<Call>)i.readObject(); } }
+  static Method find(String t) throws Exception { int h=t.indexOf('#'),p=t.indexOf('('); for(Method m:Snap.cls(t.substring(0,h)).getDeclaredMethods()) if(m.getName().equals(t.substring(h+1,p))&&org.objectweb.asm.Type.getMethodDescriptor(m).equals(t.substring(p))){ m.setAccessible(true); return m; } throw new NoSuchMethodException(t); }
+  public static String[] run(Call c,Snap.Graph g){ try{ Locale.setDefault(Locale.forLanguageTag(c.locale)); TimeZone.setDefault(TimeZone.getTimeZone(c.zone)); Method m=find(c.target); Object[] in=(Object[])Snap.load(g); Object[] args=(Object[])in[1]; Object r=null; Throwable t=null; try{ r=m.invoke(in[0],args); }catch(InvocationTargetException e){ t=e.getCause(); } return new String[]{Rec.out(r,t),Snap.text(Snap.save(in))}; }catch(Throwable e){ return new String[]{"REPLAY-ERROR "+e,""}; } }
+  public static void main(String[] a) throws Exception { TreeMap<Integer,String[]> o=new TreeMap<>(); for(Call c:read(a[0])) if(c.pre!=null&&c.skipped==null) o.put(c.id,run(c,c.pre)); try(ObjectOutputStream w=new ObjectOutputStream(new FileOutputStream(a[1]))){ w.writeObject(o);} System.exit(0);} }
