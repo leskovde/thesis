@@ -1,0 +1,114 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import net.bytebuddy.jar.asm.*;
+import org.jspecify.annotations.Nullable;
+
+/** A disposable application namespace. Only the bootstrap bridge is shared with the worker. */
+final class ApplicationLoader extends URLClassLoader {
+  private final Set<MethodRef> boundary;
+  private final Crossings crossings;
+  final Restore restore;
+
+  ApplicationLoader(URL[] urls, Set<MethodRef> boundary, List<Interaction> interactions)
+      throws ReflectiveOperationException {
+    super(urls, ClassLoader.getPlatformClassLoader());
+    this.boundary = boundary;
+    restore = new Restore(this);
+    crossings = new Crossings(interactions, restore);
+  }
+
+  Crossings crossings() {
+    return crossings;
+  }
+
+  @Override
+  protected Class<?> findClass(String name) throws ClassNotFoundException {
+    if (name.equals(Crossings.class.getName())) return Crossings.class;
+    URL resource = findResource(name.replace('.', '/') + ".class");
+    if (resource == null) throw new ClassNotFoundException(name);
+    try (InputStream input = resource.openStream()) {
+      byte[] bytes = rewrite(input.readAllBytes());
+      return defineClass(name, bytes, 0, bytes.length);
+    } catch (IOException e) {
+      throw new ClassNotFoundException(name, e);
+    }
+  }
+
+  private static final Handle BOOTSTRAP =
+      new Handle(
+          Opcodes.H_INVOKESTATIC,
+          Type.getInternalName(Crossings.class),
+          "bootstrap",
+          "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/invoke/CallSite;",
+          false);
+
+  private byte[] rewrite(byte[] bytes) {
+    ClassReader reader = new ClassReader(bytes);
+    ClassWriter writer = new ClassWriter(reader, 0);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9, writer) {
+          @Override
+          public MethodVisitor visitMethod(
+              int access,
+              String name,
+              String desc,
+              @Nullable String signature,
+              String @Nullable [] exceptions) {
+            return new MethodVisitor(
+                Opcodes.ASM9, super.visitMethod(access, name, desc, signature, exceptions)) {
+              @Override
+              public void visitMethodInsn(
+                  int opcode, String owner, String name, String desc, boolean itf) {
+                MethodRef ref = new MethodRef(owner.replace('/', '.'), name, desc);
+                if (!boundary.contains(ref) && !indirect(owner, name)) {
+                  super.visitMethodInsn(opcode, owner, name, desc, itf);
+                  return;
+                }
+                if (ref.isConstructor())
+                  throw new IllegalArgumentException("Unsupported crossing constructor " + ref);
+                boolean stat = opcode == Opcodes.INVOKESTATIC;
+                String site = stat ? desc : "(L" + owner + ";" + desc.substring(1);
+                super.visitInvokeDynamicInsn(
+                    name, site, BOOTSTRAP, ref.className(), desc, stat ? 1 : 0);
+              }
+
+              @Override
+              public void visitInvokeDynamicInsn(
+                  String name, String descriptor, Handle bootstrap, Object... args) {
+                check(bootstrap);
+                for (Object arg : args) check(arg);
+                super.visitInvokeDynamicInsn(name, descriptor, bootstrap, args);
+              }
+
+              @Override
+              public void visitLdcInsn(Object value) {
+                check(value);
+                super.visitLdcInsn(value);
+              }
+
+              private void check(Object value) {
+                if (value instanceof Handle h
+                    && h.getDesc().startsWith("(")
+                    && (boundary.contains(
+                            new MethodRef(h.getOwner().replace('/', '.'), h.getName(), h.getDesc()))
+                        || indirect(h.getOwner(), h.getName())))
+                  throw new IllegalArgumentException("Unsupported crossing handle " + h);
+              }
+            };
+          }
+        },
+        0);
+    return writer.toByteArray();
+  }
+
+  private static boolean indirect(String owner, String name) {
+    return (owner.equals("java/lang/reflect/Method") && name.equals("invoke"))
+        || (owner.equals("java/lang/reflect/Constructor") && name.equals("newInstance"))
+        || (owner.equals("java/lang/invoke/MethodHandle") && name.startsWith("invoke"))
+        || (owner.equals("java/lang/Thread") && name.equals("start"));
+  }
+}
