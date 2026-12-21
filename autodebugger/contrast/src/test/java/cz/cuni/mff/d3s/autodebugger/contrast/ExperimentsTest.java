@@ -15,10 +15,12 @@ import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -270,6 +272,41 @@ class ExperimentsTest {
     return new Count(count, false);
   }
 
+  // Test-only ablation. Reuse singleton observations when partitioning the same plan.
+  private static Count hybrid(
+      CallRecord source, CallRecord donor, Judgement target, Replay replay) {
+    assertEquals(new Replay.Observed(source.outcome()), replay.run(source));
+    Difference plan = Difference.between(source.before(), donor.before());
+    Map<List<Integer>, ContrastSearch.Verdict> cache = new HashMap<>();
+    Function<List<Integer>, ContrastSearch.Verdict> test =
+        indices ->
+            cache.computeIfAbsent(
+                indices,
+                subset -> {
+                  Snapshot before = plan.apply(subset);
+                  CallRecord changed =
+                      call(
+                          source.id(),
+                          source.method(),
+                          before,
+                          source.outcome(),
+                          source.interactions(),
+                          source.after());
+                  Replay.Result observation = replay.run(changed);
+                  return observation instanceof Replay.Observed actual
+                      ? target.judge(before, actual.outcome())
+                      : ContrastSearch.Verdict.NOT_COMPARABLE;
+                });
+    if (plan.edits().size() <= 8) {
+      for (int index : plan.indices()) {
+        if (test.apply(List.of(index)) == ContrastSearch.Verdict.HIT)
+          return new Count(1 + cache.size(), true);
+      }
+    }
+    Minimizer.Result result = new Minimizer(99 - cache.size(), test).minimize(plan.indices());
+    return new Count(1 + cache.size(), !result.indices().isEmpty());
+  }
+
   @Test
   void isolatesTheKnownTriggerOrReportsNoHit() {
     for (Case scenario : CASES) {
@@ -297,6 +334,13 @@ class ExperimentsTest {
           ContrastSearch.find(source, recording, target, replay, new Limits(100, 1, 100, 71));
       CallRecord donor = Donors.nearest(source, recording, target, 1, 100).get(0).call();
       Count naive = naive(source, donor, target, replay);
+      Count hybrid = hybrid(source, donor, target, replay);
+      assertEquals(!scenario.paths().isEmpty(), hybrid.hit());
+      System.out.printf(
+          "%s size=%d hybrid=%d%n",
+          scenario.name(),
+          Difference.between(source.before(), donor.before()).edits().size(),
+          hybrid.replays());
       System.out.printf(
           "%s search=%d %s naive=%d hit=%b%n",
           scenario.name(), found.trials().size(), found.status(), naive.replays(), naive.hit());

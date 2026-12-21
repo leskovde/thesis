@@ -71,17 +71,21 @@ From the Auto-Debugger root run `./gradlew spotlessApply check --console=plain` 
 `ExperimentsTest` prints counts in its Gradle test XML. Each case uses seed 71, 500 passing
 records, one failure, the nearest donor and a 100-replay limit. Both strategies count the
 baseline. Singleton search takes edits in plan order and stops at the first hit.
+The hybrid tries singletons first for plans of at most eight edits, then partitions
+with cached singleton observations. These counts exclude follow-up specificity trials.
 
-| Checkout case | Search replays | Singleton replays | Observed trigger |
-|---|---:|---:|---|
-| Shipping cache | 7 | 4 | `arg[0].sku` selects a cache entry from the wrong zone |
-| Tax truncation | 5 | 5 | `arg[0].cents` crosses a dollar boundary |
-| Empty cart | 7 | 7 | `arg[1][0]` inserted |
-| Aliased buffers | 4 | 2 | `arg[2]` separated from the source array |
-| Stale eligibility | 8 | 7 | `arg[0].policy.eligible` |
-| Handling fees | 13 | 8, no hit | Both `arg[0].zone` and `arg[0].packSize` |
-| Expired promotion | 20, no hit | 7, no hit | Only the fixed clock crossing affects the result |
+| Checkout case | Edits | Search | Singleton | Hybrid | Observed trigger |
+|---|---:|---:|---:|---:|---|
+| Shipping cache | 6 | 7 | 4 | 4 | `arg[0].sku` selects a cache entry from the wrong zone |
+| Tax truncation | 6 | 5 | 5 | 5 | `arg[0].cents` crosses a dollar boundary |
+| Empty cart | 8 | 7 | 7 | 7 | `arg[1][0]` inserted |
+| Aliased buffers | 7 | 4 | 2 | 2 | `arg[2]` separated from the source array |
+| Stale eligibility | 6 | 8 | 7 | 7 | `arg[0].policy.eligible` |
+| Handling fees | 7 | 13 | 8, no hit | 16 | Both `arg[0].zone` and `arg[0].packSize` |
+| Expired promotion | 6 | 20, no hit | 7, no hit | 20, no hit | Only the fixed clock crossing affects the result |
 
-These small examples test behaviour. They show no replay-count advantage on singleton causes.
+The hybrid saved three replays overall (61 versus 64) but increased the two-fault
+case from 13 to 16. It remains a test-only comparison. With a 13-replay budget,
+those extra probes could cost a minimality certificate. These small examples test behaviour. They show no replay-count advantage on singleton causes.
 The independent handling faults need two changes. The promotion case checks that a donor's
 clock cannot leak into a trial. No production JVM isolation or field performance was measured.
