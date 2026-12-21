@@ -26,7 +26,9 @@ public final class ContrastSearch {
     BASELINE,
     DONOR,
     OBSERVED_VALUE,
-    INVENTED
+    INVENTED,
+    CONTROL,
+    INVERSE
   }
 
   public record Trial(
@@ -53,9 +55,21 @@ public final class ContrastSearch {
     BASELINE_FAILED
   }
 
+  /** REVERSED is a paired observation on a second background, not a causal diagnosis. */
+  public enum Strength {
+    NONE,
+    FORWARD_ONLY,
+    REVERSED
+  }
+
   public record Result(Status status, Optional<Trial> best, List<Trial> trials) {
     public Result {
       trials = List.copyOf(trials);
+    }
+
+    public Strength strength() {
+      if (best.isEmpty()) return Strength.NONE;
+      return Specificity.reversed(best.get(), trials) ? Strength.REVERSED : Strength.FORWARD_ONLY;
     }
   }
 
@@ -97,8 +111,10 @@ public final class ContrastSearch {
     Optional<Trial> best = Optional.empty();
     Status status = Status.NO_HIT;
     if (limits.replays() == 1) return new Result(status, best, trials);
-    List<Donors.Ranked> nearest =
-        Donors.nearest(source, recording, target, limits.donors(), limits.maxDistance());
+    int count = limits.donors() == 0 ? 0 : Math.max(limits.donors(), Specificity.CANDIDATES);
+    List<Donors.Ranked> ranked =
+        Donors.nearest(source, recording, target, count, limits.maxDistance());
+    List<Donors.Ranked> nearest = ranked.subList(0, Math.min(limits.donors(), ranked.size()));
     if (nearest.isEmpty()) {
       var candidates = Neighbours.generate(source, recording, limits.seed()).iterator();
       while (trials.size() < limits.replays() && candidates.hasNext()) {
@@ -141,26 +157,44 @@ public final class ContrastSearch {
       }
       if (size == 1) break;
     }
+    if (best.isPresent() && limits.replays() - trials.size() >= 2)
+      Specificity.select(source.before(), best.get(), ranked).ifPresent(this::reverse);
     return new Result(status, best, trials);
   }
 
+  private void reverse(Specificity.Control experiment) {
+    CallRecord control = experiment.call();
+    OptionalLong id = OptionalLong.of(control.id());
+    Trial baseline = run(control, Origin.CONTROL, id, List.of(), control.before());
+    if (baseline.verdict() == Verdict.HIT
+        && baseline.replay() instanceof Replay.Observed actual
+        && OutcomeClass.exact().same(actual.outcome(), control.outcome())) {
+      run(control, Origin.INVERSE, id, List.of(experiment.inverse()), experiment.changed());
+    }
+  }
+
   private Trial run(Origin origin, OptionalLong donor, List<Edit> edits, Snapshot before) {
+    return run(source, origin, donor, edits, before);
+  }
+
+  private Trial run(
+      CallRecord context, Origin origin, OptionalLong donor, List<Edit> edits, Snapshot before) {
     CallRecord changed =
         new CallRecord(
-            source.id(),
-            source.parent(),
-            source.method(),
-            source.threadId(),
-            source.threadName(),
-            source.startNanos(),
-            source.durationNanos(),
-            source.caller(),
-            source.ambient(),
+            context.id(),
+            context.parent(),
+            context.method(),
+            context.threadId(),
+            context.threadName(),
+            context.startNanos(),
+            context.durationNanos(),
+            context.caller(),
+            context.ambient(),
             before,
-            source.interactions(),
-            source.outcome(),
-            source.after(),
-            source.losses());
+            context.interactions(),
+            context.outcome(),
+            context.after(),
+            context.losses());
     Replay.Result observation = replay.run(changed);
     Verdict verdict = Verdict.NOT_COMPARABLE;
     if (observation instanceof Replay.Observed observed && Donors.complete(observed.outcome()))

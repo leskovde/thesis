@@ -49,6 +49,7 @@ class ExperimentsTest {
   }
 
   private static int tax(Order order, int[] picked, int[] reserved) {
+    if (order.customer() == 0) return 0; // Tax-exempt account.
     return order.cents() / 100 * 10; // Loses the fractional dollar before rounding 10% tax.
   }
 
@@ -84,7 +85,11 @@ class ExperimentsTest {
   private record Case(String name, Checkout checkout, int expected, Set<String> paths) {}
 
   private static final Judgement TAX_REFERENCE =
-      Judgement.agreesWith(before -> result((Input.restore(before).order.cents() + 5) / 10));
+      Judgement.agreesWith(
+          before -> {
+            Order order = Input.restore(before).order;
+            return result(order.customer() == 0 ? 0 : (order.cents() + 5) / 10);
+          });
   private static final Case TAX = new Case("tax", ExperimentsTest::tax, 10, Set.of("arg[0].cents"));
   private static final Case EMPTY =
       new Case("first", ExperimentsTest::first, 0, Set.of("arg[1][0]"));
@@ -341,9 +346,22 @@ class ExperimentsTest {
           scenario.name(),
           Difference.between(source.before(), donor.before()).edits().size(),
           hybrid.replays());
+      long extra =
+          found.trials().stream()
+              .filter(
+                  t ->
+                      t.origin() == ContrastSearch.Origin.CONTROL
+                          || t.origin() == ContrastSearch.Origin.INVERSE)
+              .count();
       System.out.printf(
-          "%s search=%d %s naive=%d hit=%b%n",
-          scenario.name(), found.trials().size(), found.status(), naive.replays(), naive.hit());
+          "%s search=%d %s naive=%d hit=%b extra=%d strength=%s%n",
+          scenario.name(),
+          found.trials().size() - extra,
+          found.status(),
+          naive.replays(),
+          naive.hit(),
+          extra,
+          found.strength());
       assertEquals(scenario.paths().size() == 1, naive.hit());
       if (scenario.paths().isEmpty()) {
         assertEquals(Status.NO_HIT, found.status());
@@ -428,5 +446,86 @@ class ExperimentsTest {
       assertEquals(falseHit.before(), fallback.trials().get(1).before());
       assertEquals(ContrastSearch.Verdict.MISS, fallback.trials().get(1).verdict());
     }
+  }
+
+  @Test
+  void inverseUsesASecondContextAndNeverRetriesAContradiction() {
+    CallRecord source = taxRecord(1, 99, 1);
+    CallRecord donor = taxRecord(2, 100, 1);
+    CallRecord duplicate = taxRecord(3, 100, 1);
+    CallRecord exempt = taxRecord(4, 100, 0);
+    CallRecord taxable = taxRecord(5, 100, 2);
+    List<CallRecord> controls = List.of(donor, duplicate, taxable);
+    Limits limits = new Limits(8, 1, 10, 0);
+    List<Long> executed = new ArrayList<>();
+    Replay tracked =
+        c -> {
+          executed.add(c.id());
+          return adapter(TAX).run(c);
+        };
+    ContrastSearch.Result reversed =
+        ContrastSearch.find(source, controls, TAX_REFERENCE, tracked, limits);
+    assertEquals(List.of(1L, 1L, 5L, 5L), executed);
+    assertEquals(ContrastSearch.Strength.REVERSED, reversed.strength());
+    assertEquals(4, reversed.trials().size());
+    ContrastSearch.Trial inverse = reversed.trials().get(3);
+    assertEquals(
+        List.of(new Edit.Primitive("arg[0].cents", number(100), number(99))), inverse.edits());
+    assertEquals(taxRecord(5, 99, 2).before(), Input.restore(inverse.before()).snapshot());
+    assertEquals(ContrastSearch.Verdict.MISS, inverse.verdict());
+
+    ContrastSearch.Result persists =
+        ContrastSearch.find(
+            source, List.of(donor, exempt, taxable), TAX_REFERENCE, adapter(TAX), limits);
+    assertEquals(ContrastSearch.Strength.FORWARD_ONLY, persists.strength());
+    assertEquals(4, persists.trials().size());
+    assertEquals(4, persists.trials().get(3).donorId().orElseThrow());
+    assertEquals(ContrastSearch.Verdict.HIT, persists.trials().get(3).verdict());
+
+    ContrastSearch.Result limited =
+        ContrastSearch.find(source, controls, TAX_REFERENCE, adapter(TAX), new Limits(3, 1, 10, 0));
+    assertEquals(2, limited.trials().size());
+    assertEquals(ContrastSearch.Strength.FORWARD_ONLY, limited.strength());
+    Replay blocked =
+        c ->
+            c.id() == 5 && Input.restore(c.before()).order.cents() == 99
+                ? new Replay.NotComparable("crossing mismatch")
+                : adapter(TAX).run(c);
+    ContrastSearch.Result unknown =
+        ContrastSearch.find(source, controls, TAX_REFERENCE, blocked, limits);
+    assertEquals(ContrastSearch.Strength.FORWARD_ONLY, unknown.strength());
+    assertEquals(new Replay.NotComparable("crossing mismatch"), unknown.trials().get(3).replay());
+  }
+
+  @Test
+  void losingComparabilityOrThrowingAnUnrelatedExceptionCannotConfirmTransfer() {
+    CallRecord source = taxRecord(1, 99, 1);
+    List<CallRecord> recording = List.of(taxRecord(2, 100, 1), taxRecord(3, 100, 2));
+    Limits limits = new Limits(8, 1, 10, 0);
+    Replay brokenControl =
+        c -> c.id() == 3 ? new Replay.NotComparable("control unavailable") : adapter(TAX).run(c);
+    ContrastSearch.Result blocked =
+        ContrastSearch.find(source, recording, TAX_REFERENCE, brokenControl, limits);
+    assertEquals(ContrastSearch.Strength.FORWARD_ONLY, blocked.strength());
+    assertEquals(3, blocked.trials().size());
+    assertEquals(ContrastSearch.Origin.CONTROL, blocked.trials().get(2).origin());
+
+    Outcome thrown = record(EMPTY, 0, new Random(1)).outcome();
+    Replay unrelated =
+        c ->
+            c.id() == 3 && Input.restore(c.before()).order.cents() == 99
+                ? new Replay.Observed(thrown)
+                : adapter(TAX).run(c);
+    ContrastSearch.Result changed =
+        ContrastSearch.find(source, recording, TAX_REFERENCE, unrelated, limits);
+    assertEquals(ContrastSearch.Verdict.MISS, changed.trials().get(3).verdict());
+    assertEquals(ContrastSearch.Strength.FORWARD_ONLY, changed.strength());
+
+    Judgement abstain = Judgement.agreesWith(before -> new Outcome.Unfinished());
+    ContrastSearch.Result unknown =
+        ContrastSearch.find(source, recording, abstain, adapter(TAX), limits);
+    assertEquals(Status.BASELINE_FAILED, unknown.status());
+    assertEquals(ContrastSearch.Strength.NONE, unknown.strength());
+    assertTrue(unknown.trials().isEmpty());
   }
 }

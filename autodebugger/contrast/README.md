@@ -47,6 +47,46 @@ target, assuming deterministic replay. A singleton uses the reproduced baseline 
 `NO_HIT` covers only the candidates tried. Search can miss smaller or disjoint causes.
 An input contrast identifies a trigger. It cannot establish a source-level defect by itself.
 
+## Specificity across two inputs
+
+A passing input might simply avoid the failing branch. Test whether the same value
+transition separates the classes against a second background. This costs at most two
+replays from the unused budget and leaves search minimality unchanged.
+
+For a donor hit with one primitive field or argument edit, look among the first 16 ranked
+calls within the distance cutoff, independently of how many plans were searched. Choose
+the first different donor ID with a different input from the forward hit that permits the
+exact inverse at the same path and primitive type. Use a unique inverse in the control-to-source
+difference and require that applying it alone yields a different input from the source.
+This avoids counting the original pair twice. Skip synthetic, structural and multi-edit
+hits because a portable inverse would require additional matching assumptions.
+
+Replay the selected control unchanged using **its own** ambient state and crossing tape.
+Only if it reproduces its recorded outcome class and is judged HIT, replay it again with
+the inverse. Keep both trials including negative and incomparable observations. Never
+try another control after seeing a response. If fewer than two replays remain, skip the pair.
+
+Given the judgement, verify the following from the trials. The verdict of each observed
+execution uses its own before-state. Incomparable trials cannot witness either class.
+
+- `NONE` means no accepted forward pair.
+- `FORWARD_ONLY` means a reproduced source MISS and an accepted HIT on an edited source,
+  without a qualifying second pair. Inspect the final trials to distinguish missing evidence
+  from an inverse that still passes. The chosen HIT is the first shortest hit in the selected
+  plan. For a singleton the search stops at the first one.
+- `REVERSED` requires the forward pair plus trailing CONTROL and INVERSE trials with the
+  same control ID, different from the forward donor. Recompute both within-pair differences.
+  They must each be exactly one primitive edit on the same path with swapped endpoints.
+  The two HIT inputs must be canonically distinct, as must the two MISS inputs. CONTROL
+  must be HIT and INVERSE must be MISS. The two misses must both return or both throw
+  the same exception type. A new exception cannot corroborate a wrong return.
+
+The finding concerns two observed backgrounds. It cannot distinguish a defect from a
+reliable way to avoid one, identify the faulty line, or estimate a population frequency.
+In particular, changing 99 to 100 cents avoids truncation. Reversing this edit on a
+second taxable account exposes disagreement again. The same inverse on a tax-exempt
+account preserves agreement and gives only forward evidence.
+
 ## Graph and replay contract
 
 `Difference.between(a,b).apply(indices)` uses stable zero-based edit indices. Matching pairs
@@ -58,9 +98,9 @@ of matched objects unless independently edited and drops unreachable objects. Ap
 edits reconstructs the donor up to canonical equivalence. There may be shorter alignments.
 
 A snapshot can be structurally valid but violate JVM types, container constraints or program
-invariants. The replay adapter must reject failed reconstruction. Only the source's `before`
+invariants. The replay adapter must reject failed reconstruction. Only the replayed record's `before`
 changes. Its recorded outcome and after-state are historical. The adapter runs each experiment
-in isolation and supplies the source's recorded crossing responses and effects in order, only
+in isolation and supplies that record's crossing responses and effects in order, only
 for identical methods and canonically equal arguments. Changed, extra, missing or incomplete
 crossings yield `Replay.NotComparable` with a reason. No real external effects are allowed.
 The module supplies the port. The in-process checkout adapter is test-only.
@@ -69,7 +109,7 @@ The module supplies the port. The in-process checkout adapter is test-only.
 
 From the Auto-Debugger root run `./gradlew spotlessApply check --console=plain` with JDK 21.
 `ExperimentsTest` prints counts in its Gradle test XML. Each case uses seed 71, 500 passing
-records, one failure, the nearest donor and a 100-replay limit. Both strategies count the
+records, one failure, the nearest donor and a 100-replay limit. All strategies count the
 baseline. Singleton search takes edits in plan order and stops at the first hit.
 The hybrid tries singletons first for plans of at most eight edits, then partitions
 with cached singleton observations. These counts exclude follow-up specificity trials.
@@ -83,6 +123,10 @@ with cached singleton observations. These counts exclude follow-up specificity t
 | Stale eligibility | 6 | 8 | 7 | 7 | `arg[0].policy.eligible` |
 | Handling fees | 7 | 13 | 8, no hit | 16 | Both `arg[0].zone` and `arg[0].packSize` |
 | Expired promotion | 6 | 20, no hit | 7, no hit | 20, no hit | Only the fixed clock crossing affects the result |
+
+Specificity added two replays each for tax and stale eligibility, both REVERSED.
+Shipping had no eligible control among the first 16. The structural and two-edit
+cases remained FORWARD_ONLY. The clock case had strength NONE.
 
 The hybrid saved three replays overall (61 versus 64) but increased the two-fault
 case from 13 to 16. It remains a test-only comparison. With a 13-replay budget,
