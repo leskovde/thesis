@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -82,12 +81,15 @@ class ExperimentsTest {
 
   private record Case(String name, Checkout checkout, int expected, Set<String> paths) {}
 
+  private static final Judgement TAX_REFERENCE =
+      Judgement.agreesWith(before -> result((Input.restore(before).order.cents() + 5) / 10));
+  private static final Case TAX = new Case("tax", ExperimentsTest::tax, 10, Set.of("arg[0].cents"));
   private static final Case EMPTY =
       new Case("first", ExperimentsTest::first, 0, Set.of("arg[1][0]"));
   private static final List<Case> CASES =
       List.of(
           new Case("shipping", ExperimentsTest::shipping, 500, Set.of("arg[0].sku")),
-          new Case("tax", ExperimentsTest::tax, 10, Set.of("arg[0].cents")),
+          TAX,
           EMPTY,
           new Case("copy", ExperimentsTest::copy, 8, Set.of("arg[2]")),
           new Case("discount", ExperimentsTest::discount, 10, Set.of("arg[0].policy.eligible")),
@@ -247,8 +249,7 @@ class ExperimentsTest {
 
   private record Count(int replays, boolean hit) {}
 
-  private static Count naive(
-      CallRecord source, CallRecord donor, Predicate<Outcome> target, Replay replay) {
+  private static Count naive(CallRecord source, CallRecord donor, Judgement target, Replay replay) {
     assertEquals(new Replay.Observed(source.outcome()), replay.run(source));
     int count = 1;
     Difference plan = Difference.between(source.before(), donor.before());
@@ -263,7 +264,8 @@ class ExperimentsTest {
               source.after());
       count++;
       if (replay.run(changed) instanceof Replay.Observed observation
-          && target.test(observation.outcome())) return new Count(count, true);
+          && target.judge(changed.before(), observation.outcome()) == ContrastSearch.Verdict.HIT)
+        return new Count(count, true);
     }
     return new Count(count, false);
   }
@@ -273,14 +275,21 @@ class ExperimentsTest {
     for (Case scenario : CASES) {
       Random random = new Random(71);
       CallRecord source = record(scenario, 0, random);
-      Predicate<Outcome> target =
-          OutcomeClass.expected(result(scenario.expected())::equals)
-              .like(result(scenario.expected()));
-      assertFalse(target.test(source.outcome()), scenario.name());
+      Judgement target =
+          scenario.name().equals("tax")
+              ? TAX_REFERENCE
+              : Judgement.outcome(result(scenario.expected())::equals);
+      assertEquals(
+          ContrastSearch.Verdict.MISS,
+          target.judge(source.before(), source.outcome()),
+          scenario.name());
       List<CallRecord> recording = new ArrayList<>();
       for (int i = 1; i <= 500; i++) {
         CallRecord passing = record(scenario, i, random);
-        assertTrue(target.test(passing.outcome()), scenario.name());
+        assertEquals(
+            ContrastSearch.Verdict.HIT,
+            target.judge(passing.before(), passing.outcome()),
+            scenario.name());
         recording.add(passing);
       }
       Replay replay = adapter(scenario);
@@ -322,5 +331,58 @@ class ExperimentsTest {
             new Limits(30, 1, 100, 9));
     assertEquals(Status.ONE_MINIMAL, found.status());
     assertEquals("arg[1][0]", found.best().orElseThrow().edits().get(0).path());
+  }
+
+  private static CallRecord taxRecord(int id, int cents, int customer) {
+    Input input =
+        new Input(
+            new Order(1, customer, 1, 7, cents, 1, 1, new Policy(true)),
+            new int[] {0},
+            new int[] {0});
+    MethodRef method =
+        new MethodRef(
+            ExperimentsTest.class.getName(),
+            "tax",
+            "(" + Order.class.descriptorString() + "[I[I)I");
+    Snapshot before = input.snapshot();
+    return call(id, method, before, execute(TAX, input, List.of()), List.of());
+  }
+
+  @Test
+  void aFixedExpectedTaxAcceptsAnotherWrongAnswer() {
+    CallRecord source = taxRecord(1, 99, 1);
+    CallRecord misleading = taxRecord(2, 150, 1);
+    CallRecord correct = taxRecord(3, 200, 1);
+    List<CallRecord> recording = List.of(misleading, correct);
+    Limits limits = new Limits(8, 1, 10, 0);
+    ContrastSearch.Result fixed =
+        ContrastSearch.find(
+            source, recording, Judgement.outcome(result(10)::equals), adapter(TAX), limits);
+    ContrastSearch.Trial falseHit = fixed.best().orElseThrow();
+    assertEquals(150, Input.restore(falseHit.before()).order.cents());
+    assertEquals(new Replay.Observed(result(10)), falseHit.replay());
+    assertEquals(ContrastSearch.Verdict.MISS, TAX_REFERENCE.judge(falseHit.before(), result(10)));
+
+    assertEquals(
+        List.of(new Donors.Ranked(correct, 1)),
+        Donors.nearest(source, recording, TAX_REFERENCE, 2, 10));
+    Judgement invariant =
+        Judgement.invariant(
+            (before, outcome) ->
+                outcome.equals(result((Input.restore(before).order.cents() + 5) / 10)));
+    for (Judgement oracle : List.of(TAX_REFERENCE, invariant)) {
+      ContrastSearch.Result checked =
+          ContrastSearch.find(source, recording, oracle, adapter(TAX), limits);
+      ContrastSearch.Trial hit = checked.best().orElseThrow();
+      assertEquals(200, Input.restore(hit.before()).order.cents());
+      assertEquals(new Replay.Observed(result(20)), hit.replay());
+      // The wrong donor remains available as an observed mutation. Rejudge the actual replay.
+      ContrastSearch.Result fallback =
+          ContrastSearch.find(
+              source, List.of(misleading), oracle, adapter(TAX), new Limits(2, 1, 10, 0));
+      assertEquals(Status.NO_HIT, fallback.status());
+      assertEquals(falseHit.before(), fallback.trials().get(1).before());
+      assertEquals(ContrastSearch.Verdict.MISS, fallback.trials().get(1).verdict());
+    }
   }
 }

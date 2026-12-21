@@ -1,15 +1,13 @@
 package cz.cuni.mff.d3s.autodebugger.contrast;
 
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
-import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.function.Predicate;
 
-/** A single search uses a deterministic replay port and a pure predicate on complete outcomes. */
+/** A single search uses a deterministic replay port and a pure judgement on complete executions. */
 public final class ContrastSearch {
   public record Limits(int replays, int donors, long maxDistance, long seed) {
     public Limits {
@@ -62,13 +60,12 @@ public final class ContrastSearch {
   }
 
   private final CallRecord source;
-  private final Predicate<Outcome> target;
+  private final Judgement target;
   private final Replay replay;
   private final Limits limits;
   private final List<Trial> trials = new ArrayList<>();
 
-  private ContrastSearch(
-      CallRecord source, Predicate<Outcome> target, Replay replay, Limits limits) {
+  private ContrastSearch(CallRecord source, Judgement target, Replay replay, Limits limits) {
     this.source = source;
     this.target = target;
     this.replay = replay;
@@ -78,7 +75,7 @@ public final class ContrastSearch {
   public static Result find(
       CallRecord source,
       List<CallRecord> recording,
-      Predicate<Outcome> target,
+      Judgement target,
       Replay replay,
       Limits limits) {
     return new ContrastSearch(source, target, replay, limits).search(recording);
@@ -87,7 +84,10 @@ public final class ContrastSearch {
   private Result search(List<CallRecord> recording) {
     if (!Donors.complete(source))
       return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
-    if (target.test(source.outcome()))
+    Verdict original = target.judge(source.before(), source.outcome());
+    if (original == Verdict.NOT_COMPARABLE)
+      return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
+    if (original == Verdict.HIT)
       throw new IllegalArgumentException("source already in target class");
     Trial baseline = run(Origin.BASELINE, OptionalLong.empty(), List.of(), source.before());
     if (baseline.verdict() != Verdict.MISS
@@ -164,7 +164,7 @@ public final class ContrastSearch {
     Replay.Result observation = replay.run(changed);
     Verdict verdict = Verdict.NOT_COMPARABLE;
     if (observation instanceof Replay.Observed observed && Donors.complete(observed.outcome()))
-      verdict = target.test(observed.outcome()) ? Verdict.HIT : Verdict.MISS;
+      verdict = target.judge(before, observed.outcome());
     Trial trial = new Trial(origin, donor, edits, before, observation, verdict);
     trials.add(trial);
     return trial;

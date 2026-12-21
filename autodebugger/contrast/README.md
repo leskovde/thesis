@@ -1,11 +1,26 @@
 # Contrast
 
 `ContrastSearch.find(source, recording, target, replay, limits)` searches one session.
-The recording can contain unrelated methods and failures. Supply a pure target predicate,
-for example `Outcome.Returned.class::isInstance` for recovery from a throw,
-`OutcomeClass.exact().like(failure.outcome())` to recreate a particular exception type,
-or a check on the returned value. Exact returns use canonical graph equality.
-`OutcomeClass.expected(condition)` partitions complete outcomes by a user-defined condition.
+The recording can contain unrelated methods and failures. The same deterministic `Judgement` sees each recorded donor's own input and outcome,
+and each replay's actual input and observed outcome. It must ignore graph numbering.
+It can abstain with `NOT_COMPARABLE` outside its domain. Abstentions cannot qualify
+a donor, validate a baseline or certify that deleting an edit loses the target.
+
+- With an invariant, use `Judgement.invariant((before, outcome) -> ...)`. A hit establishes
+  satisfaction of that invariant on that input. A necessary condition can miss other errors.
+- With a pure reference or proposed fix, use `Judgement.agreesWith(before -> ...)`. This tests
+  agreement on that input, using canonical return equality or equal exception type.
+  An incomplete reference abstains. Agreement alone cannot establish reference correctness.
+  The caller supplies reference evaluation. Budget counts calls to the replay port only.
+- Without an oracle, `Judgement.outcome(Outcome.Returned.class::isInstance)` tests for normal
+  return and `OutcomeClass.exact().like(failure.outcome())` can test for a specific throw.
+  These support behavioural distinctions only. There is no default notion of a correct return.
+
+In the tax regression, the failure at 99 cents returns 0 instead of 10. A fixed target of 10
+accepts the edit to 150 cents even though the correct tax there is 15. Both the invariant and
+the reference exclude that donor and reject the same edit when replayed as a synthetic
+neighbour. They accept 200 cents yielding 20. This demonstrates agreement at the new input,
+without locating the faulty arithmetic.
 
 ## What a result supports
 
