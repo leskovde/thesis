@@ -6,6 +6,7 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import org.example.billing.sim.BillingWorkload;
@@ -19,6 +20,8 @@ import org.example.warehouse.sim.WarehouseWorkload;
  * error. The process ends when its input closes, so it cannot outlive whoever started it.
  */
 public final class Launcher {
+  private static final Duration GRACE = Duration.ofSeconds(5);
+
   private Launcher() {}
 
   public static void main(String[] args) throws Exception {
@@ -93,7 +96,14 @@ public final class Launcher {
               } catch (IOException e) {
                 System.err.println("control channel broke: " + e);
               }
-              // halt, not exit: a hung workload must not keep an abandoned process alive
+              // Leave properly if possible, so that shutdown hooks (an attached agent's too) run.
+              // A hung workload must not keep an abandoned process alive, hence the halt.
+              commands.add("stop");
+              try {
+                Thread.sleep(GRACE.toMillis());
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
               Runtime.getRuntime().halt(2);
             },
             "control");

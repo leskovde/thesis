@@ -36,6 +36,14 @@ class HarnessTest {
   }
 
   @Test
+  void aStoppedTargetExitsNormallySoThatShutdownHooksRun() throws InterruptedException {
+    try (RunningTarget target = Launch.of(Scenario.LIBRARY, Variant.BUGGY).start()) {
+      target.startWorkload();
+      assertTrue(target.stopCleanly(), target::log);
+    }
+  }
+
+  @Test
   void theSeedChangesTheWorkload() {
     assertTrue(!run(1).equals(run(2)));
   }

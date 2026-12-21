@@ -21,7 +21,12 @@ final class ScenarioRuns {
   }
 
   static Observed observe(Scenario scenario, Variant variant, int jdk) {
-    try (RunningTarget target = Launch.of(scenario, variant).on(Jdk.of(jdk)).start()) {
+    try (RunningTarget target =
+        Launch.of(scenario, variant)
+            .on(Jdk.of(jdk))
+            // short-lived JVMs side by side: the optimising compiler would not pay off
+            .withJvmOptions("-XX:TieredStopAtLevel=1")
+            .start()) {
       target.run(OPERATIONS);
       List<GroundTruthCall> calls = target.groundTruth();
       return new Observed(

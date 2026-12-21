@@ -119,6 +119,12 @@ public final class RunningTarget implements AutoCloseable {
     }
   }
 
+  /** Sends {@code stop} and waits; true if the target left by itself with status 0. */
+  boolean stopCleanly() throws InterruptedException {
+    commands.println("stop");
+    return process.waitFor(30, TimeUnit.SECONDS) && process.exitValue() == 0;
+  }
+
   /** Closes the control channel, as happens when the controlling process dies. */
   void abandon() {
     commands.close();

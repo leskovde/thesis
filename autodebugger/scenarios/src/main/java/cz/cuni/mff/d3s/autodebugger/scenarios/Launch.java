@@ -62,8 +62,7 @@ public record Launch(
       command.add("-Duser.timezone=UTC");
       command.add("-Duser.language=en");
       command.add("-Duser.country=US");
-      command.add("-Xmx192m");
-      command.add("-XX:TieredStopAtLevel=1");
+      command.add("-Xmx256m");
       command.addAll(jvmOptions);
       command.add("-cp");
       command.add(
