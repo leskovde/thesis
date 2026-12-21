@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import org.example.billing.sim.BillingWorkload;
 import org.example.shop.sim.ShopWorkload;
 
 /**
@@ -26,7 +27,7 @@ public final class Launcher {
     System.setOut(System.err);
     BlockingQueue<String> commands = commands();
     try (Journal journal = new Journal(directory);
-        Workload workload = create(scenario, seed, journal)) {
+        Workload workload = create(scenario, seed, directory, journal)) {
       replies.println("ready");
       serve(workload, journal, commands, replies);
     }
@@ -34,9 +35,11 @@ public final class Launcher {
     System.exit(0);
   }
 
-  private static Workload create(String scenario, long seed, Journal journal) throws Exception {
+  private static Workload create(String scenario, long seed, Path directory, Journal journal)
+      throws Exception {
     return switch (scenario) {
       case "shop" -> new ShopWorkload(seed, journal);
+      case "billing" -> new BillingWorkload(seed, journal, directory);
       default -> throw new IllegalArgumentException("unknown scenario " + scenario);
     };
   }

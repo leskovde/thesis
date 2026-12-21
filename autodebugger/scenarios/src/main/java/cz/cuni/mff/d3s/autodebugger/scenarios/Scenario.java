@@ -4,7 +4,8 @@ import java.util.Locale;
 
 /** A target application; its story is in {@code stories/<id>/SCENARIO.md}. */
 public enum Scenario {
-  SHOP;
+  SHOP,
+  BILLING;
 
   public String id() {
     return name().toLowerCase(Locale.ROOT);
