@@ -11,7 +11,6 @@ include("runner")
 include("analyzer-disl")
 include("analyzer-common")
 include("analyzer-java")
-include("intellij-plugin")
 include("test-utils")
 
 // Conditionally include demo subproject
@@ -21,7 +20,6 @@ if (settings.extra.has("includeDemo") || providers.gradleProperty("includeDemo")
 
 pluginManagement {
     repositories {
-        maven("https://oss.sonatype.org/content/repositories/snapshots/")
         gradlePluginPortal()
     }
 }

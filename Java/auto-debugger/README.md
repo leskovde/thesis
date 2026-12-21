@@ -8,7 +8,7 @@ The project extends existing approaches by integrating multiple test generation 
 
 Developed as part of academic research, this system demonstrates practical applications of dynamic analysis for test automation.
 The implementation leverages the DiSL framework for bytecode instrumentation.
-The technology stack includes Gradle for build automation, JUnit 5 for test execution, and IntelliJ Plugin SDK for IDE integration.
+The technology stack includes Gradle for build automation and JUnit 5 for test execution.
 
 The project aims to advance understanding of how runtime behavior analysis can complement traditional testing approaches, exploring the trade-offs between different generation strategies and investigating the practical challenges of automated test creation in real-world Java applications.
 
@@ -93,18 +93,6 @@ export DISL_HOME=/path/to/disl
 ```
 
 See `demo/README.md` for detailed instructions and troubleshooting.
-
-### IntelliJ Plugin Development
-
-To work with the IntelliJ plugin:
-
-```bash
-# Run IntelliJ IDEA with the plugin
-./gradlew :intellij-plugin:runIde
-
-# Build plugin distribution
-./gradlew :intellij-plugin:buildPlugin
-```
 
 ### Testing
 
@@ -248,14 +236,6 @@ Test execution components for compiling and running generated tests.
 - `TestRunner`: Interface for test execution
 - `JUnitTestRunner`: JUnit 5 test execution with instrumentation support
 - `TestCompiler`: Eclipse JDT-based compilation of generated test sources
-
-#### `intellij-plugin`
-IntelliJ IDEA plugin providing IDE integration with graphical configuration and execution.
-
-**Key Classes:**
-- `DebuggerToolWindowContent`: Main plugin UI with run configuration selection and method targeting
-- `DebuggerToolWindowFactory`: Tool window factory for IDE integration
-- Service classes for settings persistence, output management, and instrumentation coordination
 
 ## Interesting Test Examples
 

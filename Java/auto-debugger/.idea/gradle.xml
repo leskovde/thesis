@@ -14,7 +14,6 @@
             <option value="$PROJECT_DIR$/analyzer-java" />
             <option value="$PROJECT_DIR$/instrumentor-common" />
             <option value="$PROJECT_DIR$/instrumentor-java" />
-            <option value="$PROJECT_DIR$/intellij-plugin" />
             <option value="$PROJECT_DIR$/model-common" />
             <option value="$PROJECT_DIR$/model-java" />
             <option value="$PROJECT_DIR$/runner" />
