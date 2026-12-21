@@ -31,6 +31,16 @@ final class Calls {
 
   static CallRecord call(
       long id, MethodRef method, Snapshot before, Outcome outcome, List<Interaction> interactions) {
+    return call(id, method, before, outcome, interactions, before);
+  }
+
+  static CallRecord call(
+      long id,
+      MethodRef method,
+      Snapshot before,
+      Outcome outcome,
+      List<Interaction> interactions,
+      Snapshot after) {
     return new CallRecord(
         id,
         OptionalLong.empty(),
@@ -44,7 +54,7 @@ final class Calls {
         before,
         interactions,
         outcome,
-        before,
+        after,
         List.of());
   }
 }
