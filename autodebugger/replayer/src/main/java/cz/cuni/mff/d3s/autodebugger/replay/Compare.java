@@ -1,0 +1,78 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.util.*;
+import org.jspecify.annotations.Nullable;
+
+final class Compare {
+  private Compare() {}
+
+  static Snapshot state(Outcome outcome) {
+    if (outcome instanceof Outcome.Returned r) return r.result();
+    if (outcome instanceof Outcome.Threw t) return t.throwable();
+    throw new IllegalArgumentException("Unfinished outcome");
+  }
+
+  static Verdict judge(CallRecord expected, Outcome actual, Snapshot after) {
+    if (!after.isComplete() || !state(actual).isComplete())
+      return new Verdict.NotComparable("Opaque replay state");
+    if (actual.getClass() != expected.outcome().getClass()) return new Verdict.Diverged("outcome");
+    if (actual instanceof Outcome.Threw a
+        && expected.outcome() instanceof Outcome.Threw e
+        && !a.type().equals(e.type())) return new Verdict.Diverged("outcome/type");
+    String path = actual instanceof Outcome.Threw ? "outcome/throw" : "outcome/return";
+    if (!CanonicalForm.equivalent(state(expected.outcome()), state(actual)))
+      return new Verdict.Diverged(difference(path, state(expected.outcome()), state(actual)));
+    if (!CanonicalForm.equivalent(expected.after(), after))
+      return new Verdict.Diverged(difference("after", expected.after(), after));
+    return new Verdict.Reproduced();
+  }
+
+  private record Path(@Nullable Path parent, String segment) {
+    String render() {
+      Deque<String> parts = new ArrayDeque<>();
+      for (Path p = this; p != null; p = p.parent) parts.push(p.segment);
+      return String.join("", parts);
+    }
+  }
+
+  private record Pair(Path path, Value left, Value right) {}
+
+  // Walk in canonical discovery order. A reference number mismatch includes changes in aliasing.
+  private static String difference(String prefix, Snapshot expected, Snapshot observed) {
+    Snapshot left = CanonicalForm.of(expected);
+    Snapshot right = CanonicalForm.of(observed);
+    if (left.roots().size() != right.roots().size()) return prefix + "/roots";
+    Queue<Pair> queue = new ArrayDeque<>();
+    for (int i = 0; i < left.roots().size(); i++) {
+      String root =
+          prefix.equals("after")
+              ? i == 0 ? "after/receiver" : "after/arg[" + (i - 1) + "]"
+              : prefix;
+      queue.add(new Pair(new Path(null, root), left.roots().get(i), right.roots().get(i)));
+    }
+    BitSet seen = new BitSet();
+    while (!queue.isEmpty()) {
+      Pair p = queue.remove();
+      if (!p.left.equals(p.right)) return p.path.render();
+      if (!(p.left instanceof Value.Ref ref) || seen.get(ref.node())) continue;
+      seen.set(ref.node());
+      HeapNode a = left.nodes().get(ref.node());
+      HeapNode b = right.nodes().get(ref.node());
+      if (a.getClass() != b.getClass()
+          || !a.type().equals(b.type())
+          || (!a.equals(b) && Snapshot.references(a).isEmpty())) return p.path.render();
+      List<Value> av = Snapshot.references(a);
+      List<Value> bv = Snapshot.references(b);
+      if (av.size() != bv.size()) return p.path.render() + ".length";
+      for (int i = 0; i < av.size(); i++) {
+        String edge = "[" + i + "]";
+        if (a instanceof HeapNode.Instance instance) edge = "." + instance.fields().get(i).name();
+        if (a instanceof HeapNode.Hashed)
+          edge = "[" + (i / 2) + "]" + (i % 2 == 0 ? ".key" : ".value");
+        queue.add(new Pair(new Path(p.path, edge), av.get(i), bv.get(i)));
+      }
+    }
+    return prefix;
+  }
+}

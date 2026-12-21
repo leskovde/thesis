@@ -1,0 +1,91 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.*;
+import java.util.*;
+import org.jspecify.annotations.Nullable;
+
+/** A synchronous test-only observer. No probes or instrumentation. */
+final class Recordings {
+  private Recordings() {}
+
+  static CallRecord record(String name, Object... args) throws Exception {
+    for (Method m : Example.class.getDeclaredMethods())
+      if (m.getName().equals(name)) return capture(m, null, args);
+    throw new NoSuchMethodException(name);
+  }
+
+  static CallRecord capture(Executable method, @Nullable Object receiver, Object... args)
+      throws Exception {
+    Class<?> owner = method.getDeclaringClass();
+    Class<?> result = method instanceof Method m ? m.getReturnType() : void.class;
+    MethodType type = MethodType.methodType(result, method.getParameterTypes());
+    MethodRef ref =
+        new MethodRef(
+            owner.getName(),
+            method instanceof Method ? method.getName() : "<init>",
+            type.descriptorString());
+    Class<?>[] types = type.insertParameterTypes(0, owner).parameterArray();
+    Object[] roots = new Object[args.length + 1];
+    roots[0] = receiver;
+    System.arraycopy(args, 0, roots, 1, args.length);
+    Snapshot before = ReflectiveCapture.snapshot(types, roots);
+    Outcome outcome;
+    try {
+      Object returned;
+      if (method instanceof Method m) returned = m.invoke(receiver, args);
+      else {
+        roots[0] = ((Constructor<?>) method).newInstance(args);
+        returned = null;
+      }
+      outcome = ReflectiveCapture.returned(result, returned);
+    } catch (InvocationTargetException e) {
+      outcome = ReflectiveCapture.threw(Objects.requireNonNull(e.getCause()));
+    }
+    Snapshot after = ReflectiveCapture.snapshot(types, roots);
+    List<Loss> losses =
+        before.isComplete() && after.isComplete()
+            ? List.of()
+            : List.of(new Loss(Loss.Kind.UNSUPPORTED_OBJECT, "before", "opaque"));
+    return new CallRecord(
+        1,
+        OptionalLong.empty(),
+        ref,
+        1,
+        "main",
+        0,
+        1,
+        new CallSite("Test", "test", "Test.java", 1),
+        new Ambient(Locale.getDefault().toLanguageTag(), TimeZone.getDefault().getID(), Map.of()),
+        before,
+        List.of(),
+        outcome,
+        after,
+        losses);
+  }
+
+  static CallRecord change(
+      CallRecord c,
+      MethodRef method,
+      Ambient ambient,
+      List<Interaction> interactions,
+      Outcome outcome,
+      Snapshot after) {
+    return new CallRecord(
+        c.id(),
+        c.parent(),
+        method,
+        c.threadId(),
+        c.threadName(),
+        c.startNanos(),
+        c.durationNanos(),
+        c.caller(),
+        ambient,
+        c.before(),
+        interactions,
+        outcome,
+        after,
+        c.losses());
+  }
+}
