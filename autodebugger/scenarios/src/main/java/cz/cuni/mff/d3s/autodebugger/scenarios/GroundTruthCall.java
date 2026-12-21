@@ -20,6 +20,8 @@ public record GroundTruthCall(
     String outcome) {
   /** Everything that does not depend on how threads were scheduled. */
   public String withoutScheduling() {
-    return method + " " + arguments + " -> " + argumentsAfter + " " + outcome;
+    String call = method + " " + arguments + " -> " + argumentsAfter + " " + outcome;
+    // H2 quotes its internal row key in constraint violations; concurrent inserts race for it
+    return call.replaceAll("/\\* (key:)?\\d+ \\*/", "");
   }
 }

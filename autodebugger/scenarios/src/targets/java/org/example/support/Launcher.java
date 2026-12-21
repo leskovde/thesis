@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import org.example.billing.sim.BillingWorkload;
+import org.example.library.sim.LibraryWorkload;
 import org.example.shop.sim.ShopWorkload;
 
 /**
@@ -39,6 +40,7 @@ public final class Launcher {
       throws Exception {
     return switch (scenario) {
       case "shop" -> new ShopWorkload(seed, journal);
+      case "library" -> new LibraryWorkload(seed, journal);
       case "billing" -> new BillingWorkload(seed, journal, directory);
       default -> throw new IllegalArgumentException("unknown scenario " + scenario);
     };
