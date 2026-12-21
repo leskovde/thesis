@@ -1,0 +1,97 @@
+package org.example.support;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import org.example.shop.sim.ShopWorkload;
+
+/**
+ * Starts one application with its workload and obeys commands on standard input: {@code run N},
+ * {@code start}, {@code pause}, {@code stop}. Replies go to standard output, logs to standard
+ * error. The process ends when its input closes, so it cannot outlive whoever started it.
+ */
+public final class Launcher {
+  private Launcher() {}
+
+  public static void main(String[] args) throws Exception {
+    String scenario = args[0];
+    long seed = Long.parseLong(args[1]);
+    Path directory = Path.of(args[2]);
+    PrintStream replies = System.out;
+    System.setOut(System.err);
+    BlockingQueue<String> commands = commands();
+    try (Journal journal = new Journal(directory);
+        Workload workload = create(scenario, seed, journal)) {
+      replies.println("ready");
+      serve(workload, journal, commands, replies);
+    }
+    replies.println("stopped");
+    System.exit(0);
+  }
+
+  private static Workload create(String scenario, long seed, Journal journal) throws Exception {
+    return switch (scenario) {
+      case "shop" -> new ShopWorkload(seed, journal);
+      default -> throw new IllegalArgumentException("unknown scenario " + scenario);
+    };
+  }
+
+  private static void serve(
+      Workload workload, Journal journal, BlockingQueue<String> commands, PrintStream replies)
+      throws Exception {
+    long operations = 0;
+    boolean running = false;
+    while (true) {
+      String command = running ? commands.poll() : commands.take();
+      if (command == null) {
+        operations += workload.nextBatch();
+      } else if (command.startsWith("run ")) {
+        long goal = operations + Long.parseLong(command.substring(4));
+        while (operations < goal) {
+          operations += workload.nextBatch();
+        }
+        journal.flush();
+        replies.println("done " + operations);
+      } else if (command.equals("start")) {
+        running = true;
+        operations += workload.nextBatch();
+        replies.println("started");
+      } else if (command.equals("pause")) {
+        running = false;
+        journal.flush();
+        replies.println("done " + operations);
+      } else if (command.equals("stop")) {
+        return;
+      } else {
+        throw new IllegalArgumentException("unknown command " + command);
+      }
+    }
+  }
+
+  private static BlockingQueue<String> commands() {
+    BlockingQueue<String> commands = new LinkedBlockingQueue<>();
+    Thread reader =
+        new Thread(
+            () -> {
+              try (BufferedReader input =
+                  new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+                for (String line = input.readLine(); line != null; line = input.readLine()) {
+                  commands.add(line);
+                }
+              } catch (IOException e) {
+                System.err.println("control channel broke: " + e);
+              }
+              // halt, not exit: a hung workload must not keep an abandoned process alive
+              Runtime.getRuntime().halt(2);
+            },
+            "control");
+    reader.setDaemon(true);
+    reader.start();
+    return commands;
+  }
+}
