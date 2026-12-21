@@ -13,7 +13,7 @@ import java.util.zip.CRC32C;
 /** Versioned, streaming trace files. I/O failures surface as UncheckedIOException. */
 public final class TraceFile {
   private static final int MAGIC = 0x41444247;
-  public static final int VERSION = 1;
+  public static final int VERSION = 2;
 
   private TraceFile() {}
 

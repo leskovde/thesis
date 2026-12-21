@@ -33,7 +33,8 @@ class CodecProperties {
             List.of(
                 ref,
                 new Value.Primitive(PrimitiveType.DOUBLE, bits | 0x7ff0000000000001L),
-                new Value.Primitive(PrimitiveType.FLOAT, (bits & 0xffffffffL) | 0x7f800001L)));
+                new Value.Primitive(PrimitiveType.FLOAT, (bits & 0xffffffffL) | 0x7f800001L)),
+            List.of(new Snapshot.StaticField("D", raw, ref)));
     var losses = List.of(new Loss(kind, raw, text));
     Snapshot one = new Snapshot(graph.nodes(), List.of(ref));
     var call =

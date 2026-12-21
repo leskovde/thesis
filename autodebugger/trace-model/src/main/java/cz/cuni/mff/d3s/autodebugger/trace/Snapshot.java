@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.trace;
 
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -7,16 +8,34 @@ import java.util.List;
  * references are indices.
  *
  * @param roots entry points, by position (for a call: the receiver, then each argument)
+ * @param statics further entry points, by name: static fields that are part of this state. They
+ *     share the graph with the roots, so an argument that is also held by a static field is one
+ *     node. The list holds the fields the recorder knows about and is not a promise that no other
+ *     static field was read.
  */
-public record Snapshot(List<HeapNode> nodes, List<Value> roots) {
+public record Snapshot(List<HeapNode> nodes, List<Value> roots, List<StaticField> statics) {
+  /** A static field and what it held. */
+  public record StaticField(String declaringClass, String name, Value value) {}
+
   public Snapshot {
     nodes = List.copyOf(nodes);
     roots = List.copyOf(roots);
+    statics =
+        statics.stream()
+            .sorted(
+                Comparator.comparing(StaticField::declaringClass).thenComparing(StaticField::name))
+            .toList();
     int size = nodes.size();
     roots.forEach(value -> requireInside(value, size));
+    statics.forEach(field -> requireInside(field.value(), size));
     for (HeapNode node : nodes) {
       references(node).forEach(value -> requireInside(value, size));
     }
+  }
+
+  /** A state without static fields. */
+  public Snapshot(List<HeapNode> nodes, List<Value> roots) {
+    this(nodes, roots, List.of());
   }
 
   /** The values a node points to, in a fixed order. */

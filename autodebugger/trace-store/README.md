@@ -1,10 +1,10 @@
-# Trace file v1
+# Trace file v2
 
 Use `TraceFile.create(path)` (truncates) and close the sink. Read with
 `try (var events = TraceFile.open(path).events()) { ... }`. The stream checks
 the header on first demand. Failures are unchecked I/O exceptions.
 
-All numbers are big endian. Header is ASCII ADBG and int32 version 1,
+All numbers are big endian. Header is ASCII ADBG and int32 version 2,
 independent of the SessionStarted metadata. Each event is one frame
 
     int32 payloadLength | int32 ~payloadLength | payload | uint32 CRC32C(payload)
@@ -36,3 +36,6 @@ including unpaired surrogates). Enums are name strings. Primitive bits are
 always a long. Per event, payload size is limited to 16 MiB and the sum of
 list and map counts to 500,000. Oversized events fail before any frame is
 written. Graph depth does not affect decoder stack depth.
+
+Version 2 added the static fields of a snapshot, a list written after its roots.
+Version 1 files are refused.

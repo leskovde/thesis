@@ -6,8 +6,9 @@ import java.util.List;
 
 /**
  * Decides whether two snapshots describe the same state. Nodes are renumbered in breadth-first
- * order from the roots and unreachable nodes are removed, so two snapshots are equivalent exactly
- * when their canonical forms are equal: same values, same shape, same aliasing.
+ * order from the roots, then the static fields, and unreachable nodes are removed, so two snapshots
+ * are equivalent exactly when their canonical forms are equal: same values, same shape, same
+ * aliasing.
  */
 public final class CanonicalForm {
   private CanonicalForm() {}
@@ -21,13 +22,23 @@ public final class CanonicalForm {
     Arrays.fill(renumbered, -1);
     List<Integer> order = new ArrayList<>();
     List<Value> roots = visit(snapshot.roots(), renumbered, order);
+    List<Value> held =
+        visit(
+            snapshot.statics().stream().map(Snapshot.StaticField::value).toList(),
+            renumbered,
+            order);
+    List<Snapshot.StaticField> statics = new ArrayList<>(held.size());
+    for (int i = 0; i < held.size(); i++) {
+      Snapshot.StaticField field = snapshot.statics().get(i);
+      statics.add(new Snapshot.StaticField(field.declaringClass(), field.name(), held.get(i)));
+    }
     List<HeapNode> nodes = new ArrayList<>();
     // `order` grows while it is walked: this is the breadth-first queue.
     for (int next = 0; next < order.size(); next++) {
       HeapNode node = snapshot.nodes().get(order.get(next));
       nodes.add(withReferences(node, visit(Snapshot.references(node), renumbered, order)));
     }
-    return new Snapshot(nodes, roots);
+    return new Snapshot(nodes, roots, statics);
   }
 
   private static List<Value> visit(List<Value> values, int[] renumbered, List<Integer> order) {
