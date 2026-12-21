@@ -77,14 +77,14 @@ public final class ContrastSearch {
 
   public static Result find(
       CallRecord source,
-      Iterable<CallRecord> recording,
+      List<CallRecord> recording,
       Predicate<Outcome> target,
       Replay replay,
       Limits limits) {
     return new ContrastSearch(source, target, replay, limits).search(recording);
   }
 
-  private Result search(Iterable<CallRecord> recording) {
+  private Result search(List<CallRecord> recording) {
     if (!Donors.complete(source))
       return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
     if (target.test(source.outcome()))
@@ -96,8 +96,19 @@ public final class ContrastSearch {
       return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
     Optional<Trial> best = Optional.empty();
     Status status = Status.NO_HIT;
-    for (Donors.Ranked donor :
-        Donors.nearest(source, recording, target, limits.donors(), limits.maxDistance())) {
+    if (limits.replays() == 1) return new Result(status, best, trials);
+    List<Donors.Ranked> nearest =
+        Donors.nearest(source, recording, target, limits.donors(), limits.maxDistance());
+    if (nearest.isEmpty()) {
+      var candidates = Neighbours.generate(source, recording, limits.seed()).iterator();
+      while (trials.size() < limits.replays() && candidates.hasNext()) {
+        Neighbours.Neighbour n = candidates.next();
+        Trial trial = run(n.origin(), n.donorId(), List.of(n.edit()), n.before());
+        if (trial.verdict() == Verdict.HIT)
+          return new Result(Status.ONE_MINIMAL, Optional.of(trial), trials);
+      }
+    }
+    for (Donors.Ranked donor : nearest) {
       if (trials.size() >= limits.replays()) break;
       Difference plan = Difference.between(source.before(), donor.call().before());
       int first = trials.size();
