@@ -92,4 +92,37 @@ class DifferenceProperties {
     }
     return values;
   }
+
+  @Example
+  void deepCycleNeedsOnlyOnePath() {
+    int n = 10000;
+    List<HeapNode> nodes = new ArrayList<>();
+    for (int i = 0; i < n; i++)
+      nodes.add(new HeapNode.Array("A", List.of(new Value.Ref((i + 1) % n))));
+    List<Value> roots = List.of(new Value.Null(), new Value.Ref(0));
+    Snapshot cycle = new Snapshot(nodes, roots);
+    nodes.set(n - 1, new HeapNode.Array("A", List.of(new Value.Null())));
+    Snapshot chain = new Snapshot(nodes, roots);
+    Difference plan = Difference.between(cycle, chain);
+    assertEquals(1, plan.edits().size());
+    assertEquals("arg[0]" + "[0]".repeat(n), plan.edits().get(0).path());
+    assertEquals(chain, plan.apply(List.of(0)));
+  }
+
+  @Example
+  void mapEntriesStayAtomicAcrossPositionalChanges() {
+    HeapNode.Entry a = new HeapNode.Entry(Calls.number(1), Calls.number(5));
+    HeapNode.Entry b = new HeapNode.Entry(Calls.number(2), Calls.number(6));
+    HeapNode.Entry c = new HeapNode.Entry(Calls.number(3), Calls.number(7));
+    HeapNode.Entry updated = new HeapNode.Entry(Calls.number(4), Calls.number(8));
+    List<Value> roots = List.of(new Value.Null(), new Value.Ref(0));
+    Snapshot before = new Snapshot(List.of(new HeapNode.Hashed("M", List.of(a, b))), roots);
+    Snapshot after = new Snapshot(List.of(new HeapNode.Hashed("M", List.of(updated, c, b))), roots);
+    Difference plan = Difference.between(before, after);
+    assertEquals(List.of("arg[0][0]", "arg[0][1]"), plan.edits().stream().map(Edit::path).toList());
+    Snapshot inserted = new Snapshot(List.of(new HeapNode.Hashed("M", List.of(a, c, b))), roots);
+    assertEquals(inserted, plan.apply(List.of(1)));
+    assertEquals(after, plan.apply(List.of(1, 0)));
+    assertEquals(before, Difference.between(inserted, before).apply(List.of(0)));
+  }
 }

@@ -4,6 +4,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -79,7 +80,8 @@ public final class Difference {
     return CanonicalForm.of(new Snapshot(nodes, roots));
   }
 
-  private record Pair(int source, int donor, String path) {}
+  // Keep the traversal tree linear in depth. Render a path only when emitting an edit.
+  private record Pair(int source, int donor, int parent, String step) {}
 
   private static final class Builder {
     private final Snapshot a;
@@ -94,13 +96,13 @@ public final class Difference {
       this.b = b;
       target = new int[b.nodes().size()];
       Arrays.fill(target, -1);
-      queue.add(new Pair(Graph.ROOTS, Graph.ROOTS, ""));
+      queue.add(new Pair(Graph.ROOTS, Graph.ROOTS, -1, ""));
     }
 
     Difference build() {
       // Finish the bijection before emitting even the first edge: another path can match its
       // target.
-      for (int i = 0; i < queue.size(); i++) walk(queue.get(i), true);
+      for (int i = 0; i < queue.size(); i++) walk(i, true);
       int fresh = a.nodes().size();
       for (int i = 0; i < target.length; i++) if (target[i] < 0) target[i] = fresh++;
       List<HeapNode> nodes = new ArrayList<>(a.nodes());
@@ -110,7 +112,7 @@ public final class Difference {
           nodes.add(Graph.rebuild(node, translate(Snapshot.references(node))));
         }
       }
-      for (Pair pair : queue) walk(pair, false);
+      for (int i = 0; i < queue.size(); i++) walk(i, false);
       return new Difference(new Snapshot(nodes, a.roots()), patches);
     }
 
@@ -120,7 +122,17 @@ public final class Difference {
           .toList();
     }
 
-    private void match(Value from, Value to, String path) {
+    private String path(Pair pair) {
+      ArrayDeque<String> steps = new ArrayDeque<>();
+      for (Pair p = pair; p.parent() >= 0; p = queue.get(p.parent())) steps.addFirst(p.step());
+      return String.join("", steps);
+    }
+
+    private String step(int owner, int slot) {
+      return owner == Graph.ROOTS ? Graph.root(slot) : Graph.suffix(a.nodes().get(owner), slot);
+    }
+
+    private void match(Value from, Value to, int parent, int slot) {
       if (from instanceof Value.Ref x
           && to instanceof Value.Ref y
           && !used.get(x.node())
@@ -128,18 +140,19 @@ public final class Difference {
           && Graph.compatible(a.nodes().get(x.node()), b.nodes().get(y.node()))) {
         used.set(x.node());
         target[y.node()] = x.node();
-        queue.add(new Pair(x.node(), y.node(), path));
+        queue.add(new Pair(x.node(), y.node(), parent, step(queue.get(parent).source(), slot)));
       }
     }
 
-    private void walk(Pair pair, boolean matching) {
+    private void walk(int index, boolean matching) {
+      Pair pair = queue.get(index);
       int owner = pair.source();
       if (owner != Graph.ROOTS
           && a.nodes().get(owner) instanceof HeapNode.Text x
           && b.nodes().get(pair.donor()) instanceof HeapNode.Text y) {
         if (!matching && !x.equals(y))
           patches.add(
-              new Patch(owner, 0, 0, List.of(), new Edit.Text(pair.path(), x.value(), y.value())));
+              new Patch(owner, 0, 0, List.of(), new Edit.Text(path(pair), x.value(), y.value())));
         return;
       }
       List<Value> left = Graph.slots(a, owner);
@@ -162,44 +175,34 @@ public final class Difference {
       while (i < left.size() || j < right.size()) {
         boolean insert = i == cut && j < cut + right.size() - common;
         boolean remove = j == cut && i < cut + left.size() - common;
-        int pos = insert ? j : i;
-        String path =
-            owner == Graph.ROOTS ? Graph.root(pos) : pair.path() + "[" + (pos / width) + "]";
         List<Value> from = insert ? List.of() : left.subList(i, i + width);
         List<Value> to = remove ? List.of() : right.subList(j, j + width);
         if (matching) {
           if (!insert && !remove) {
-            for (int k = 0; k < width; k++)
-              match(
-                  from.get(k),
-                  to.get(k),
-                  owner == Graph.ROOTS
-                      ? path
-                      : pair.path() + Graph.suffix(a.nodes().get(owner), i + k));
+            for (int k = 0; k < width; k++) match(from.get(k), to.get(k), index, i + k);
           }
         } else {
           List<Value> added = translate(to);
           if (!from.equals(added)) {
-            Edit edit;
-            if (width == 2) edit = new Edit.Entry(path, entry(from), entry(added));
-            else if (insert
-                || remove
-                || (owner != Graph.ROOTS && a.nodes().get(owner) instanceof HeapNode.Array))
-              edit = new Edit.Element(path, from.stream().findFirst(), added.stream().findFirst());
-            else
-              edit =
-                  valueEdit(
-                      owner == Graph.ROOTS
-                          ? path
-                          : pair.path() + Graph.suffix(a.nodes().get(owner), i),
-                      from.get(0),
-                      added.get(0));
+            Edit edit = describe(pair, insert ? j : i, from, added);
             patches.add(new Patch(owner, i, from.size(), added, edit));
           }
         }
         i += from.size();
         j += to.size();
       }
+    }
+
+    private Edit describe(Pair pair, int slot, List<Value> from, List<Value> added) {
+      int owner = pair.source();
+      if (owner != Graph.ROOTS && a.nodes().get(owner) instanceof HeapNode.Hashed)
+        return new Edit.Entry(path(pair) + "[" + (slot / 2) + "]", entry(from), entry(added));
+      String location = path(pair) + step(owner, slot);
+      if (from.isEmpty()
+          || added.isEmpty()
+          || (owner != Graph.ROOTS && a.nodes().get(owner) instanceof HeapNode.Array))
+        return new Edit.Element(location, from.stream().findFirst(), added.stream().findFirst());
+      return valueEdit(location, from.get(0), added.get(0));
     }
 
     private static Optional<HeapNode.Entry> entry(List<Value> slots) {
