@@ -1,0 +1,222 @@
+package cz.cuni.mff.d3s.autodebugger.contrast;
+
+import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
+import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
+import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
+import cz.cuni.mff.d3s.autodebugger.trace.Value;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.IntStream;
+
+/**
+ * An ordered edit plan. One-to-one matching starts at corresponding roots and expands breadth
+ * first. A split imports a fresh node, a merge redirects an edge. Unmatched donor nodes are
+ * allocated together, including cycles, with links back to matched source objects. Selecting any
+ * edge imports its reachable dependencies atomically. Edits to unreachable nodes have no effect.
+ */
+public final class Difference {
+  private record Patch(int owner, int offset, int removed, List<Value> added, Edit edit) {}
+
+  private final Snapshot base;
+  private final List<Patch> patches;
+  private final List<Edit> edits;
+
+  private Difference(Snapshot base, List<Patch> patches) {
+    this.base = base;
+    this.patches = List.copyOf(patches);
+    this.edits = patches.stream().map(Patch::edit).toList();
+  }
+
+  public static Difference between(Snapshot source, Snapshot donor) {
+    return new Builder(CanonicalForm.of(source), CanonicalForm.of(donor)).build();
+  }
+
+  public List<Edit> edits() {
+    return edits;
+  }
+
+  public List<Integer> indices() {
+    return IntStream.range(0, edits.size()).boxed().toList();
+  }
+
+  /** Indices refer to edits(), independent of selection order and any earlier insertion/removal. */
+  public Snapshot apply(Collection<Integer> indices) {
+    BitSet selected = new BitSet();
+    for (int index : indices) {
+      if (index < 0 || index >= patches.size())
+        throw new IllegalArgumentException("unknown edit " + index);
+      selected.set(index);
+    }
+    List<HeapNode> nodes = new ArrayList<>(base.nodes());
+    List<Value> roots = base.roots();
+    int next = selected.nextSetBit(0);
+    while (next >= 0) {
+      Patch first = patches.get(next);
+      int owner = first.owner();
+      if (first.edit() instanceof Edit.Text text) {
+        nodes.set(owner, new HeapNode.Text(text.to()));
+        next = selected.nextSetBit(next + 1);
+        continue;
+      }
+      List<Value> old = Graph.slots(base, owner);
+      List<Value> changed = new ArrayList<>();
+      int cursor = 0;
+      do {
+        Patch patch = patches.get(next);
+        changed.addAll(old.subList(cursor, patch.offset()));
+        changed.addAll(patch.added());
+        cursor = patch.offset() + patch.removed();
+        next = selected.nextSetBit(next + 1);
+      } while (next >= 0 && patches.get(next).owner() == owner);
+      changed.addAll(old.subList(cursor, old.size()));
+      if (owner == Graph.ROOTS) roots = changed;
+      else nodes.set(owner, Graph.rebuild(nodes.get(owner), changed));
+    }
+    return CanonicalForm.of(new Snapshot(nodes, roots));
+  }
+
+  private record Pair(int source, int donor, String path) {}
+
+  private static final class Builder {
+    private final Snapshot a;
+    private final Snapshot b;
+    private final int[] target;
+    private final BitSet used = new BitSet();
+    private final List<Pair> queue = new ArrayList<>();
+    private final List<Patch> patches = new ArrayList<>();
+
+    Builder(Snapshot a, Snapshot b) {
+      this.a = a;
+      this.b = b;
+      target = new int[b.nodes().size()];
+      Arrays.fill(target, -1);
+      queue.add(new Pair(Graph.ROOTS, Graph.ROOTS, ""));
+    }
+
+    Difference build() {
+      // Finish the bijection before emitting even the first edge: another path can match its
+      // target.
+      for (int i = 0; i < queue.size(); i++) walk(queue.get(i), true);
+      int fresh = a.nodes().size();
+      for (int i = 0; i < target.length; i++) if (target[i] < 0) target[i] = fresh++;
+      List<HeapNode> nodes = new ArrayList<>(a.nodes());
+      for (int i = 0; i < target.length; i++) {
+        if (target[i] >= a.nodes().size()) {
+          HeapNode node = b.nodes().get(i);
+          nodes.add(Graph.rebuild(node, translate(Snapshot.references(node))));
+        }
+      }
+      for (Pair pair : queue) walk(pair, false);
+      return new Difference(new Snapshot(nodes, a.roots()), patches);
+    }
+
+    private List<Value> translate(List<Value> slots) {
+      return slots.stream()
+          .map(v -> v instanceof Value.Ref ref ? new Value.Ref(target[ref.node()]) : v)
+          .toList();
+    }
+
+    private void match(Value from, Value to, String path) {
+      if (from instanceof Value.Ref x
+          && to instanceof Value.Ref y
+          && !used.get(x.node())
+          && target[y.node()] < 0
+          && Graph.compatible(a.nodes().get(x.node()), b.nodes().get(y.node()))) {
+        used.set(x.node());
+        target[y.node()] = x.node();
+        queue.add(new Pair(x.node(), y.node(), path));
+      }
+    }
+
+    private void walk(Pair pair, boolean matching) {
+      int owner = pair.source();
+      if (owner != Graph.ROOTS
+          && a.nodes().get(owner) instanceof HeapNode.Text x
+          && b.nodes().get(pair.donor()) instanceof HeapNode.Text y) {
+        if (!matching && !x.equals(y))
+          patches.add(
+              new Patch(owner, 0, 0, List.of(), new Edit.Text(pair.path(), x.value(), y.value())));
+        return;
+      }
+      List<Value> left = Graph.slots(a, owner);
+      List<Value> right = Graph.slots(b, pair.donor());
+      int width = owner != Graph.ROOTS && a.nodes().get(owner) instanceof HeapNode.Hashed ? 2 : 1;
+      int common = Math.min(left.size(), right.size());
+      // Preserve an equal suffix across a middle insertion or deletion. Other changes align by
+      // position.
+      int cut = common;
+      if (left.size() != right.size()) {
+        while (cut > 0
+            && left.subList(left.size() - common + cut - width, left.size() - common + cut)
+                .equals(
+                    right.subList(
+                        right.size() - common + cut - width, right.size() - common + cut)))
+          cut -= width;
+      }
+      int i = 0;
+      int j = 0;
+      while (i < left.size() || j < right.size()) {
+        boolean insert = i == cut && j < cut + right.size() - common;
+        boolean remove = j == cut && i < cut + left.size() - common;
+        int pos = insert ? j : i;
+        String path =
+            owner == Graph.ROOTS ? Graph.root(pos) : pair.path() + "[" + (pos / width) + "]";
+        List<Value> from = insert ? List.of() : left.subList(i, i + width);
+        List<Value> to = remove ? List.of() : right.subList(j, j + width);
+        if (matching) {
+          if (!insert && !remove) {
+            for (int k = 0; k < width; k++)
+              match(
+                  from.get(k),
+                  to.get(k),
+                  owner == Graph.ROOTS
+                      ? path
+                      : pair.path() + Graph.suffix(a.nodes().get(owner), i + k));
+          }
+        } else {
+          List<Value> added = translate(to);
+          if (!from.equals(added)) {
+            Edit edit;
+            if (width == 2) edit = new Edit.Entry(path, entry(from), entry(added));
+            else if (insert
+                || remove
+                || (owner != Graph.ROOTS && a.nodes().get(owner) instanceof HeapNode.Array))
+              edit = new Edit.Element(path, from.stream().findFirst(), added.stream().findFirst());
+            else
+              edit =
+                  valueEdit(
+                      owner == Graph.ROOTS
+                          ? path
+                          : pair.path() + Graph.suffix(a.nodes().get(owner), i),
+                      from.get(0),
+                      added.get(0));
+            patches.add(new Patch(owner, i, from.size(), added, edit));
+          }
+        }
+        i += from.size();
+        j += to.size();
+      }
+    }
+
+    private static Optional<HeapNode.Entry> entry(List<Value> slots) {
+      return slots.isEmpty()
+          ? Optional.empty()
+          : Optional.of(new HeapNode.Entry(slots.get(0), slots.get(1)));
+    }
+
+    private Edit valueEdit(String path, Value from, Value to) {
+      if (from instanceof Value.Primitive x && to instanceof Value.Primitive y)
+        return new Edit.Primitive(path, x, y);
+      Edit.Action action = Edit.Action.REPLACE_SUBGRAPH;
+      if (to instanceof Value.Null) action = Edit.Action.CLEAR;
+      else if (from instanceof Value.Null) action = Edit.Action.SET;
+      else if (to instanceof Value.Ref ref && ref.node() < a.nodes().size())
+        action = Edit.Action.RETARGET;
+      return new Edit.Reference(path, action, from, to);
+    }
+  }
+}
