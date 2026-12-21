@@ -42,9 +42,11 @@ final class EffectGuard extends SecurityManager {
     throw new SecurityException(message);
   }
 
-  Verdict check(Verdict verdict) {
+  Observation check(Observation observation) {
     String message = denied;
     denied = null;
-    return message == null ? verdict : new Verdict.NotComparable(message);
+    return message == null
+        ? observation
+        : new Observation.NotComparable(message, observation.policy());
   }
 }

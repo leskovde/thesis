@@ -11,10 +11,45 @@ Supply the complete set of crossing methods as bytecode call-site MethodRefs, in
 the symbolic owner (which can differ from the implementing class). The worker also
 adds methods mentioned in the record. Use one worker for a batch. Requests are serial.
 
+## Observations and experiments
+
+```java
+Observation baseline = worker.observe(call);
+Neighbour neighbour = new Neighbour(call, changedBefore);
+Observation strict = worker.observe(neighbour);
+Observation experiment = worker.observe(neighbour, CrossingPolicy.MATCH_RECORDED);
+```
+
+An Observation is either Observed(outcome, after, policy) or NotComparable(reason,
+policy). The worker returns actual values, including thrown exceptions. Only
+`replay(CallRecord)` compares a strict observation with its recording and returns
+a Verdict. Neighbour keeps the original recording and the changed input separate.
+Pass changed inputs through that type. A fabricated CallRecord has no provenance
+in the trace model, so replay cannot detect a caller manually rewriting the record.
+
+* STRICT is the default. Every crossing must match the next interaction, and
+  every interaction must be used.
+* MATCH_RECORDED is available only for neighbours. It consumes the earliest
+  unused match for the method and canonical arguments (including receiver).
+  Other interactions may be skipped. An unmatched crossing still fails closed.
+  Repeated matches are consumed in recording order. Parameterless methods
+  (descriptor starts with `()`) conservatively get one FIFO per method, including
+  clock reads and unbounded random draws. Receiver state must still match the
+  head, so a call cannot skip ahead to a later draw. Parameterized methods,
+  including bounded random draws, use distinct queues by canonical arguments.
+
+This second policy weakens the evidence. It does not assert that reordering
+interactions preserves their real-world semantics.
+
 ## Isolation and effects
 
-The first request starts a child using the caller's java.home. A request sends a
-length-prefixed trace-store CallRecorded payload through a pipe. Application standard
+Only JDK 17 and 21 are supported. Before launch the parent checks its runtime
+feature version because the child uses the same java.home. Other versions yield
+a reason without launching. The first request starts a child. Requests carry a
+length-prefixed trace-store CallRecorded payload and optionally a replacement
+before snapshot. Successful replies carry a separately bounded outcome and after
+snapshot encoded by the same codec. Policy tags must match in both directions.
+Comparison runs in the parent. Application standard
 input and output are disconnected from that protocol. Each call gets a new thread
 without inherited thread locals and a disposable loader with the platform loader as
 parent. Even the target's dependencies reload. Application static initializers run
@@ -36,7 +71,7 @@ Thread.start calls are intercepted conservatively.
 
 The child also installs a JDK 17/21 SecurityManager to deny file writes, deletes,
 process execution, sockets and selected VM operations even through library code.
-This API is deprecated for removal. A child that cannot install it fails closed.
+JDK 24 disabled this API permanently. A child that cannot install it fails closed.
 The supported scope is trusted, single-threaded Java code with a complete catalogue.
 There is no general sandbox. Native code, JDK-internal calls, custom loaders,
 background tasks, arbitrary JDK global caches, and uncatalogued reads of files or

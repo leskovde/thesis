@@ -8,10 +8,11 @@ import java.util.*;
 final class Invocation {
   private Invocation() {}
 
-  static Verdict run(CallRecord call, ApplicationLoader loader)
+  static Observation run(
+      CallRecord call, Snapshot before, ApplicationLoader loader, CrossingPolicy policy)
       throws ReflectiveOperationException {
     Restore restore = loader.restore;
-    restore.validate(call.before());
+    restore.validate(before);
     restore.validate(call.after());
     restore.validate(Compare.state(call.outcome()));
     for (Interaction interaction : call.interactions()) {
@@ -25,10 +26,10 @@ final class Invocation {
     Executable target = target(owner, method, type);
     target.setAccessible(true);
     Class<?>[] types = type.insertParameterTypes(0, owner).parameterArray();
-    Object[] roots = restore.roots(call.before());
+    Object[] roots = restore.roots(before);
     if ((roots[0] == null) != (method.isConstructor() || Modifier.isStatic(target.getModifiers())))
       throw new IllegalArgumentException("Invalid receiver");
-    if (!CanonicalForm.equivalent(call.before(), ReflectiveCapture.snapshot(types, roots)))
+    if (!CanonicalForm.equivalent(before, ReflectiveCapture.snapshot(types, roots)))
       throw new IllegalArgumentException("Cannot reconstruct before");
     Object[] args = Arrays.copyOfRange(roots, 1, roots.length);
     Outcome actual;
@@ -50,7 +51,7 @@ final class Invocation {
       actual = ReflectiveCapture.threw(cause);
     }
     crossings.verify();
-    return Compare.judge(call, actual, ReflectiveCapture.snapshot(types, roots));
+    return new Observation.Observed(actual, ReflectiveCapture.snapshot(types, roots), policy);
   }
 
   private static Executable target(Class<?> owner, MethodRef ref, MethodType type)

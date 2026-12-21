@@ -23,11 +23,6 @@ class ReplayTest {
 
   private static final Verdict OK = new Verdict.Reproduced();
 
-  private static Replayer worker(Set<MethodRef> crossings) throws Exception {
-    Path cp = Path.of(Example.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-    return new Replayer(List.of(cp), crossings, Duration.ofSeconds(3));
-  }
-
   @Test
   void realisticState() throws Exception {
     try (var worker = worker(Set.of())) {
@@ -154,6 +149,7 @@ class ReplayTest {
     CallRecord call = record("ambient");
     var hang = new MethodRef(Example.class.getName(), "hang", "()I");
     try (var worker = worker(Set.of())) {
+      assertEquals(OK, worker.replay(call));
       assertInstanceOf(Verdict.NotComparable.class, worker.replay(lambda));
       var incomplete =
           change(

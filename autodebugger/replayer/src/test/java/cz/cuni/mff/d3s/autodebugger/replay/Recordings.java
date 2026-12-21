@@ -3,12 +3,19 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.*;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.*;
 import org.jspecify.annotations.Nullable;
 
 /** A synchronous test-only observer. No probes or instrumentation. */
 final class Recordings {
   private Recordings() {}
+
+  static Replayer worker(Set<MethodRef> crossings) throws Exception {
+    Path cp = Path.of(Example.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+    return new Replayer(List.of(cp), crossings, Duration.ofSeconds(10));
+  }
 
   static CallRecord record(String name, Object... args) throws Exception {
     for (Method m : Example.class.getDeclaredMethods())

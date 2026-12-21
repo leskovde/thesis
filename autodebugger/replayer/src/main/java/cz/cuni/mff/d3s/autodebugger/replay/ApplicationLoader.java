@@ -13,12 +13,13 @@ final class ApplicationLoader extends URLClassLoader {
   private final Crossings crossings;
   final Restore restore;
 
-  ApplicationLoader(URL[] urls, Set<MethodRef> boundary, List<Interaction> interactions)
+  ApplicationLoader(
+      URL[] urls, Set<MethodRef> boundary, List<Interaction> interactions, CrossingPolicy policy)
       throws ReflectiveOperationException {
     super(urls, ClassLoader.getPlatformClassLoader());
     this.boundary = boundary;
     restore = new Restore(this);
-    crossings = new Crossings(interactions, restore);
+    crossings = new Crossings(interactions, restore, policy);
   }
 
   Crossings crossings() {
