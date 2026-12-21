@@ -162,4 +162,87 @@ class ReplayTest {
       assertEquals(OK, worker.replay(call));
     }
   }
+
+  @Test
+  void catchesCannotHideSideEffects(@TempDir Path dir) throws Exception {
+    Path marker = dir.resolve("effect");
+    CallRecord call;
+    Example.recording = true;
+    try {
+      call = record("hiddenWrite", marker.toString());
+    } finally {
+      Example.recording = false;
+    }
+    try (var worker = worker(Set.of())) {
+      var blocked = assertInstanceOf(Verdict.NotComparable.class, worker.replay(call));
+      assertTrue(blocked.reason().contains("Blocked effect"), blocked.reason());
+      assertFalse(Files.exists(marker));
+    }
+  }
+
+  @Test
+  void clockIsAnsweredInOrderThroughNestedCalls() throws Exception {
+    MethodRef clock = new MethodRef("java.lang.System", "nanoTime", "()J");
+    CallRecord call = record("twice");
+    List<Interaction> two = new ArrayList<>();
+    for (long time : List.of(4L, 5L)) {
+      two.add(
+          new Interaction(
+              clock,
+              call.before(),
+              ReflectiveCapture.returned(long.class, time),
+              call.after(),
+              List.of()));
+    }
+    try (var worker = worker(Set.of(clock))) {
+      assertEquals(
+          OK,
+          worker.replay(
+              change(
+                  call,
+                  call.method(),
+                  call.ambient(),
+                  two,
+                  ReflectiveCapture.returned(long.class, 9L),
+                  call.after())));
+      assertInstanceOf(Verdict.NotComparable.class, worker.replay(call));
+    }
+  }
+
+  @Test
+  void instanceCrossingUpdatesBothStreamAndBuffer() throws Exception {
+    var source = new java.io.ByteArrayInputStream(new byte[] {1, 2, 3});
+    var crossing =
+        capture(java.io.InputStream.class.getMethod("read", byte[].class), source, new byte[2]);
+    source.reset();
+    CallRecord call = record("getBytes", source, new byte[2]);
+    Interaction read =
+        new Interaction(
+            crossing.method(), crossing.before(), crossing.outcome(), crossing.after(), List.of());
+    try (var worker = worker(Set.of(read.method()))) {
+      assertEquals(
+          OK,
+          worker.replay(
+              change(
+                  call,
+                  call.method(),
+                  call.ambient(),
+                  List.of(read),
+                  call.outcome(),
+                  call.after())));
+      assertInstanceOf(Verdict.NotComparable.class, worker.replay(call));
+      var wrong =
+          new Interaction(read.method(), read.after(), read.outcome(), read.after(), List.of());
+      assertInstanceOf(
+          Verdict.NotComparable.class,
+          worker.replay(
+              change(
+                  call,
+                  call.method(),
+                  call.ambient(),
+                  List.of(wrong),
+                  call.outcome(),
+                  call.after())));
+    }
+  }
 }

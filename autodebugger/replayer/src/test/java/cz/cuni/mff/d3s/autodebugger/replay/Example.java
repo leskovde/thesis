@@ -85,4 +85,25 @@ final class Example {
       return action.applyAsInt(2);
     }
   }
+
+  static int hiddenWrite(String marker) {
+    try {
+      if (!recording) java.nio.file.Files.writeString(java.nio.file.Path.of(marker), "unexpected");
+    } catch (IOException | SecurityException ignored) {
+      return 1;
+    }
+    return 1;
+  }
+
+  static long clock() {
+    return System.nanoTime();
+  }
+
+  static long twice() {
+    return clock() + clock();
+  }
+
+  static int getBytes(InputStream source, byte[] buffer) throws IOException {
+    return source.read(buffer);
+  }
 }

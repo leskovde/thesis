@@ -18,6 +18,7 @@ public final class Worker {
     DataOutputStream out = new DataOutputStream(System.out);
     System.setIn(InputStream.nullInputStream());
     System.setOut(new PrintStream(OutputStream.nullOutputStream()));
+    EffectGuard guard = EffectGuard.install();
     Set<MethodRef> boundary = new HashSet<>();
     for (int i = in.readInt(); i > 0; i--)
       boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
@@ -31,7 +32,7 @@ public final class Worker {
       CallRecord call = ((TraceEvent.CallRecorded) EventCodec.decode(in.readNBytes(length))).call();
       FutureTask<Verdict> task = new FutureTask<>(() -> replay(urls, boundary, call));
       new Thread(null, task, "replay", 0, false).start();
-      Verdict verdict = task.get();
+      Verdict verdict = guard.check(task.get());
       if (verdict instanceof Verdict.Reproduced) out.writeByte(0);
       else if (verdict instanceof Verdict.Diverged d) {
         out.writeByte(1);

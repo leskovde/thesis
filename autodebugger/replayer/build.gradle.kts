@@ -6,6 +6,6 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
-    jvmArgs(listOf("java.lang", "java.util", "java.math", "java.time", "jdk.internal.misc")
+    jvmArgs(listOf("java.lang", "java.io", "java.util", "java.math", "java.time", "jdk.internal.misc")
         .map { "--add-opens=java.base/$it=ALL-UNNAMED" })
 }

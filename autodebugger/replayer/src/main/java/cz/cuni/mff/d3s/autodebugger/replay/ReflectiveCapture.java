@@ -13,17 +13,24 @@ public final class ReflectiveCapture {
       new IdentityHashMap<>();
   private final Set<Class<?>> scanned = new HashSet<>();
 
-  private ReflectiveCapture() {}
+  ReflectiveCapture() {}
+
+  Object object(int node) {
+    return objects.get(node);
+  }
 
   public static Snapshot snapshot(Class<?>[] types, @Nullable Object[] roots)
       throws IllegalAccessException {
+    return new ReflectiveCapture().capture(types, roots);
+  }
+
+  Snapshot capture(Class<?>[] types, Object[] roots) throws IllegalAccessException {
     if (types.length != roots.length) throw new IllegalArgumentException("Wrong root count");
-    ReflectiveCapture capture = new ReflectiveCapture();
+
     List<Value> values = new ArrayList<>();
-    for (int i = 0; i < types.length; i++) values.add(capture.value(types[i], roots[i]));
+    for (int i = 0; i < types.length; i++) values.add(value(types[i], roots[i]));
     List<HeapNode> nodes = new ArrayList<>();
-    for (int i = 0; i < capture.objects.size(); i++)
-      nodes.add(capture.node(capture.objects.get(i)));
+    for (int i = 0; i < objects.size(); i++) nodes.add(node(objects.get(i)));
     return new Snapshot(nodes, values);
   }
 

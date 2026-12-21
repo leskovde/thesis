@@ -77,10 +77,12 @@ public final class Crossings {
         System.arraycopy(args, 0, roots, 1, args.length);
         args = roots;
       } else if (args[0] == null) throw new IllegalArgumentException("Null crossing receiver");
-      if (!CanonicalForm.equivalent(next.arguments(), ReflectiveCapture.snapshot(types, args)))
+      ReflectiveCapture capture = new ReflectiveCapture();
+      Snapshot before = capture.capture(types, args);
+      if (!CanonicalForm.equivalent(next.arguments(), before))
         throw new IllegalArgumentException("Changed crossing arguments " + method);
       if (!CanonicalForm.equivalent(next.arguments(), next.after()))
-        applyChanges(next.after(), types, args);
+        applyChanges(capture, before, CanonicalForm.of(next.after()), types, args);
       Object[] result = restore.roots(Compare.state(next.outcome()));
       if (next.outcome() instanceof Outcome.Returned returned) {
         if (type.returnType() == void.class && result.length == 0) return null;
@@ -102,15 +104,34 @@ public final class Crossings {
     throw thrown;
   }
 
-  // Copy into the actual buffers so caller aliases see writes. Refuse changes we can't apply.
-  private void applyChanges(Snapshot after, Class<?>[] types, Object[] args)
+  // Captured identities and canonical nodes share BFS indices. Never replace caller objects
+  // with copies: other live aliases would miss those writes.
+  private static void applyChanges(
+      ReflectiveCapture capture, Snapshot before, Snapshot after, Class<?>[] types, Object[] args)
       throws ReflectiveOperationException {
-    Object[] changed = restore.roots(after);
-    for (int i = 0; i < args.length; i++) {
-      if (args[i] != null
-          && args[i].getClass().isArray()
-          && args[i].getClass().getComponentType().isPrimitive()) {
-        System.arraycopy(changed[i], 0, args[i], 0, Array.getLength(args[i]));
+    if (!before.roots().equals(after.roots()) || before.nodes().size() != after.nodes().size())
+      throw new IllegalArgumentException("Crossing changed graph shape");
+    for (int i = 0; i < before.nodes().size(); i++) {
+      HeapNode old = before.nodes().get(i);
+      HeapNode node = after.nodes().get(i);
+      if (old.equals(node)) continue;
+      Object target = capture.object(i);
+      if (node instanceof HeapNode.Array array
+          && target.getClass().isArray()
+          && target.getClass().getComponentType().isPrimitive()) {
+        for (int j = 0; j < array.elements().size(); j++)
+          Array.set(target, j, Scalars.decode((Value.Primitive) array.elements().get(j)));
+      } else if (node instanceof HeapNode.Instance instance
+          && old instanceof HeapNode.Instance previous
+          && instance.type().equals(previous.type())) {
+        var fields = ReflectiveCapture.fields(target.getClass());
+        for (int j = 0; j < fields.size(); j++) {
+          Value value = instance.fields().get(j).value();
+          if (value instanceof Value.Primitive primitive
+              && !value.equals(previous.fields().get(j).value())
+              && !java.lang.reflect.Modifier.isFinal(fields.get(j).getModifiers()))
+            fields.get(j).set(target, Scalars.decode(primitive));
+        }
       }
     }
     if (!CanonicalForm.equivalent(after, ReflectiveCapture.snapshot(types, args)))

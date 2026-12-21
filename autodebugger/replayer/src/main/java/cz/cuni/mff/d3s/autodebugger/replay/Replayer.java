@@ -59,6 +59,7 @@ public final class Replayer implements AutoCloseable {
     List<String> command = new ArrayList<>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
     command.add("-Xmx256m");
+    command.add("-Djava.security.manager=allow");
     for (String pkg :
         List.of(
             "jdk.internal.misc",
