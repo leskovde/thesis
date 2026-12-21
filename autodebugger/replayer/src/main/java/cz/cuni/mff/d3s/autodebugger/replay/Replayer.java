@@ -51,7 +51,16 @@ public final class Replayer implements AutoCloseable {
     }
   }
 
+  static void requireSupported(int feature) throws IOException {
+    if (feature != 17 && feature != 21)
+      throw new IOException(
+          "Unsupported child JDK "
+              + feature
+              + ". Replay requires JDK 17 or 21 for the effect guard.");
+  }
+
   private Process start() throws IOException, URISyntaxException {
+    requireSupported(Runtime.version().feature());
     StringJoiner cp = new StringJoiner(File.pathSeparator);
     for (Class<?> type :
         List.of(Worker.class, EventCodec.class, CallRecord.class, ClassReader.class))

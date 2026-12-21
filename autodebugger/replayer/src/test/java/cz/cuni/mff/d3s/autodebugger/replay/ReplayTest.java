@@ -12,6 +12,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ReplayTest {
+  @Test
+  void refusesUnsupportedChildBeforeLaunch() {
+    for (int version : List.of(11, 22, 24, 25)) {
+      var error = assertThrows(java.io.IOException.class, () -> Replayer.requireSupported(version));
+      assertTrue(error.toString().contains("JDK " + version));
+      assertTrue(error.toString().contains("17 or 21"));
+    }
+  }
+
   private static final Verdict OK = new Verdict.Reproduced();
 
   private static Replayer worker(Set<MethodRef> crossings) throws Exception {
