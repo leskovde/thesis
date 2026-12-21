@@ -35,7 +35,7 @@ in isolation.*
 
 **Arthas** (`arthas-tt`, `arthas-mcp`; D). Attaches to a running JVM. `tt` records parameters, return values
 and exceptions of each call and can replay a recorded call (`tt -p`). `line` inserts probes at source lines.
-`ognl` can invoke methods with arbitrary arguments. An experimental MCP server exposes 33 tools to AI
+`ognl` can invoke methods with arbitrary arguments. An experimental MCP server exposes 33 tools (another reading of the documentation gave 26; recheck before citing) to AI
 assistants, including `tt`, `watch`, `trace` and `line`.
 *Does not:* replay in isolation. `tt` keeps object references, so later mutation changes the "recording";
 replay runs in the live process on another thread (ThreadLocals are lost) and repeats side effects. It gives no
