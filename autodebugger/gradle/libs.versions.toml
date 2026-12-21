@@ -1,0 +1,23 @@
+[versions]
+junit = "5.11.4"
+junitPlatform = "1.11.4"
+jqwik = "1.9.2"
+byteBuddy = "1.17.5"
+errorProne = "2.36.0"
+nullAway = "0.12.3"
+jspecify = "1.0.0"
+picocli = "4.7.6"
+
+[libraries]
+junit = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junitPlatform" }
+jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
+byte-buddy = { module = "net.bytebuddy:byte-buddy", version.ref = "byteBuddy" }
+error-prone = { module = "com.google.errorprone:error_prone_core", version.ref = "errorProne" }
+nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullAway" }
+jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+picocli = { module = "info.picocli:picocli", version.ref = "picocli" }
+
+[plugins]
+errorprone = { id = "net.ltgt.errorprone", version = "4.1.0" }
+spotless = { id = "com.diffplug.spotless", version = "7.0.2" }

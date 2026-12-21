@@ -1,0 +1,7 @@
+.gradle/
+build/
+*.class
+hs_err*
+.DS_Store
+node_modules/
+.jqwik-database
