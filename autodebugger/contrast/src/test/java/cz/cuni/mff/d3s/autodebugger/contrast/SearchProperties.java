@@ -105,4 +105,33 @@ class SearchProperties {
     List<Donors.Ranked> nearest = Donors.nearest(source, recording, result(1)::equals, 4, 1);
     assertEquals(List.of(3L, 9L, 15L, 21L), nearest.stream().map(r -> r.call().id()).toList());
   }
+
+  @Example
+  void aLaterDonorCanBeatAOneMinimalPair() {
+    CallRecord source = call(1, pair(0, 0), result(0));
+    CallRecord first = call(2, pair(1, 1), result(1));
+    CallRecord second = call(3, pair(2, 2), result(1));
+    Replay replay =
+        changed -> {
+          Snapshot s = changed.before();
+          if (s.equals(second.before())) return new Replay.NotComparable("crossing mismatch");
+          return new Replay.Observed(
+              result(s.equals(first.before()) || s.equals(pair(2, 0)) ? 1 : 0));
+        };
+    ContrastSearch.Result found =
+        ContrastSearch.find(
+            source, List.of(second, first), result(1)::equals, replay, new Limits(6, 2, 2, 0));
+    assertEquals(Status.ONE_MINIMAL, found.status());
+    assertEquals(pair(2, 0), found.best().orElseThrow().before());
+    assertEquals(3L, found.best().orElseThrow().donorId().orElseThrow());
+    assertEquals(
+        List.of(
+            Verdict.MISS,
+            Verdict.HIT,
+            Verdict.MISS,
+            Verdict.MISS,
+            Verdict.NOT_COMPARABLE,
+            Verdict.HIT),
+        found.trials().stream().map(ContrastSearch.Trial::verdict).toList());
+  }
 }
