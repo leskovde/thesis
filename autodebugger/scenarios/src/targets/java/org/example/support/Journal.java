@@ -38,6 +38,12 @@ public final class Journal implements AutoCloseable {
     T run() throws E;
   }
 
+  /** The body of a chosen method without a result. */
+  @FunctionalInterface
+  public interface Action<E extends Exception> {
+    void run() throws E;
+  }
+
   private final BufferedWriter calls;
   private final BufferedWriter complaints;
   private final AtomicLong sequence = new AtomicLong();
@@ -79,6 +85,18 @@ public final class Journal implements AutoCloseable {
           Text.of(Arrays.asList(arguments)),
           outcome);
     }
+  }
+
+  /** {@link #call} for a {@code void} method. */
+  public <E extends Exception> void run(
+      Target target, Action<E> action, @Nullable Object... arguments) throws E {
+    call(
+        target,
+        () -> {
+          action.run();
+          return Boolean.TRUE; // not logged: the descriptor says void
+        },
+        arguments);
   }
 
   /** A user noticed something wrong. */

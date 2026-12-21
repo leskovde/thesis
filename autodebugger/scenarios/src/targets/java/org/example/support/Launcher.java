@@ -11,6 +11,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import org.example.billing.sim.BillingWorkload;
 import org.example.library.sim.LibraryWorkload;
 import org.example.shop.sim.ShopWorkload;
+import org.example.warehouse.sim.WarehouseWorkload;
 
 /**
  * Starts one application with its workload and obeys commands on standard input: {@code run N},
@@ -40,6 +41,7 @@ public final class Launcher {
       throws Exception {
     return switch (scenario) {
       case "shop" -> new ShopWorkload(seed, journal);
+      case "warehouse" -> new WarehouseWorkload(seed, journal);
       case "library" -> new LibraryWorkload(seed, journal);
       case "billing" -> new BillingWorkload(seed, journal, directory);
       default -> throw new IllegalArgumentException("unknown scenario " + scenario);

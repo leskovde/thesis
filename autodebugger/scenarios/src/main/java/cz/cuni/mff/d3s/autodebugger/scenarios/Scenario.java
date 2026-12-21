@@ -6,7 +6,8 @@ import java.util.Locale;
 public enum Scenario {
   SHOP,
   BILLING,
-  LIBRARY;
+  LIBRARY,
+  WAREHOUSE;
 
   public String id() {
     return name().toLowerCase(Locale.ROOT);
