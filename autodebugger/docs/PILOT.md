@@ -130,3 +130,13 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     were unclear and two checks too strict. The task writer judges each finding, changes tasks and checks where
     it agrees, and freezes them again, so the SHA-256 in item 11 is replaced. The coordinator knows only the
     numbers of the tasks and the kinds of problem.
+13. **Frozen again, 2026-12-23.** The new list has the SHA-256
+    `0c2d44ec01f39f0def5a97a88cc18c1a386b0c6e21ad86504ef4a5cf13497771`: 28 right and 83 wrong reference
+    solutions, 137 runs as expected according to the task writer. One of its own reference solutions had been
+    wrong. A third model (Claude Fable 5.2) looks at the findings that the task writer rejected and at the
+    changed checks. The first change is made only after that; if this look changes the set, the new hash is
+    added here. A second script reports whether a change did everything else that its text asks for. That does
+    not decide between right and wrong, and is reported next to the results.
+14. GPT-6.3 Astra cannot be used until 2026-12-28 (usage limit). The plan of item 9 stays: the other two
+    authors make their 20 changes, and Astra makes its 10 when it is available. Nobody who builds the gate looks
+    at a change before the gate is frozen.
