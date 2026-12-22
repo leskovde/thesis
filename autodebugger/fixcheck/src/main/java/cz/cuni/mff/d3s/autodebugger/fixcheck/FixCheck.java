@@ -21,20 +21,31 @@ public record FixCheck(
   public record Result(FixReport report, Evidence evidence) {}
 
   public Result check(Path trace, Predicate<MethodRef> selected) {
-    var recording = Recording.read(trace, selected);
+    return check(Recording.read(trace, selected), Set.of(), (call, row, old, next) -> {});
+  }
+
+  @FunctionalInterface
+  public interface Listener {
+    void compared(CallRecord call, Row row, Observation old, Replayer.Execution next);
+  }
+
+  /** Also expose unsuccessful observations, for which the evidence contains no trial. */
+  public Result check(Recording recording, Set<MethodRef> watched, Listener listener) {
     var rows = new ArrayList<Row>();
     var proof = new Testimony();
     try (var old = new Replayer(oldPath, recording.crossings(), timeout);
-        var next = new Replayer(newPath, recording.crossings(), timeout);
+        var next = new Replayer(newPath, recording.crossings(), timeout, watched);
         var predicates = new Replayer(oldPath, recording.crossings(), timeout)) {
       for (CallRecord call : recording.calls()) {
         var before = old.observe(call);
-        var after = next.observe(call);
+        var after = next.measure(call);
         var answer =
             condition
                 .map(p -> Condition.evaluate(call, p, predicates))
                 .orElse(new Condition.Result(Answer.NOT_REQUESTED, ""));
-        rows.add(compare(call, before, after, answer, proof));
+        Row row = compare(call, before, after.observation(), answer, proof);
+        rows.add(row);
+        listener.compared(call, row, before, after);
       }
     }
     var report = FixReport.of(rows, recording.dropped(), recording.problems(), condition);

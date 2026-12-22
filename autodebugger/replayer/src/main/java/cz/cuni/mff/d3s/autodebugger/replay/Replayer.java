@@ -17,6 +17,7 @@ public final class Replayer implements AutoCloseable {
   private final List<Path> classPath;
   private final Set<MethodRef> boundary;
   private final Duration timeout;
+  private final List<MethodRef> watched;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private @Nullable Process process;
   private boolean closed;
@@ -27,6 +28,13 @@ public final class Replayer implements AutoCloseable {
 
   /** Explicit crossing methods extend the JDK catalogue. */
   public Replayer(List<Path> classPath, Set<MethodRef> boundary, Duration timeout) {
+    this(classPath, boundary, timeout, Set.of());
+  }
+
+  /** Only report entry into watched methods during invocation, never during restoration. */
+  public Replayer(
+      List<Path> classPath, Set<MethodRef> boundary, Duration timeout, Set<MethodRef> watched) {
+    this.watched = List.copyOf(watched);
     this.classPath = List.copyOf(classPath);
     this.boundary = Set.copyOf(boundary);
     this.timeout = timeout;
@@ -68,33 +76,55 @@ public final class Replayer implements AutoCloseable {
     return execute(call, changed, policy, null);
   }
 
-  private synchronized Observation execute(
+  public record Execution(Observation observation, Set<MethodRef> entered) {
+    public Execution {
+      entered = Set.copyOf(entered);
+    }
+
+    private Execution(String reason, CrossingPolicy policy) {
+      this(new Observation.NotComparable(reason, policy), Set.of());
+    }
+  }
+
+  public Execution measure(CallRecord call) {
+    return measure(call, null, CrossingPolicy.STRICT, null);
+  }
+
+  private Observation execute(
+      CallRecord call,
+      @Nullable Snapshot changed,
+      CrossingPolicy policy,
+      @Nullable JavaProperty property) {
+    return measure(call, changed, policy, property).observation();
+  }
+
+  private synchronized Execution measure(
       CallRecord call,
       @Nullable Snapshot changed,
       CrossingPolicy policy,
       @Nullable JavaProperty property) {
     if (closed) throw new IllegalStateException("Closed replayer");
     Optional<String> refusal = Losses.refusal(call);
-    if (refusal.isPresent()) return new Observation.NotComparable(refusal.get(), policy);
+    if (refusal.isPresent()) return new Execution(refusal.get(), policy);
     try {
       byte[] payload = EventCodec.encode(new TraceEvent.CallRecorded(call));
       byte @Nullable [] replacement = changed == null ? null : EventCodec.encodeSnapshot(changed);
       boolean first = process == null;
       if (first) process = start();
       Process worker = Objects.requireNonNull(process);
-      Future<Observation> response =
+      Future<Execution> response =
           io.submit(() -> exchange(worker, first, payload, replacement, policy, property));
       return response.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException e) {
       stop();
-      return new Observation.NotComparable("Replay timeout", policy);
+      return new Execution("Replay timeout", policy);
     } catch (InterruptedException e) {
       stop();
       Thread.currentThread().interrupt();
-      return new Observation.NotComparable("Replay interrupted", policy);
+      return new Execution("Replay interrupted", policy);
     } catch (IOException | URISyntaxException | ExecutionException e) {
       stop();
-      return new Observation.NotComparable("Worker failure: " + e, policy);
+      return new Execution("Worker failure: " + e, policy);
     }
   }
 
@@ -142,7 +172,7 @@ public final class Replayer implements AutoCloseable {
     return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
   }
 
-  private Observation exchange(
+  private Execution exchange(
       Process worker,
       boolean first,
       byte[] payload,
@@ -152,6 +182,12 @@ public final class Replayer implements AutoCloseable {
       throws IOException {
     DataOutputStream out = new DataOutputStream(worker.getOutputStream());
     if (first) {
+      out.writeInt(watched.size());
+      for (MethodRef ref : watched) {
+        out.writeUTF(ref.className());
+        out.writeUTF(ref.name());
+        out.writeUTF(ref.descriptor());
+      }
       out.writeInt(boundary.size());
       for (MethodRef ref : boundary) {
         out.writeUTF(ref.className());
@@ -171,7 +207,17 @@ public final class Replayer implements AutoCloseable {
       out.writeUTF(property.sha256());
     }
     out.flush();
-    return Protocol.receive(new DataInputStream(worker.getInputStream()), policy);
+    var in = new DataInputStream(worker.getInputStream());
+    var result = Protocol.receive(in, policy);
+    int count = in.readInt();
+    if (count < 0 || count > watched.size()) throw new IOException("Invalid method count");
+    Set<MethodRef> entered = new HashSet<>();
+    for (int i = 0; i < count; i++) {
+      int index = in.readInt();
+      if (index < 0 || index >= watched.size() || !entered.add(watched.get(index)))
+        throw new IOException("Invalid method index");
+    }
+    return new Execution(result, entered);
   }
 
   private void stop() {
