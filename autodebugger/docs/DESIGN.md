@@ -4,6 +4,26 @@ Auto-Debugger records real calls inside a running Java program (attaching withou
 them in isolation, experiments on them, and reports conclusions that a small independent checker can
 confirm.
 
+## What is new, and what is not
+
+From `RELATED_WORK.md`: attaching, recording, differential replay and tests from recorded calls all
+exist (Arthas, PANKTI, RICK, Elbaum et al., ReCrash). `fixcheck` and `testgen` are therefore useful
+features and never claims of novelty. The hypothesis of the paper is:
+
+> **An explanation counts only if it survives experiments.** Small changes to deeply recorded live
+> calls, replayed in isolation, let an investigator (human or AI agent) reject wrong explanations it
+> would otherwise accept, and every accepted explanation carries evidence that a small checker, whose
+> rules are proven sound, can validate.
+
+Consequences for the design:
+
+- The investigator's reasoning is untrusted and replaceable. It works through tools (record, list,
+  contrast, replay, move probe, conclude); `conclude` is refused unless the checker accepts the evidence.
+- The checker confirms that the replays support the claim. It cannot confirm that the recorder and
+  replayer told the truth; that is what conformance and end-to-end tests are for.
+- The hypothesis may be false. It must be tested against the same agent with source only, with
+  Arthas, and with our tool minus contrasts. Report the result either way.
+
 ## Ubiquitous language
 
 These words mean the same thing in code, proofs, UI and paper.
@@ -32,9 +52,10 @@ Arrows point to dependencies. Everything depends on `trace-model`; it depends on
 | `trace-store` | Versioned, crash-safe file format implementing both ports |
 | `agent` | Attach/detach, probes, capture of object graphs. Runs inside the target JVM |
 | `replayer` | Rebuilds state in a fresh JVM, runs the method, returns a verdict |
+| `contrast` | Finds a minimal state difference that flips the outcome of a call; pure search over a replay port |
 | `testgen` | Turns a reproduced call into a small standalone JUnit test |
 | `fixcheck` | Replays recorded calls on two program versions and reports behaviour changes |
-| `investigator` | Forms explanations, creates neighbours, moves probes |
+| `investigator` | Tools for an investigating agent, and the rule that conclusions need accepted evidence |
 | `evidence` | The evidence format and the independent checker |
 | `cli`, `server`, `ui` | Thin layers over the above; no domain logic |
 | `scenarios` | Realistic target applications and end-to-end tests |

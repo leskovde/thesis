@@ -1,0 +1,78 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.store.EventCodec;
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.io.*;
+import java.net.*;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.FutureTask;
+
+public final class Worker {
+  private Worker() {}
+
+  public static void main(String[] args) throws Exception {
+    URL[] urls = new URL[args.length];
+    for (int i = 0; i < args.length; i++) urls[i] = Path.of(args[i]).toUri().toURL();
+    DataInputStream in = new DataInputStream(new BufferedInputStream(System.in));
+    DataOutputStream out = new DataOutputStream(System.out);
+    System.setIn(InputStream.nullInputStream());
+    System.setOut(new PrintStream(OutputStream.nullOutputStream()));
+    EffectGuard guard = EffectGuard.install();
+    Set<MethodRef> boundary = new HashSet<>();
+    for (int i = in.readInt(); i > 0; i--)
+      boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
+    while (true) {
+      CrossingPolicy policy;
+      try {
+        policy = CrossingPolicy.valueOf(in.readUTF());
+      } catch (EOFException end) {
+        return;
+      }
+      CallRecord call = ((TraceEvent.CallRecorded) EventCodec.decode(Protocol.read(in))).call();
+      Snapshot before =
+          in.readBoolean() ? EventCodec.decodeSnapshot(Protocol.read(in)) : call.before();
+      FutureTask<Observation> task =
+          new FutureTask<>(() -> observe(urls, boundary, call, before, policy));
+      new Thread(null, task, "replay", 0, false).start();
+      Protocol.reply(out, guard.check(task.get()));
+      out.flush();
+    }
+  }
+
+  private static Observation observe(
+      URL[] urls,
+      Set<MethodRef> boundary,
+      CallRecord call,
+      Snapshot before,
+      CrossingPolicy policy) {
+    Properties properties = System.getProperties();
+    Locale locale = Locale.getDefault();
+    TimeZone zone = TimeZone.getDefault();
+    try {
+      System.setProperties((Properties) properties.clone());
+      Ambient ambient = call.ambient();
+      ambient.properties().forEach(System::setProperty);
+      Locale.setDefault(Locale.forLanguageTag(ambient.locale()));
+      TimeZone timeZone = TimeZone.getTimeZone(ambient.timeZone());
+      if (!timeZone.getID().equals(ambient.timeZone()))
+        return new Observation.NotComparable("Unknown zone " + ambient.timeZone(), policy);
+      TimeZone.setDefault(timeZone);
+      Set<MethodRef> methods = new HashSet<>(boundary);
+      for (Interaction interaction : call.interactions()) methods.add(interaction.method());
+      if (methods.contains(call.method()))
+        return new Observation.NotComparable("Target is itself a crossing", policy);
+      try (ApplicationLoader loader =
+          new ApplicationLoader(urls, methods, call.interactions(), policy)) {
+        Thread.currentThread().setContextClassLoader(loader);
+        return Invocation.run(call, before, loader, policy);
+      }
+    } catch (Throwable failure) {
+      return new Observation.NotComparable(failure.toString(), policy);
+    } finally {
+      System.setProperties(properties);
+      Locale.setDefault(locale);
+      TimeZone.setDefault(zone);
+    }
+  }
+}

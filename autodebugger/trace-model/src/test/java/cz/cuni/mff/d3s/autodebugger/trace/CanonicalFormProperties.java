@@ -37,13 +37,33 @@ class CanonicalFormProperties {
     assertFalse(CanonicalForm.equivalent(shared, copied));
   }
 
+  @Example
+  void staticStateIsPartOfTheState() {
+    HeapNode empty = new HeapNode.Array("[I", List.of());
+    List<HeapNode> nodes = List.of(empty, empty);
+    List<Value> roots = List.of(new Value.Ref(0));
+    Snapshot aliased =
+        new Snapshot(
+            nodes, roots, List.of(new Snapshot.StaticField("C", "cache", new Value.Ref(0))));
+    Snapshot separate =
+        new Snapshot(
+            nodes, roots, List.of(new Snapshot.StaticField("C", "cache", new Value.Ref(1))));
+    assertFalse(CanonicalForm.equivalent(aliased, separate));
+    assertFalse(CanonicalForm.equivalent(aliased, new Snapshot(nodes, roots)));
+  }
+
   private static Snapshot randomGraph(Random random, int size) {
     List<HeapNode> nodes = new ArrayList<>();
     for (int i = 0; i < size; i++) {
       List<Value> values = randomValues(random, size);
       nodes.add(new HeapNode.Array("[Ljava.lang.Object;", values));
     }
-    return new Snapshot(nodes, randomValues(random, size));
+    List<Value> held = randomValues(random, size);
+    List<Snapshot.StaticField> statics = new ArrayList<>();
+    for (int i = 0; i < held.size(); i++) {
+      statics.add(new Snapshot.StaticField("C", "field" + i, held.get(i)));
+    }
+    return new Snapshot(nodes, randomValues(random, size), statics);
   }
 
   private static List<Value> randomValues(Random random, int size) {
@@ -68,7 +88,13 @@ class CanonicalFormProperties {
       HeapNode.Array old = (HeapNode.Array) graph.nodes().get(i);
       nodes.set(position.get(i), new HeapNode.Array(old.type(), move(old.elements(), position)));
     }
-    return new Snapshot(nodes, move(graph.roots(), position));
+    List<Snapshot.StaticField> statics = new ArrayList<>();
+    for (Snapshot.StaticField field : graph.statics()) {
+      Value moved = move(List.of(field.value()), position).get(0);
+      statics.add(new Snapshot.StaticField(field.declaringClass(), field.name(), moved));
+    }
+    Collections.shuffle(statics, random);
+    return new Snapshot(nodes, move(graph.roots(), position), statics);
   }
 
   private static List<Value> move(List<Value> values, List<Integer> position) {

@@ -33,6 +33,7 @@ checked, tests run. Do not weaken it. A `@SuppressWarnings` needs a comment sayi
 
 - 8 cores, 16 GB, about 7 GB disk free, shared with other agents: no large downloads, no Docker.
 - `timeout` does not exist; use `perl -e 'alarm 120; exec @ARGV' cmd`.
+- Never initialise git submodules: one of them is the whole LLVM repository.
 - Never delete anything outside your own checkout. Guard variables: `rm -rf "${DIR:?}"`.
 - Stop the processes you started.
 
