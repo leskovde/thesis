@@ -63,6 +63,30 @@ public sealed interface HeapNode {
   record StaticConstant(String type, String declaringClass, String field) implements HeapNode {}
 
   /**
+   * A lambda or method reference. Its class exists only in the recorded JVM, so this names what
+   * {@code LambdaMetafactory} needs to make an equivalent object elsewhere.
+   *
+   * @param createdIn class whose code made it, which has access to the implementation
+   * @param interfaces the functional interface, then any markers
+   * @param implementation the method behind it; {@code <init>} for a constructor reference
+   * @param captured what is passed in front of the arguments, a receiver first
+   */
+  record Lambda(
+      String createdIn, List<String> interfaces, MethodRef implementation, List<Value> captured)
+      implements HeapNode {
+    public Lambda {
+      interfaces = List.copyOf(interfaces);
+      captured = List.copyOf(captured);
+    }
+
+    /** Not the name of any class: the real one contains an address. */
+    @Override
+    public String type() {
+      return createdIn + "$$Lambda";
+    }
+  }
+
+  /**
    * An object that cannot be saved faithfully, e.g. a thread or a socket. Its presence is always
    * matched by a {@link Loss}.
    */
