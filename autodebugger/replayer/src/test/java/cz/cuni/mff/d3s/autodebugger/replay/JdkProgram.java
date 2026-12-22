@@ -21,6 +21,10 @@ final class JdkProgram {
     return new DateForTest().getTime();
   }
 
+  static Random generator() {
+    return new Random();
+  }
+
   static long random() {
     return new Random().nextLong();
   }

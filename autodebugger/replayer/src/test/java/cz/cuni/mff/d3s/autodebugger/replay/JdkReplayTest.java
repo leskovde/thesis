@@ -66,6 +66,28 @@ class JdkReplayTest {
     }
   }
 
+  @Test
+  void capturesTheConstructedGeneratorState() throws Exception {
+    var generator = program("generator");
+    var seed =
+        List.of(
+            tick("java.util.Random", "seedUniquifier", 10L),
+            tick("java.lang.System", "nanoTime", 43L));
+    var expected = ReflectiveCapture.returned(Random.class, new Random(33L));
+    try (var worker = defaults()) {
+      assertEquals(
+          new Verdict.Reproduced(),
+          worker.replay(
+              change(
+                  generator,
+                  generator.method(),
+                  generator.ambient(),
+                  seed,
+                  expected,
+                  generator.after())));
+    }
+  }
+
   private static Interaction at(Clock clock, Instant instant) throws Exception {
     var receiver = ReflectiveCapture.snapshot(new Class<?>[] {Clock.class}, new Object[] {clock});
     return new Interaction(

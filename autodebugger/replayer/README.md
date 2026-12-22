@@ -120,7 +120,7 @@ Recordings in the tests is only an invocation harness.
 
 The child opens these java.base packages to unnamed modules via --add-opens
 
-    jdk.internal.misc java.lang java.util java.util.concurrent java.math
+    jdk.internal.misc java.lang java.util java.util.concurrent java.util.concurrent.atomic java.math
     java.time java.time.zone java.text java.io java.net java.nio
 
 Memory uses jdk.internal.misc.Unsafe reflectively for constructor-free allocation

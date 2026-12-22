@@ -107,6 +107,7 @@ public final class Replayer implements AutoCloseable {
             "java.lang",
             "java.util",
             "java.util.concurrent",
+            "java.util.concurrent.atomic",
             "java.math",
             "java.time",
             "java.time.zone",
