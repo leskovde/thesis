@@ -2,7 +2,10 @@ package cz.cuni.mff.d3s.autodebugger.agent.capture;
 
 import java.util.concurrent.ConcurrentHashMap;
 
-/** The shapes and resources seen in one session. Kept out of the classes themselves so detaching frees it. */
+/**
+ * The shapes and resources seen in one session. Kept out of the classes themselves so detaching
+ * frees it.
+ */
 public final class Shapes {
   private final ConcurrentHashMap<Class<?>, Shape> known = new ConcurrentHashMap<>();
 

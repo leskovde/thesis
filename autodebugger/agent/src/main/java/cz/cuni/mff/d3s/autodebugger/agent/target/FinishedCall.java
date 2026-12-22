@@ -125,8 +125,11 @@ record FinishedCall(
         all);
   }
 
-  private static Snapshot snapshot(@Nullable RawGraph graph, List<Loss> losses, CallResources resources) {
-    return graph == null ? new Snapshot(List.of(), List.of()) : graph.toSnapshot("after", losses, resources);
+  private static Snapshot snapshot(
+      @Nullable RawGraph graph, List<Loss> losses, CallResources resources) {
+    return graph == null
+        ? new Snapshot(List.of(), List.of())
+        : graph.toSnapshot("after", losses, resources);
   }
 
   private static long weight(@Nullable RawGraph graph) {
