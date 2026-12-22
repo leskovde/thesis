@@ -8,6 +8,7 @@ import cz.cuni.mff.d3s.autodebugger.replay.JavaProperty;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
 import cz.cuni.mff.d3s.autodebugger.server.*;
+import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.awt.Desktop;
 import java.io.*;
@@ -22,7 +23,7 @@ import picocli.CommandLine.*;
 @Command(
     name = "autodebugger",
     mixinStandardHelpOptions = true,
-    version = "Auto-Debugger • trace v2",
+    version = "Auto-Debugger • trace v" + TraceFile.VERSION,
     description = "Inspect a Java recording, replay calls and search for contrasts.",
     subcommands = {GateCommand.class, Refute.class})
 public final class Main {
