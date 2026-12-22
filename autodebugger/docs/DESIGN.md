@@ -98,6 +98,41 @@ confirming it by experiment. Seen in search summaries only (2026-12-22): read th
 in-production root-cause work such as failure sketching (named from memory, unverified), before
 claiming anything.
 
+## Gaps matter only when touched
+
+First live run on the four scenarios (2026-12-22, 1,000 operations each): every record agreed with
+the independent ground truth and every missing call was declared. But 88 to 95 % of calls were
+dropped in three scenarios because snapshots were large, and many recorded calls could not be
+replayed because of one object the method never uses (a log file, a lambda in a decorator). At the
+same time, static fields that only other classes read were left out *without* a loss, so a replay
+could read a fresh initial value and nobody would know.
+
+One rule answers all three. **A gap is a place in the state, not a property of the whole record.**
+A replay may start with gaps. If the replayed code reads one, the replay ends as `NOT_COMPARABLE`
+and names the place; no catch block can hide it. If it reads none, the result does not depend on
+what was missing.
+
+- *Gap*: an opaque or unexpanded object, or an application static field that is not in the record
+  and may differ from its initial value.
+- *Read*: loading the reference out of a field, array, static or container by application code. JDK
+  code is not instrumented, so a JDK object that can reach a gap through JDK objects only is itself
+  a gap.
+- The law to prove: runs from two states that differ only in gaps, and that read no gap, give the
+  same outcome and the same changes.
+- A contrast or a claim must say when its state had untouched gaps. The checker has to accept that
+  explicitly.
+- The name of a touched gap tells the recorder what to capture next time. So snapshots can start
+  small and grow where needed.
+
+*Prior work.* ReCrash (ECOOP 2008) copies arguments to a limited depth and notes that deeper fields
+"contain values that are possibly incorrect"; test factoring (ASE 2005) raises a replay exception
+when mocks see unexpected calls. Both read in part. SCARPE (ICSM 2007) captures partial data and is
+the closest; **not read yet**, so nothing here may be called new.
+
+*Shared state.* In `warehouse`, other threads change the stock during a recorded call, so the state
+after differs although the outcome agrees. That stays `DIVERGED`. Whether a weaker, separately named
+verdict is worth having is open.
+
 ## Principles
 
 - **No silent loss.** Missing information is a value (`Loss`, `CallsDropped`, `ProbeFailed`,
