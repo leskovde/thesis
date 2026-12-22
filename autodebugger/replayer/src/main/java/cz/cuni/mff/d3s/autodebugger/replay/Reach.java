@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 final class Reach {
   private Reach() {}
 
-  static @Nullable Gap firstGap(Object start, Map<Object, Gaps.Known> unread) {
+  static @Nullable Gap firstGap(Object start, IdentityHashMap<Object, Gaps.Known> unread) {
     FieldLayouts layouts = new FieldLayouts();
     Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     Deque<Object> todo = new ArrayDeque<>(List.of(start));

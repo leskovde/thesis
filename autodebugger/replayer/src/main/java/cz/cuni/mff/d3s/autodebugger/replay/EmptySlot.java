@@ -6,8 +6,8 @@ import java.util.*;
 
 /**
  * {@code List.of(x)} and {@code Set.of(x)} fill their second slot with an object that only its
- * identity tells from an element. Recordings show it as a plain {@code Object}, so a list restored
- * with any other object there would have two elements.
+ * identity tells from an element. Some recordings show it as a plain {@code Object}, so a list
+ * restored with any other object there would have two elements.
  */
 final class EmptySlot {
   private static final Set<String> PAIRS =
@@ -38,6 +38,12 @@ final class EmptySlot {
     if (second.size() > 1)
       throw new IllegalArgumentException("Cannot tell which plain Object marks an empty slot");
     return second.isEmpty() ? -1 : second.iterator().next();
+  }
+
+  static boolean isNamed(HeapNode node) {
+    return node instanceof HeapNode.StaticConstant constant
+        && constant.declaringClass().equals("java.util.ImmutableCollections")
+        && constant.field().equals("EMPTY");
   }
 
   static Object value() throws ReflectiveOperationException {
