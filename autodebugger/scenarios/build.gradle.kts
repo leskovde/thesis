@@ -1,3 +1,6 @@
+import java.security.MessageDigest
+import java.util.HexFormat
+
 description = "Realistic target applications with seeded bugs, and a harness that runs them."
 
 // targets: the applications with their bugs. fixed/wrongfix: only the classes a fix replaces,
@@ -23,13 +26,19 @@ val classPaths = tasks.register("classPaths") {
     val overlays = variants.associate { it.name to it.java.destinationDirectory }
     dependsOn(buggy, variants.map { it.classesTaskName })
     outputs.dir(directory)
-    inputs.files(buggy)
+    inputs.files(buggy, overlays.values)
     doLast {
         val base = buggy.files.filter { it.exists() }.joinToString(File.pathSeparator)
         val lines = mutableListOf("buggy=$base")
         overlays.forEach { (name, classes) ->
             lines += "$name=${classes.get().asFile}${File.pathSeparator}$base"
         }
+        // The paths never change, but users' tests must run again when any target class does.
+        val digest = MessageDigest.getInstance("SHA-256")
+        (buggy.files + overlays.values.map { it.get().asFile })
+            .flatMap { it.walk().filter(File::isFile).sorted().toList() }
+            .forEach { digest.update(it.readBytes()) }
+        lines += "fingerprint=" + HexFormat.of().formatHex(digest.digest())
         directory.get().file("scenario-classpaths.properties").asFile
             .writeText(lines.joinToString("\n", postfix = "\n"))
     }
