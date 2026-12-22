@@ -34,7 +34,7 @@ public final class RawGraph {
     /** Replaces references to moved nodes; only before the graph is finished. */
     void renumber(int[] moved, int size) {}
 
-    final HeapNode toModel() {
+    HeapNode toModel(CallResources resources) {
       HeapNode known = built;
       if (known == null) {
         known = build();
@@ -230,6 +230,48 @@ public final class RawGraph {
     }
   }
 
+  /** Something outside the heap: only which one it is. Always comes with a gap. */
+  static final class Resource extends Node {
+    final String type;
+    final long number;
+    private HeapNode.@Nullable Opaque latest;
+
+    /**
+     * @param number the same for the same object throughout the session
+     */
+    Resource(String type, long number) {
+      this.type = type;
+      this.number = number;
+    }
+
+    @Override
+    boolean isSame(Node other) {
+      return other instanceof Resource that && number == that.number;
+    }
+
+    @Override
+    long bytes() {
+      return 48;
+    }
+
+    /** Depends on the record, because each one has numbers of its own. */
+    @Override
+    HeapNode toModel(CallResources resources) {
+      String reason = "resource " + resources.number(number) + " outside the heap";
+      HeapNode.Opaque known = latest;
+      if (known == null || !known.reason().equals(reason)) {
+        known = new HeapNode.Opaque(type, reason);
+        latest = known;
+      }
+      return known;
+    }
+
+    @Override
+    HeapNode build() {
+      throw new IllegalStateException("needs the resources of a record");
+    }
+  }
+
   record Gap(Loss.Kind kind, int node, String detail) {}
 
   private final String[] rootNames;
@@ -288,11 +330,21 @@ public final class RawGraph {
     return bytes;
   }
 
-  /** Builds the immutable model form; losses are reported under {@code where}. */
-  public Snapshot toSnapshot(String where, List<Loss> losses) {
+  /**
+   * Builds the immutable model form; losses are reported under {@code where}.
+   *
+   * @param resources shared by everything in one call record
+   */
+  public Snapshot toSnapshot(String where, List<Loss> losses, CallResources resources) {
+    for (Gap gap : gaps) {
+      // In the order of discovery. That of the nodes depends on earlier copies.
+      if (nodes[gap.node] instanceof Resource resource) {
+        resources.number(resource.number);
+      }
+    }
     List<HeapNode> built = new ArrayList<>(nodes.length);
     for (Node node : nodes) {
-      built.add(node.toModel());
+      built.add(node.toModel(resources));
     }
     for (Gap gap : gaps) {
       losses.add(new Loss(gap.kind, where + "/" + path(gap.node), gap.detail));

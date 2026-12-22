@@ -120,21 +120,7 @@ final class Target implements AutoCloseable {
 
   /** What bytecode the JVM uses for the classes now, according to an unrelated agent. */
   Map<String, String> witness(Path folder, String... classes) throws Exception {
-    Path jar = folder.resolve("witness.jar");
-    if (!Files.exists(jar)) {
-      Manifest manifest = new Manifest();
-      manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
-      manifest.getMainAttributes().putValue("Agent-Class", "demo.witness.Witness");
-      manifest.getMainAttributes().putValue("Can-Retransform-Classes", "true");
-      Path compiled = Path.of(classes(), "demo", "witness");
-      try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar), manifest);
-          Stream<Path> files = Files.list(compiled)) {
-        for (Path file : files.toList()) {
-          out.putNextEntry(new JarEntry("demo/witness/" + file.getFileName()));
-          Files.copy(file, out);
-        }
-      }
-    }
+    Path jar = witnessJar(folder);
     Path seen = Files.createTempDirectory(folder, "seen");
     VirtualMachine machine = VirtualMachine.attach("" + pid());
     try {
@@ -147,6 +133,27 @@ final class Target implements AutoCloseable {
       result.put(name, normalised(Files.readAllBytes(seen.resolve(name))));
     }
     return result;
+  }
+
+  /** The agents under {@code demo.witness}. */
+  static Path witnessJar(Path folder) throws IOException {
+    Path jar = folder.resolve("witness.jar");
+    if (!Files.exists(jar)) {
+      Manifest manifest = new Manifest();
+      manifest.getMainAttributes().putValue("Premain-Class", "demo.witness.Gap");
+      manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+      manifest.getMainAttributes().putValue("Agent-Class", "demo.witness.Witness");
+      manifest.getMainAttributes().putValue("Can-Retransform-Classes", "true");
+      Path compiled = Path.of(classes(), "demo", "witness");
+      try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar), manifest);
+          Stream<Path> files = Files.list(compiled)) {
+        for (Path file : files.toList()) {
+          out.putNextEntry(new JarEntry("demo/witness/" + file.getFileName()));
+          Files.copy(file, out);
+        }
+      }
+    }
+    return jar;
   }
 
   /** The class as the compiler wrote it, in the same form as the answers of the witness. */

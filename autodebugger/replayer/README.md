@@ -279,7 +279,8 @@ outcome that holds one yields NOT_COMPARABLE.
 `Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
 without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in
 another order than the recorded one, or nobody can tell, only a result equal to the recorded one counts: anything else, and every result for a changed state,
-is NOT_COMPARABLE. This needs the recorder to save `ImmutableCollections.SALT32L` and `REVERSE`. A
+is NOT_COMPARABLE. The recorder saves `ImmutableCollections.SALT32L` and `REVERSE` in
+`SessionStarted.immutableOrder`; the worker does not use them yet. A
 collection that the method itself creates is not covered: a loop over it can still diverge.
 
 REPRODUCED requires both equivalent outcomes and equivalent after graphs using

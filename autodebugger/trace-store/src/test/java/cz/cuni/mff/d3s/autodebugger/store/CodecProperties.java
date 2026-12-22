@@ -61,6 +61,8 @@ class CodecProperties {
     for (TraceEvent event :
         List.of(
             new TraceEvent.SessionStarted(1, raw, bits, parent),
+            new TraceEvent.SessionStarted(
+                1, raw, bits, true, Optional.of(new TraceEvent.ImmutableOrder(bits, parent))),
             new TraceEvent.ProbeInstalled(method),
             new TraceEvent.ProbeFailed(method, raw),
             new TraceEvent.CallRecorded(call),

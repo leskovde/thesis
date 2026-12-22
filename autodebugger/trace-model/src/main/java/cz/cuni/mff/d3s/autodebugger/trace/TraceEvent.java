@@ -1,10 +1,32 @@
 package cz.cuni.mff.d3s.autodebugger.trace;
 
+import java.util.Optional;
+
 /** What a session writes, in order. */
 public sealed interface TraceEvent {
-  /** First event of every session. */
-  record SessionStarted(int formatVersion, String jvm, long pid, boolean attached)
-      implements TraceEvent {}
+  /**
+   * First event of every session.
+   *
+   * @param immutableOrder how this JVM iterates {@code Set.of} and {@code Map.of}, if known
+   */
+  record SessionStarted(
+      int formatVersion,
+      String jvm,
+      long pid,
+      boolean attached,
+      Optional<ImmutableOrder> immutableOrder)
+      implements TraceEvent {
+    public SessionStarted(int formatVersion, String jvm, long pid, boolean attached) {
+      this(formatVersion, jvm, pid, attached, Optional.empty());
+    }
+  }
+
+  /**
+   * What each JVM draws at random when it starts: {@code SALT32L} and {@code REVERSE} of {@code
+   * java.util.ImmutableCollections}. With them, the order of a collection follows from its
+   * contents.
+   */
+  record ImmutableOrder(long salt, boolean isReversed) {}
 
   /** Calls to {@code method} are recorded from here on. */
   record ProbeInstalled(MethodRef method) implements TraceEvent {}

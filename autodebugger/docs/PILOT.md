@@ -97,3 +97,18 @@ that time; nobody working on the gate, the coordinator included, had seen a task
    helps arm D**, and the limit behind it is real: a program whose services hold open files or sockets of
    their own, and use them in the call, cannot be judged by the gate today. The full study has to report how
    common that is.
+7. **The coordinator saw fragments of two tasks (T10, billing; T16, warehouse), 2026-12-22, about 19:30.**
+   A status list of the running agents showed the text of a command of the task writer. It held a few lines
+   of the solutions and of a check for these two tasks. No agent that builds the gate saw them, and
+   the coordinator passes nothing on. From here on the coordinator writes no gate code, contract or permission,
+   and gives no briefs based on a task. Results are reported with and without these two tasks. The status
+   list is not used again while the pilot runs. (A process list showed the same command once more, minutes later.)
+8. **Arm C runs in two variants, 2026-12-22, about 19:50.** No change existed yet. Its calls are made by editing at
+   most five recorded example calls per method, and it gets as many calls as arm D. The first version of the
+   generator, following the coordinator's brief, left out every input on which the old program throws. Then C can
+   never see an error whose symptom is an exception, and D can. So C is run once without and once with
+   such inputs. **Both are reported, and what ends the pilot is decided with the variant that does better.**
+   Dropped calls and other faults of the recording count against D only, because C does not use those calls.
+   If fewer calls than planned can be generated, that is reported apart from the other reasons to stop. The
+   coordinator had seen the fragments in item 7 when writing this; the reason given here is a property of the
+   generator and holds for any program.
