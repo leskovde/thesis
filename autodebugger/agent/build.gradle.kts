@@ -11,6 +11,8 @@ dependencies {
     isolated(project(":trace-model"))
     isolated(project(":trace-store"))
     isolated(project(":boundary"))
+    "testImplementation"(project(":replayer"))
+    "testImplementation"(project(":scenarios"))
     "testRuntimeOnly"("com.h2database:h2:2.2.224")
 }
 

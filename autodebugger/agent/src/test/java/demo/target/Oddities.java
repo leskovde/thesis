@@ -5,6 +5,8 @@ import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Hashtable;
@@ -98,6 +100,21 @@ public final class Oddities {
     throw new IllegalStateException("outer", new IllegalArgumentException("inner"));
   }
 
+  /** The JDK calls back into the application while it is writing the file. */
+  static void callback(Path file) throws Exception {
+    Iterable<String> lines = () -> List.of("" + line()).iterator();
+    Files.write(file, lines);
+    line();
+  }
+
+  static int huge(byte[] bytes) {
+    return bytes.length;
+  }
+
+  static long line() {
+    return System.nanoTime();
+  }
+
   static long reference() {
     LongSupplier clock = System::nanoTime;
     return clock.getAsLong();
@@ -142,12 +159,12 @@ public final class Oddities {
     ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
     System.out.println("ready");
     while ("run".equals(input.readLine())) {
-      run(server);
+      run(server, Path.of(args[0]));
       System.out.println("done " + foreignLibrary());
     }
   }
 
-  private static void run(ServerSocket server) throws Exception {
+  private static void run(ServerSocket server, Path folder) throws Exception {
     things(new Things());
     unsaveable(new Unsaveable());
     Link chain = null;
@@ -164,6 +181,8 @@ public final class Oddities {
       after(2);
     }
     reference();
+    huge(new byte[600_000]);
+    callback(folder.resolve("lines.txt"));
     loopsAtOnce(3);
     try {
       overflow(0);

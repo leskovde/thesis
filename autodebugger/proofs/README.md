@@ -169,5 +169,12 @@ Nothing compares the recorder or the replayer with the model.
 ## What has to be trusted
 
 Bend 2.0.41's checker, its compiler to JavaScript (for conformance only) and the reading of
-`LAWS.bend` with the definitions it uses. Bend can check proofs a second time with a kernel verified
-in Lean (`bend PROOF.bend --verdict`). That needs Lean and **has not been run**.
+`LAWS.bend` with the definitions it uses.
+
+`recheckProofs`, part of `check`, checks everything a second time (`bend --verdict`) with a small
+kernel. A Lean proof in Bend's own sources shows that this kernel accepts no proof of a falsehood; it
+uses only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). All proofs and
+counterexamples pass. The task also hands the kernel a false and a circular proof, which it rejects.
+What this leaves to trust: the translation from Bend to the kernel's language, which has no proof,
+Lean 4.34.0 itself, and that the laws say what we mean. Without Lean at `LEAN_HOME` the task is skipped
+with a warning.
