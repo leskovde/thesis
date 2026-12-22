@@ -8,7 +8,6 @@ import java.util.function.IntUnaryOperator;
 
 final class Example {
   private static int calls;
-  static boolean recording;
   private final int factor;
 
   Example(int factor) {
@@ -62,7 +61,7 @@ final class Example {
   }
 
   static int read(String marker, byte[] buffer) throws IOException {
-    if (!recording) new File(marker).createNewFile();
+    if (!Boolean.getBoolean("recording")) new File(marker).createNewFile();
     if (buffer.length == 0) throw new IOException("empty");
     buffer[0] = 42;
     return 1;
@@ -88,7 +87,7 @@ final class Example {
 
   static int hiddenWrite(String marker) {
     try {
-      if (!recording) {
+      if (!Boolean.getBoolean("recording")) {
         var path = java.nio.file.Path.of(marker);
         try (var output = path.getFileSystem().provider().newOutputStream(path)) {
           output.write(1);

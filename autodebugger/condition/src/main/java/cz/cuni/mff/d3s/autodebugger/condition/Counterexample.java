@@ -61,7 +61,9 @@ public record Counterexample(
             program.recorded(call)));
     if (created())
       trials.add(trial(before, seen, kind == Kind.TOO_WIDE ? Verdict.HIT : Verdict.MISS));
-    Claim claim = new Claim.Refutes(0, change, condition.pinned(), kind == Kind.TOO_WIDE);
+    Claim claim =
+        Claim.WithGaps.ifAny(
+            before, new Claim.Refutes(0, change, condition.pinned(), kind == Kind.TOO_WIDE));
     return new Evidence(
         List.of(program.version()),
         List.of(call),

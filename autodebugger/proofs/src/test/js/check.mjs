@@ -1,6 +1,6 @@
 // Runs the proven checker on evidence. One JSON object per line: a claim, written once for each
 // behaviour that could witness it, and the trials. Arrays are Bend lists, objects are Bend
-// constructors named by "$".
+// constructors named by "$". If `gaps` is true, the states may have gaps.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -21,11 +21,12 @@ const canonical = (call, state) =>
 
 const lines = readFileSync(input, "utf8").split("\n").filter((line) => line !== "");
 const results = lines.map((line) => {
-  const { claims, trials } = JSON.parse(line);
+  const { gaps, claims, trials } = JSON.parse(line);
+  const check = gaps ? bend.check_with_gaps : bend.check;
   const seen = toBend(trials);
   for (let at = seen; at.$ === "Con"; at = at.tail)
     at.head = { ...at.head, state: canonical(at.head.call, at.head.state) };
-  const answers = claims.map((claim) => bend.check(toBend(claim), seen));
+  const answers = claims.map((claim) => check(toBend(claim), seen));
   if (!answers.every((answer) => typeof answer === "boolean")) throw new Error("not a boolean");
   return answers.includes(true);
 });

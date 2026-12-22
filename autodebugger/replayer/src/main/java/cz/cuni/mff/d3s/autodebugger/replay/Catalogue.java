@@ -46,7 +46,48 @@ final class Catalogue {
     }
   }
 
+  private static final Map<String, Boolean> PLATFORM =
+      new java.util.concurrent.ConcurrentHashMap<>();
+
   private Catalogue() {}
+
+  static boolean isPlatform(Class<?> type) {
+    ClassLoader loader = type.getClassLoader();
+    return loader == null || loader == ClassLoader.getPlatformClassLoader();
+  }
+
+  /** Whether code of this class (an internal name) is the JDK's, and so without gap checks. */
+  static boolean isPlatform(String owner) {
+    if (owner.startsWith("[")) return true;
+    return PLATFORM.computeIfAbsent(
+        owner,
+        name -> {
+          try {
+            Class.forName(name.replace('/', '.'), false, ClassLoader.getPlatformClassLoader());
+            return true;
+          } catch (ClassNotFoundException application) {
+            return false;
+          }
+        });
+  }
+
+  private static final Map<String, Boolean> INTERFACES =
+      new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** Whether this class of the JDK (an internal name) is an interface. */
+  static boolean isInterface(String type) {
+    return INTERFACES.computeIfAbsent(
+        type,
+        name -> {
+          try {
+            return Class.forName(
+                    name.replace('/', '.'), false, ClassLoader.getPlatformClassLoader())
+                .isInterface();
+          } catch (ClassNotFoundException application) {
+            return true;
+          }
+        });
+  }
 
   static boolean direct(MethodRef ref) {
     return EXACT.contains(ref)

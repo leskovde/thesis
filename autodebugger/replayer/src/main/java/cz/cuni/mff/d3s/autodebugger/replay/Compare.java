@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.util.*;
+import java.util.function.IntFunction;
 import org.jspecify.annotations.Nullable;
 
 final class Compare {
@@ -13,19 +14,50 @@ final class Compare {
     throw new IllegalArgumentException("Unfinished outcome");
   }
 
-  static Verdict judge(CallRecord expected, Outcome actual, Snapshot after) {
-    if (!after.isComplete() || !state(actual).isComplete())
-      return new Verdict.NotComparable("Opaque replay state");
+  static Verdict judge(CallRecord expected, Observation.Observed observed) {
+    Outcome actual = observed.outcome();
+    Snapshot after = observed.after();
     if (actual.getClass() != expected.outcome().getClass()) return new Verdict.Diverged("outcome");
     if (actual instanceof Outcome.Threw a
         && expected.outcome() instanceof Outcome.Threw e
         && !a.type().equals(e.type())) return new Verdict.Diverged("outcome/type");
     String path = actual instanceof Outcome.Threw ? "outcome/throw" : "outcome/return";
-    if (!CanonicalForm.equivalent(state(expected.outcome()), state(actual)))
-      return new Verdict.Diverged(difference(path, state(expected.outcome()), state(actual)));
-    if (!CanonicalForm.equivalent(expected.after(), after))
-      return new Verdict.Diverged(difference("after", expected.after(), after));
-    return new Verdict.Reproduced();
+    Snapshot result = state(expected.outcome());
+    Snapshot seen = state(actual);
+    boolean sameResult = Canonical.equivalent(result, seen);
+    if (sameResult && Canonical.equivalent(expected.after(), after))
+      return new Verdict.Reproduced(observed.gaps());
+    // First look for a difference that is more than the identity of a boxed number or a string.
+    Snapshot values = Boxes.merged(result);
+    if (!Canonical.equivalent(values, Boxes.merged(seen)))
+      return verdict(
+          difference(path, values, Boxes.merged(seen)),
+          node -> new Places(expected.outcome(), Canonical.of(values), "outcome").of(node));
+    Snapshot state = Boxes.merged(expected.after());
+    if (!Canonical.equivalent(state, Boxes.merged(after)))
+      return verdict(
+          difference("after", state, Boxes.merged(after)),
+          node -> new Places(Canonical.of(state), "after").of(node));
+    Difference identity =
+        sameResult ? difference("after", expected.after(), after) : difference(path, result, seen);
+    return new Verdict.NotComparable(
+        "Equal but for the identity of a boxed number or a string, which recordings do not explain: "
+            + identity.path());
+  }
+
+  /**
+   * The first difference.
+   *
+   * @param gap a node of the canonical expected graph, when one side has an object there and the
+   *     other an unsaved one of the same type: that may be no difference at all. Otherwise -1
+   */
+  record Difference(String path, int gap) {}
+
+  private static Verdict verdict(Difference difference, IntFunction<String> place) {
+    if (difference.gap < 0) return new Verdict.Diverged(difference.path);
+    Gap gap = new Gap.Unread(place.apply(difference.gap));
+    return new Verdict.NotComparable(
+        "Saved only in the recording or only in the replay: " + gap.path(), Optional.of(gap));
   }
 
   private record Path(@Nullable Path parent, String segment) {
@@ -39,10 +71,10 @@ final class Compare {
   private record Pair(Path path, Value left, Value right) {}
 
   // Walk in canonical discovery order. A reference number mismatch includes changes in aliasing.
-  static String difference(String prefix, Snapshot expected, Snapshot observed) {
-    Snapshot left = CanonicalForm.of(expected);
-    Snapshot right = CanonicalForm.of(observed);
-    if (left.roots().size() != right.roots().size()) return prefix + "/roots";
+  static Difference difference(String prefix, Snapshot expected, Snapshot observed) {
+    Snapshot left = Canonical.of(expected);
+    Snapshot right = Canonical.of(observed);
+    if (left.roots().size() != right.roots().size()) return new Difference(prefix + "/roots", -1);
     Queue<Pair> queue = new ArrayDeque<>();
     for (int i = 0; i < left.roots().size(); i++) {
       String root =
@@ -51,28 +83,33 @@ final class Compare {
               : prefix;
       queue.add(new Pair(new Path(null, root), left.roots().get(i), right.roots().get(i)));
     }
-    if (left.statics().size() != right.statics().size()) return prefix + "/statics";
+    if (left.statics().size() != right.statics().size())
+      return new Difference(prefix + "/statics", -1);
     for (int i = 0; i < left.statics().size(); i++) {
       var a = left.statics().get(i);
       var b = right.statics().get(i);
       String path = prefix + "/static " + a.declaringClass() + "." + a.name();
-      if (!a.declaringClass().equals(b.declaringClass()) || !a.name().equals(b.name())) return path;
+      if (!a.declaringClass().equals(b.declaringClass()) || !a.name().equals(b.name()))
+        return new Difference(path, -1);
       queue.add(new Pair(new Path(null, path), a.value(), b.value()));
     }
     BitSet seen = new BitSet();
     while (!queue.isEmpty()) {
       Pair p = queue.remove();
-      if (!p.left.equals(p.right)) return p.path.render();
+      if (!p.left.equals(p.right)) return new Difference(p.path.render(), -1);
       if (!(p.left instanceof Value.Ref ref) || seen.get(ref.node())) continue;
       seen.set(ref.node());
       HeapNode a = left.nodes().get(ref.node());
       HeapNode b = right.nodes().get(ref.node());
+      if (a instanceof HeapNode.Opaque != b instanceof HeapNode.Opaque && a.type().equals(b.type()))
+        return new Difference(p.path.render(), ref.node());
       if (a.getClass() != b.getClass()
           || !a.type().equals(b.type())
-          || (!a.equals(b) && Snapshot.references(a).isEmpty())) return p.path.render();
+          || (!a.equals(b) && Snapshot.references(a).isEmpty()))
+        return new Difference(p.path.render(), -1);
       List<Value> av = Snapshot.references(a);
       List<Value> bv = Snapshot.references(b);
-      if (av.size() != bv.size()) return p.path.render() + ".length";
+      if (av.size() != bv.size()) return new Difference(p.path.render() + ".length", -1);
       for (int i = 0; i < av.size(); i++) {
         String edge = "[" + i + "]";
         if (a instanceof HeapNode.Instance instance) edge = "." + instance.fields().get(i).name();
@@ -81,6 +118,6 @@ final class Compare {
         queue.add(new Pair(new Path(p.path, edge), av.get(i), bv.get(i)));
       }
     }
-    return prefix;
+    return new Difference(prefix, -1);
   }
 }

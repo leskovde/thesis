@@ -20,6 +20,7 @@ public final class Worker {
     System.setIn(InputStream.nullInputStream());
     System.setOut(new PrintStream(OutputStream.nullOutputStream()));
     EffectGuard guard = EffectGuard.install();
+    Memory.fixIterationOrder();
     Set<MethodRef> boundary = new HashSet<>();
     for (int i = in.readInt(); i > 0; i--)
       boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
@@ -77,16 +78,14 @@ public final class Worker {
       try (ApplicationLoader loader =
           new ApplicationLoader(
               urls,
+              property != null
+                  ? property.method()
+                  : condition != null ? condition.method() : call.method(),
               methods,
               property == null && condition == null ? call.interactions() : List.of(),
               policy)) {
         Thread.currentThread().setContextClassLoader(loader);
-        if (property != null) return property.invoke(call, loader);
-        if (condition != null) {
-          loader.host(condition, call.method());
-          return condition.ask(call, before, loader);
-        }
-        return Invocation.run(call, before, loader, policy);
+        return run(call, before, loader, policy, property, condition);
       }
     } catch (Throwable failure) {
       return new Observation.NotComparable(failure.toString(), policy);
@@ -94,6 +93,28 @@ public final class Worker {
       System.setProperties(properties);
       Locale.setDefault(locale);
       TimeZone.setDefault(zone);
+    }
+  }
+
+  private static Observation run(
+      CallRecord call,
+      Snapshot before,
+      ApplicationLoader loader,
+      CrossingPolicy policy,
+      @Nullable JavaProperty property,
+      @Nullable JavaCondition condition)
+      throws ReflectiveOperationException {
+    try {
+      if (property != null) return property.invoke(call, loader);
+      if (condition != null) {
+        loader.host(condition, call.method());
+        return condition.ask(call, before, loader);
+      }
+      return Invocation.run(call, before, loader, policy);
+    } catch (Throwable failure) {
+      // Whatever went wrong after a gap was read, the gap is the reason.
+      if (loader.gaps.touched().isEmpty()) throw failure;
+      return new Observation.NotComparable(loader.gaps.reason(), policy, loader.gaps.touched());
     }
   }
 }

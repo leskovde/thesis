@@ -60,8 +60,8 @@ public record JavaProperty(MethodRef method, String sha256) {
       throw new IllegalArgumentException("Expected a static boolean property");
     target.setAccessible(true);
     Restore restore = loader.restore;
-    Object[] before = values(restore, call.before());
-    Object[] result = values(restore, Compare.state(call.outcome()));
+    Object[] before = values(restore, call.before(), "before");
+    Object[] result = values(restore, Compare.state(call.outcome()), "outcome");
     Object[] args;
     if (type.equals(FULL)) {
       boolean threw = call.outcome() instanceof Outcome.Threw;
@@ -70,7 +70,7 @@ public record JavaProperty(MethodRef method, String sha256) {
             before,
             threw || result.length == 0 ? null : result[0],
             threw ? result[0] : null,
-            values(restore, call.after())
+            values(restore, call.after(), "after")
           };
     } else {
       if (call.outcome() instanceof Outcome.Threw)
@@ -83,6 +83,9 @@ public record JavaProperty(MethodRef method, String sha256) {
     boolean holds = (boolean) target.invoke(null, args);
     crossings.end();
     crossings.verify();
+    // The property may have caught the error that a gap raises.
+    loader.gaps.verify();
+    if (restore.doubt().isPresent()) throw new IllegalArgumentException(restore.doubt().get());
     Value answer = new Value.Primitive(PrimitiveType.BOOLEAN, holds ? 1 : 0);
     return new Observation.Observed(
         new Outcome.Returned(new Snapshot(List.of(), List.of(answer))),
@@ -91,11 +94,11 @@ public record JavaProperty(MethodRef method, String sha256) {
   }
 
   // Keep the two graphs independent, even when both mention a static field.
-  private static Object[] values(Restore restore, Snapshot state)
+  private static Object[] values(Restore restore, Snapshot state, String where)
       throws ReflectiveOperationException {
     restore.validate(state);
     List<Value> roots = new ArrayList<>(state.roots());
     for (var field : state.statics()) roots.add(field.value());
-    return restore.roots(new Snapshot(state.nodes(), roots));
+    return restore.values(new Snapshot(state.nodes(), roots), where);
   }
 }

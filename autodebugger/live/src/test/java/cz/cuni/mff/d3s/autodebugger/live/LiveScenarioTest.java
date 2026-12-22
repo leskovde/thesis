@@ -13,6 +13,7 @@ import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import cz.cuni.mff.d3s.autodebugger.experiment.IsolatedRerun;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
+import cz.cuni.mff.d3s.autodebugger.replay.Untouched;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
 import cz.cuni.mff.d3s.autodebugger.scenarios.GroundTruthCall;
 import cz.cuni.mff.d3s.autodebugger.scenarios.Jdk;
@@ -26,6 +27,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,6 +108,7 @@ class LiveScenarioTest {
 
     Map<MethodRef, List<CallRecord>> byMethod =
         calls.stream().collect(Collectors.groupingBy(CallRecord::method));
+    Map<String, List<Verdict>> verdicts = new HashMap<>();
     try (var worker = new Replayer(run.classPath, Duration.ofSeconds(10))) {
       if (scenario == Scenario.SHOP) comparePrices(worker, calls);
       byMethod.forEach(
@@ -115,6 +118,7 @@ class LiveScenarioTest {
             for (int i = 0; i < some.size(); i += step) {
               CallRecord call = some.get(i);
               Verdict verdict = worker.replay(call);
+              verdicts.computeIfAbsent(method.name(), name -> new ArrayList<>()).add(verdict);
               String text = verdict.toString();
               outcomes.merge(text.substring(0, Math.min(text.length(), 230)), 1, Integer::sum);
             }
@@ -139,6 +143,63 @@ class LiveScenarioTest {
     assertTrue(balance.values().stream().allMatch(count -> count > 0), "invented or altered calls");
     assertEquals(
         run.summary.droppedCalls(), balance.values().stream().mapToInt(count -> count).sum());
+    switch (scenario) {
+      case SHOP -> {
+        allReproduced(verdicts, "unitCents");
+        // A price from the cache needs no engine. Whether a call finds one depends on the others,
+        // and so does whether another thread adds a price meanwhile.
+        List<Verdict> quotes = verdicts.getOrDefault("quote", List.of());
+        assertTrue(
+            quotes.contains(
+                new Verdict.Reproduced(new Untouched(1, List.of("before/this.engine")))));
+        // The customers are in a Map.of, whose order of iteration no recording shows. It only
+        // counts where another thread already made a difference.
+        onlyMissing(
+            quotes.stream().filter(quote -> !isReordered(quote, "before/this.customers")).toList(),
+            "before/this.engine");
+      }
+      case BILLING -> {
+        allReproduced(verdicts, "totals");
+        allReproduced(verdicts, "parse");
+      }
+      case LIBRARY -> {
+        allReproduced(verdicts, "assess");
+        // Both open a connection. The replayer can stand in for one that the recorder numbered.
+        onlyMissing(verdicts.getOrDefault("lend", List.of()), "interactions[0]/outcome/result");
+        onlyMissing(verdicts.getOrDefault("giveBack", List.of()), "interactions[0]/outcome/result");
+      }
+      case WAREHOUSE -> {
+        // One picker works on each shelf, so no other thread interferes.
+        allReproduced(verdicts, "reserve");
+        // Every reservation is logged, to a file.
+        onlyMissing(
+            verdicts.getOrDefault("prepare", List.of()),
+            "before/this.stock.val$journal.calls.out.se.ch",
+            "before/this.stock.val$journal.calls.out.lock.ch");
+      }
+    }
+  }
+
+  private static void allReproduced(Map<String, List<Verdict>> verdicts, String method) {
+    List<Verdict> all = verdicts.getOrDefault(method, List.of());
+    assertFalse(all.isEmpty(), method);
+    all.forEach(verdict -> assertEquals(new Verdict.Reproduced(), verdict, method));
+  }
+
+  private static boolean isReordered(Verdict verdict, String place) {
+    return verdict instanceof Verdict.NotComparable failure
+        && failure.reason().startsWith("Every JVM iterates")
+        && failure.reason().endsWith(" " + place);
+  }
+
+  /** Replays may fail for no other reason than these places. */
+  private static void onlyMissing(List<Verdict> verdicts, String... places) {
+    assertFalse(verdicts.isEmpty());
+    for (Verdict verdict : verdicts)
+      if (verdict instanceof Verdict.NotComparable failure)
+        assertTrue(
+            failure.gap().filter(gap -> List.of(places).contains(gap.path())).isPresent(),
+            failure::toString);
   }
 
   // The cache bug is upstream. This probe sees only prices computed on cache misses.

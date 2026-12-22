@@ -1,6 +1,7 @@
 import Base
 import ./graph.bend as G
 import ./program.bend as P
+import ./watching.bend as W
 
 # Evidence for claims about recorded calls, and the checker.
 #
@@ -8,6 +9,10 @@ import ./program.bend as P
 # The checker works out itself which replays a claim needs, from the recorded
 # call and the edits, and looks each of them up. It never believes a trial's
 # own account of which edit it tried.
+#
+# Everything exists in two strengths. Without gaps, every snapshot must hold all
+# objects. With gaps (`gaps` is True), snapshots may lack what objects hold that
+# cannot be saved; replays then run under watch and stop where they would need it.
 
 # What a replay shows
 # -------------------
@@ -35,12 +40,6 @@ def same_behaviour(a: Behaviour, b: Behaviour) -> Bool:
     case Behaviour{xs, e, g} Behaviour{ys, f, h}:
       G.both(P.same_crossings(xs, ys), G.both(P.same_end(e, f), P.same_graph(g, h)))
 
-# The call k, started in another state.
-def from_state(k: P.Record, g: G.Graph) -> P.Record:
-  match k:
-    case P.Record{m, b, xs, e, a}:
-      P.Record{m, g, xs, e, a}
-
 def conclude(ok: Bool, k: P.Record) -> Maybe<&2, Behaviour>:
   match ok:
     case False{}:
@@ -48,12 +47,53 @@ def conclude(ok: Bool, k: P.Record) -> Maybe<&2, Behaviour>:
     case True{}:
       Some{behaviour(k)}
 
+def ended(k: P.Record) -> Bool:
+  match k:
+    case P.Record{m, b, xs, P.Gave{g}, a}:
+      True{}
+    case P.Record{m, b, xs, P.Raised{g}, a}:
+      True{}
+    case P.Record{m, b, xs, P.CutShort{}, a}:
+      False{}
+    case P.Record{m, b, xs, P.WentAstray{}, a}:
+      False{}
+
+# Is a record good enough? With gaps, objects may be missing.
+def usable(gaps: Bool, k: P.Record) -> Bool:
+  match gaps:
+    case False{}:
+      P.complete(k)
+    case True{}:
+      ended(k)
+
+def run(gaps: Bool, fuel: Nat, code: P.Code, +p: P.Program(), +env: P.Vals(), +h: P.Heap(), source: P.Source) -> P.Res:
+  match gaps:
+    case False{}:
+      P.run(fuel, code, p, env, h, source)
+    case True{}:
+      W.watch(fuel, code, p, env, h, source)
+
+# Run the method of k from state g, with the crossings of k, and record that.
+def again(gaps: Bool, +fuel: Nat, +p: P.Program(), +k: P.Record, +g: G.Graph) -> P.Record:
+  P.record(P.method_of(k), G.roots(g), G.nodes(g),
+    run(gaps, fuel, P.body(p, P.method_of(k)), p, G.roots(g), G.nodes(g), P.Tape{crossings(behaviour(k))}))
+
+def same_questions(j: P.Record, k: P.Record) -> Bool:
+  P.same_crossings(crossings(behaviour(j)), crossings(behaviour(k)))
+
 # What replaying call k from state g shows. Nothing, if the replay ran out of
 # fuel, asked the world something else than the record, asked less than the
-# record, or met an object that cannot be saved.
-def shows(+fuel: Nat, +p: P.Program(), +k: P.Record, +g: G.Graph) -> Maybe<&2, Behaviour>:
-  +again = P.replay(fuel, p, from_state(k, g))
-  conclude(G.both(P.complete(again), P.same_crossings(crossings(behaviour(again)), crossings(behaviour(k)))), again)
+# record, needed something that is missing or, without gaps, met an object that
+# cannot be saved.
+def shows(+gaps: Bool, +fuel: Nat, +p: P.Program(), +k: P.Record, +g: G.Graph) -> Maybe<&2, Behaviour>:
+  +j = again(gaps, fuel, p, k, g)
+  conclude(G.both(G.well_formed(g), G.both(usable(gaps, j), same_questions(j, k))), j)
+
+# What the program itself does, not under watch, from the state f. The crossings
+# of k answer it, and what it did is described by snapshots as in a record.
+def really(+fuel: Nat, +p: P.Program(), +k: P.Record, +f: G.Graph) -> Maybe<&2, Behaviour>:
+  +j = again(False{}, fuel, p, k, f)
+  conclude(G.both(ended(j), same_questions(j, k)), j)
 
 # Edits
 # -----
@@ -333,15 +373,16 @@ def edit_count(c: Change) -> Nat:
 # Trials
 # ------
 
-# A judgement sorts executions, by their input and outcome, into the class that
-# is looked for, the other class, and those it cannot judge.
+# A judgement sorts executions into the class that is looked for, the other
+# class, and those it cannot judge. It may look at the recorded call, the state
+# that the execution started from, and all of its behaviour.
 type Class is Data:
   Hit{}
   Miss{}
   Unclear{}
 
 def Judge() -> Type:
-  G.Graph -> P.Ending -> Class
+  P.Record -> G.Graph -> Behaviour -> Class
 
 # Version v of the program, replaying call k from `state`, showed `seen`.
 type Trial is Data:
@@ -426,16 +467,16 @@ def expected(mark: Bool, b: Behaviour) -> Want:
       OtherThan{b}
 
 # Rule REPRODUCE.
-def reproduces(+ts: List<&2, Trial>, +v: Nat, +k: P.Record) -> Bool:
-  G.both(P.complete(k), shown(ts, v, k, state(unchanged(k)), Exactly{behaviour(k)}, None{}))
+def reproduces(+gaps: Bool, +ts: List<&2, Trial>, +v: Nat, +k: P.Record) -> Bool:
+  G.both(usable(gaps, k), shown(ts, v, k, state(unchanged(k)), Exactly{behaviour(k)}, None{}))
 
 # The change c of a call is shown to end up in class d.
 def change_shown(+ts: List<&2, Trial>, +v: Nat, +c: Change, +d: Class) -> Bool:
   shown(ts, v, call(c), state(c), Anything{}, Some{d})
 
 # Rule FLIP.
-def flips(+ts: List<&2, Trial>, +v: Nat, +c: Change) -> Bool:
-  G.both(reproduces(ts, v, call(c)), G.both(applies(c),
+def flips(+gaps: Bool, +ts: List<&2, Trial>, +v: Nat, +c: Change) -> Bool:
+  G.both(reproduces(gaps, ts, v, call(c)), G.both(applies(c),
     G.both(change_shown(ts, v, unchanged(call(c)), Miss{}), change_shown(ts, v, c, Hit{}))))
 
 def deletions_miss(n: Nat, +ts: List<&2, Trial>, +v: Nat, +c: Change) -> Bool:
@@ -461,9 +502,9 @@ def one_edit(k: P.Record, e: Edit) -> Change:
   Change{k, Nil{}, [e]}
 
 # Rule REVERSE, besides the flip of k.
-def reversal(+ts: List<&2, Trial>, +v: Nat, +k: P.Record, +e: Edit, +other: P.Record, +b: Behaviour) -> Bool:
+def reversal(+gaps: Bool, +ts: List<&2, Trial>, +v: Nat, +k: P.Record, +e: Edit, +other: P.Record, +b: Behaviour) -> Bool:
   +back = one_edit(other, reverse(e))
-  G.both(flips(ts, v, one_edit(k, e)), G.both(portable(e, k, other), G.both(reproduces(ts, v, other), G.both(applies(back),
+  G.both(flips(gaps, ts, v, one_edit(k, e)), G.both(portable(e, k, other), G.both(reproduces(gaps, ts, v, other), G.both(applies(back),
     G.both(change_shown(ts, v, unchanged(other), Hit{}),
       G.both(shown(ts, v, other, state(back), Exactly{b}, Some{Miss{}}),
         G.both(alike(end(behaviour(k)), end(b)),
@@ -471,7 +512,7 @@ def reversal(+ts: List<&2, Trial>, +v: Nat, +k: P.Record, +e: Edit, +other: P.Re
             Bool.not(P.same_graph(state(back), state(unchanged(k))))))))))))
 
 # Rule COMPARE, call by call.
-def compare(ks: List<&2, P.Record>, marks: List<&2, Bool>, +ts: List<&2, Trial>, +old: Nat, +new: Nat) -> Bool:
+def compare(ks: List<&2, P.Record>, marks: List<&2, Bool>, +gaps: Bool, +ts: List<&2, Trial>, +old: Nat, +new: Nat) -> Bool:
   match ks marks:
     case Nil{} Nil{}:
       True{}
@@ -480,21 +521,37 @@ def compare(ks: List<&2, P.Record>, marks: List<&2, Bool>, +ts: List<&2, Trial>,
     case Con{k, kt} Nil{}:
       False{}
     case Con{+k, kt} Con{m, ms}:
-      G.both(reproduces(ts, old, k), G.both(shown(ts, new, k, state(unchanged(k)), expected(m, behaviour(k)), None{}),
-        compare(kt, ms, ts, old, new)))
+      G.both(reproduces(gaps, ts, old, k), G.both(shown(ts, new, k, state(unchanged(k)), expected(m, behaviour(k)), None{}),
+        compare(kt, ms, gaps, ts, old, new)))
 
-def check(claim: Claim, +ts: List<&2, Trial>) -> Bool:
+def accepts(claim: Claim, +gaps: Bool, +ts: List<&2, Trial>) -> Bool:
   match claim:
     case Reproduces{v, k}:
-      reproduces(ts, v, k)
+      reproduces(gaps, ts, v, k)
     case Flips{v, c}:
-      flips(ts, v, c)
+      flips(gaps, ts, v, c)
     case FlipsMinimally{+v, +c}:
-      G.both(flips(ts, v, c), deletions_miss(edit_count(c), ts, v, c))
+      G.both(flips(gaps, ts, v, c), deletions_miss(edit_count(c), ts, v, c))
     case Reverses{v, k, e, other, b}:
-      reversal(ts, v, k, e, other, b)
+      reversal(gaps, ts, v, k, e, other, b)
     case ChangesExactly{old, new, ks, marks}:
-      compare(ks, marks, ts, old, new)
+      compare(ks, marks, gaps, ts, old, new)
+
+# The checker for evidence without gaps ...
+def check(claim: Claim, +ts: List<&2, Trial>) -> Bool:
+  accepts(claim, False{}, ts)
+
+# ... and for evidence with gaps.
+def check_with_gaps(claim: Claim, +ts: List<&2, Trial>) -> Bool:
+  accepts(claim, True{}, ts)
+
+# Several contrasts of one call: each change flips it.
+def all_flip(cs: List<&2, Change>, +gaps: Bool, +ts: List<&2, Trial>, +v: Nat, +k: P.Record) -> Bool:
+  match cs:
+    case Nil{}:
+      True{}
+    case Con{+c, t}:
+      G.both(G.both(P.same_record(call(c), k), flips(gaps, ts, v, c)), all_flip(t, gaps, ts, v, k))
 
 def is_shown(m: Maybe<&2, Behaviour>, b: Behaviour) -> Bool:
   match m:
@@ -504,12 +561,12 @@ def is_shown(m: Maybe<&2, Behaviour>, b: Behaviour) -> Bool:
       same_behaviour(a, b)
 
 # Run every trial again. This is what makes a tool's trials believable.
-def rerun(ts: List<&2, Trial>, +fuel: Nat, +vs: Versions()) -> Bool:
+def rerun(ts: List<&2, Trial>, +gaps: Bool, +fuel: Nat, +vs: Versions()) -> Bool:
   match ts:
     case Nil{}:
       True{}
     case Con{Trial{v, k, g, b, d}, t}:
-      G.both(is_shown(shows(fuel, version(vs, v), k, g), b), rerun(t, fuel, vs))
+      G.both(is_shown(shows(gaps, fuel, version(vs, v), k, g), b), rerun(t, gaps, fuel, vs))
 
 # What the claims mean
 # --------------------
@@ -517,9 +574,27 @@ def rerun(ts: List<&2, Trial>, +fuel: Nat, +vs: Versions()) -> Bool:
 def And(-A: Type, -B: Type) -> Type:
   Sigma<&1, &1, A, _ => B>
 
-# With some fuel, version p of the program, replaying call k from state g, shows b.
-def Shows(+p: P.Program(), +k: P.Record, +g: G.Graph, +b: Behaviour) -> Data:
-  Sigma<&2, &2, Nat, fuel => {shows(fuel, p, k, g) == Some{b} : Maybe<&2, Behaviour>}>
+# A relation between a program, a call, a state and a behaviour: "p, on call k
+# from state g, shows b". What a claim means is stated for any such relation.
+def Relation() -> Type:
+  P.Program() -> P.Record -> G.Graph -> Behaviour -> Data
+
+def Meaning() -> Type:
+  P.Program() -> P.Record -> G.Graph -> Behaviour -> Type
+
+# A replay with some fuel shows b.
+def Shows(gaps: Bool, +p: P.Program(), +k: P.Record, +g: G.Graph, +b: Behaviour) -> Data:
+  Sigma<&2, &2, Nat, fuel => {shows(gaps, fuel, p, k, g) == Some{b} : Maybe<&2, Behaviour>}>
+
+# f may be the state that the snapshot g was taken of: a snapshot of f is a
+# snapshot of g. They differ in numbering, and in what g lacks.
+def Completes(+f: G.Graph, +g: G.Graph) -> Data:
+  Sigma<&2, &2, {G.well_formed(f) == True{} : Bool},
+    _ => {P.capture(G.nodes(f), G.roots(f)) == P.capture(G.nodes(g), G.roots(g)) : G.Graph}>
+
+# The program itself, run from any full state that g may stand for, does b.
+def Really(+p: P.Program(), +k: P.Record, +g: G.Graph, +b: Behaviour) -> Type:
+  @+f: G.Graph -> @fits: Completes(f, g) -> Sigma<&2, &2, Nat, fuel => {really(fuel, p, k, f) == Some{b} : Maybe<&2, Behaviour>}>
 
 def Meets(+b: Behaviour, w: Want) -> Type:
   match w:
@@ -538,28 +613,28 @@ def InClass(c: Class, want: Maybe<&2, Class>) -> Type:
       {c == w : Class}
 
 # The replay shows a behaviour that meets w and that the judgement puts in class c.
-def Fact(judge: Judge(), +p: P.Program(), +k: P.Record, +g: G.Graph, +w: Want, +c: Maybe<&2, Class>) -> Type:
-  Sigma<&1, &1, Behaviour, b => And(Shows(p, k, g, b), And(Meets(b, w), InClass(judge(g, end(b)), c)))>
+def Fact(judge: Judge(), shows: Meaning(), +p: P.Program(), +k: P.Record, +g: G.Graph, +w: Want, +c: Maybe<&2, Class>) -> Type:
+  Sigma<&1, &1, Behaviour, b => And(shows(p, k, g, b), And(Meets(b, w), InClass(judge(k, g, b), c)))>
 
-def Repeats(judge: Judge(), +p: P.Program(), +k: P.Record) -> Type:
-  And({P.complete(k) == True{} : Bool}, Fact(judge, p, k, state(unchanged(k)), Exactly{behaviour(k)}, None{}))
+def Repeats(+gaps: Bool, judge: Judge(), shows: Meaning(), +p: P.Program(), +k: P.Record) -> Type:
+  And({usable(gaps, k) == True{} : Bool}, Fact(judge, shows, p, k, state(unchanged(k)), Exactly{behaviour(k)}, None{}))
 
-def Ends(judge: Judge(), +p: P.Program(), +c: Change, +d: Class) -> Type:
-  Fact(judge, p, call(c), state(c), Anything{}, Some{d})
+def Ends(judge: Judge(), shows: Meaning(), +p: P.Program(), +c: Change, +d: Class) -> Type:
+  Fact(judge, shows, p, call(c), state(c), Anything{}, Some{d})
 
-def Flip(judge: Judge(), +p: P.Program(), +c: Change) -> Type:
-  And(Repeats(judge, p, call(c)), And({applies(c) == True{} : Bool},
-    And(Ends(judge, p, unchanged(call(c)), Miss{}), Ends(judge, p, c, Hit{}))))
+def Flip(+gaps: Bool, judge: Judge(), shows: Meaning(), +p: P.Program(), +c: Change) -> Type:
+  And(Repeats(gaps, judge, shows, p, call(c)), And({applies(c) == True{} : Bool},
+    And(Ends(judge, shows, p, unchanged(call(c)), Miss{}), Ends(judge, shows, p, c, Hit{}))))
 
-def Reversal(judge: Judge(), +p: P.Program(), +k: P.Record, +e: Edit, +other: P.Record, +b: Behaviour) -> Type:
+def Reversal(+gaps: Bool, judge: Judge(), shows: Meaning(), +p: P.Program(), +k: P.Record, +e: Edit, +other: P.Record, +b: Behaviour) -> Type:
   +back = one_edit(other, reverse(e))
-  And(Flip(judge, p, one_edit(k, e)), And({portable(e, k, other) == True{} : Bool}, And(Repeats(judge, p, other),
-    And({applies(back) == True{} : Bool}, And(Ends(judge, p, unchanged(other), Hit{}),
-      And(Fact(judge, p, other, state(back), Exactly{b}, Some{Miss{}}),
+  And(Flip(gaps, judge, shows, p, one_edit(k, e)), And({portable(e, k, other) == True{} : Bool}, And(Repeats(gaps, judge, shows, p, other),
+    And({applies(back) == True{} : Bool}, And(Ends(judge, shows, p, unchanged(other), Hit{}),
+      And(Fact(judge, shows, p, other, state(back), Exactly{b}, Some{Miss{}}),
         And({alike(end(behaviour(k)), end(b)) == True{} : Bool},
           And({state(unchanged(other)) != state(one_edit(k, e)) : G.Graph}, {state(back) != state(unchanged(k)) : G.Graph}))))))))
 
-def Compared(ks: List<&2, P.Record>, marks: List<&2, Bool>, judge: Judge(), +old: P.Program(), +new: P.Program()) -> Type:
+def Compared(ks: List<&2, P.Record>, marks: List<&2, Bool>, +gaps: Bool, judge: Judge(), shows: Meaning(), +old: P.Program(), +new: P.Program()) -> Type:
   match ks marks:
     case Nil{} Nil{}:
       Unit
@@ -568,35 +643,50 @@ def Compared(ks: List<&2, P.Record>, marks: List<&2, Bool>, judge: Judge(), +old
     case Con{k, kt} Nil{}:
       Empty
     case Con{+k, kt} Con{m, ms}:
-      And(Repeats(judge, old, k), And(Fact(judge, new, k, state(unchanged(k)), expected(m, behaviour(k)), None{}),
-        Compared(kt, ms, judge, old, new)))
+      And(Repeats(gaps, judge, shows, old, k), And(Fact(judge, shows, new, k, state(unchanged(k)), expected(m, behaviour(k)), None{}),
+        Compared(kt, ms, gaps, judge, shows, old, new)))
 
-def Holds(claim: Claim, judge: Judge(), +vs: Versions()) -> Type:
+def Holds(claim: Claim, +gaps: Bool, judge: Judge(), shows: Meaning(), +vs: Versions()) -> Type:
   match claim:
     case Reproduces{v, k}:
-      Repeats(judge, version(vs, v), k)
+      Repeats(gaps, judge, shows, version(vs, v), k)
     case Flips{v, c}:
-      Flip(judge, version(vs, v), c)
+      Flip(gaps, judge, shows, version(vs, v), c)
     case FlipsMinimally{+v, +c}:
-      And(Flip(judge, version(vs, v), c),
-        @+i: Nat -> @in_range: {G.lt(i, edit_count(c)) == True{} : Bool} -> Ends(judge, version(vs, v), without(c, i), Miss{}))
+      And(Flip(gaps, judge, shows, version(vs, v), c),
+        @+i: Nat -> @in_range: {G.lt(i, edit_count(c)) == True{} : Bool} -> Ends(judge, shows, version(vs, v), without(c, i), Miss{}))
     case Reverses{v, k, e, other, b}:
-      Reversal(judge, version(vs, v), k, e, other, b)
+      Reversal(gaps, judge, shows, version(vs, v), k, e, other, b)
     case ChangesExactly{old, new, ks, marks}:
-      Compared(ks, marks, judge, version(vs, old), version(vs, new))
+      Compared(ks, marks, gaps, judge, shows, version(vs, old), version(vs, new))
 
-# Every trial really shows what it says ...
-def Happened(ts: List<&2, Trial>, +vs: Versions()) -> Data:
+# Every trial shows what it says ...
+def Happened(ts: List<&2, Trial>, shows: Relation(), +vs: Versions()) -> Data:
   match ts:
     case Nil{}:
       Unit
     case Con{Trial{v, k, g, b, d}, t}:
-      Sigma<&2, &2, Shows(version(vs, v), k, g, b), _ => Happened(t, vs)>
+      Sigma<&2, &2, shows(version(vs, v), k, g, b), _ => Happened(t, shows, vs)>
 
 # ... and is in the class into which the judgement puts it.
 def Classified(ts: List<&2, Trial>, judge: Judge()) -> Data:
   match ts:
     case Nil{}:
       Unit
-    case Con{Trial{v, k, +g, +b, d}, t}:
-      Sigma<&2, &2, {judge(g, end(b)) == d : Class}, _ => Classified(t, judge)>
+    case Con{Trial{v, +k, +g, +b, d}, t}:
+      Sigma<&2, &2, {judge(k, g, b) == d : Class}, _ => Classified(t, judge)>
+
+# What a condition on the state before the call must satisfy to explain why k
+# misses: every execution of k from a state in which it holds misses.
+def Suffices(judge: Judge(), shows: Meaning(), +p: P.Program(), +k: P.Record, condition: G.Graph -> Bool) -> Type:
+  @+g: G.Graph -> @+b: Behaviour -> @shown: shows(p, k, g, b) -> @holds: {condition(g) == True{} : Bool} -> {judge(k, g, b) == Miss{} : Class}
+
+# The i-th of several changes of k.
+def nth(cs: List<&2, Change>, i: Nat, k: P.Record) -> Change:
+  match cs i:
+    case Nil{} _:
+      unchanged(k)
+    case Con{c, t} 0n:
+      c
+    case Con{c, t} 1n+j:
+      nth(t, j, k)

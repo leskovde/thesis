@@ -332,17 +332,25 @@ def source(r: P.Res) -> P.Source:
     case P.Res{o, h, s, xs}:
       s
 
+# What a comparison looks at: the heap, or only what a snapshot of it holds.
+def visible(gaps: Bool, h: P.Heap()) -> P.Heap():
+  match gaps:
+    case False{}:
+      h
+    case True{}:
+      P.strip(h)
+
 # Two results matched by an extension of m, with equal crossings.
-type Sim<-m: List<&2, G.Link>, -r: P.Res, -q: P.Res> is Data:
+type Sim<-gaps: Bool, -m: List<&2, G.Link>, -r: P.Res, -q: P.Res> is Data:
   Sim{
     pre: List<&2, G.Link>,
-    heaps: {near(more(pre, m), S.heap(r), S.heap(q)) == True{} : Bool},
+    heaps: {near(more(pre, m), visible(gaps, S.heap(r)), visible(gaps, S.heap(q))) == True{} : Bool},
     outs: {same_out(more(pre, m), S.out(r), S.out(q)) == True{} : Bool},
     sources: {source(r) == source(q) : P.Source},
     logs: {P.crossings(r) == P.crossings(q) : List<&2, P.Crossing>}}
 
 def SimAct(m: C.Links(), a: P.Act, b: P.Act, s: P.Source) -> Data:
-  Sim<m, P.done(a, s), P.done(b, s)>
+  Sim<False{}, m, P.done(a, s), P.done(b, s)>
 
 def plus_same(+m: C.Links(), v: G.Value, w: G.Value, x: G.Value, y: G.Value, +e: L.Is(G.same_value(m, v, w)),
     +f: L.Is(G.same_value(m, x, y))) -> L.Is(same_out(m, P.plus(v, x), P.plus(w, y))):
@@ -368,7 +376,7 @@ def get_same(+m: C.Links(), +h: P.Heap(), +k: P.Heap(), +i: Nat, +e: L.Is(near(m
     +a => +b => l => O.pick_same(m, G.held(G.find(h, a)), G.held(G.find(k, b)), i, held_same(m, h, k, a, b, e, l)))
 
 def quiet(+m: C.Links(), +h: P.Heap(), +k: P.Heap(), +o: P.Out, +q: P.Out, +s: P.Source, e: L.Is(near(m, h, k)),
-    f: L.Is(same_out(m, o, q))) -> Sim<m, P.Res{o, h, s, Nil{}}, P.Res{q, k, s, Nil{}}>:
+    f: L.Is(same_out(m, o, q))) -> Sim<False{}, m, P.Res{o, h, s, Nil{}}, P.Res{q, k, s, Nil{}}>:
   Sim{Nil{}, e, f, {==}, {==}}
 
 def put_same(+m: C.Links(), +h: P.Heap(), +k: P.Heap(), +i: Nat, +s: P.Source, +e: L.Is(near(m, h, k)), v: G.Value,
@@ -438,7 +446,7 @@ def fill_near(+m: C.Links(), +h: P.Heap(), +k: P.Heap(), +d: L.Nats(), +e: L.Is(
 
 def answered_same(a: P.Answer, +m: C.Links(), +h: P.Heap(), +k: P.Heap(), +v: G.Value, +w: G.Value, -op: Nat,
     -sent: G.Graph, +e: L.Is(near(m, h, k)), +f: L.Is(G.same_value(m, v, w)))
-  -> Sim<m, P.answered(a, h, v, op, sent), P.answered(a, k, w, op, sent)>:
+  -> Sim<False{}, m, P.answered(a, h, v, op, sent), P.answered(a, k, w, op, sent)>:
   match a:
     case P.NoAnswer{}:
       Sim{Nil{}, e, {==}, {==}, {==}}
@@ -446,17 +454,17 @@ def answered_same(a: P.Answer, +m: C.Links(), +h: P.Heap(), +k: P.Heap(), +v: G.
       Sim{Nil{}, fill_near(m, h, k, d, e, v, w, f), said_same(ok, c, m), {==}, {==}}
 
 # What a second part needs: it starts from states matched by some m2.
-def SimNext(j: R.Next(), i: R.Next(), +env: P.Vals(), +fnv: P.Vals()) -> Type:
+def SimNext(-gaps: Bool, j: R.Next(), i: R.Next(), +env: P.Vals(), +fnv: P.Vals()) -> Type:
   @+m2: C.Links() -> @+v: G.Value -> @+w: G.Value -> @+h: P.Heap() -> @+k: P.Heap() -> @+s: P.Source
-    -> @e: L.Is(near(m2, h, k)) -> @f: L.Is(G.same_values(m2, v <> env, w <> fnv)) -> Sim<m2, j(v, h, s), i(w, k, s)>
+    -> @e: L.Is(near(m2, visible(gaps, h), visible(gaps, k))) -> @f: L.Is(G.same_values(m2, v <> env, w <> fnv)) -> Sim<gaps, m2, j(v, h, s), i(w, k, s)>
 
-def sim_prefix(+m: C.Links(), +pre: C.Links(), +xs: R.Xs(), r: P.Res, q: P.Res, s: Sim<more(pre, m), r, q>)
-  -> Sim<m, P.prefix(xs, r), P.prefix(xs, q)>:
+def sim_prefix(-gaps: Bool, +m: C.Links(), +pre: C.Links(), +xs: R.Xs(), r: P.Res, q: P.Res, s: Sim<gaps, more(pre, m), r, q>)
+  -> Sim<gaps, m, P.prefix(xs, r), P.prefix(xs, q)>:
   match r q s:
     case P.Res{+o, +h, a, +ys} P.Res{+u, +k, b, +zs} Sim{+pre2, +heaps, +outs, +srcs, +logs}:
       Sim{more(pre2, pre),
         (%Equal.sym(C.Links(), more(more(pre2, pre), m), more(pre2, more(pre, m)), L.join_assoc(G.Link, pre2, pre, m))
-          : L.Is(near(_, h, k))
+          : L.Is(near(_, visible(gaps, h), visible(gaps, k)))
         heaps),
         (%Equal.sym(C.Links(), more(more(pre2, pre), m), more(pre2, more(pre, m)), L.join_assoc(G.Link, pre2, pre, m))
           : L.Is(same_out(_, o, u))
@@ -464,23 +472,23 @@ def sim_prefix(+m: C.Links(), +pre: C.Links(), +xs: R.Xs(), r: P.Res, q: P.Res, 
         srcs,
         Equal.cong(R.Xs(), R.Xs(), x => G.join(P.Crossing, xs, x), ys, zs, logs)}
 
-def sim_second(+m: C.Links(), +pre: C.Links(), +env: P.Vals(), +fnv: P.Vals(), +xs: R.Xs(), +ys: R.Xs(), +v: G.Value,
+def sim_second(-gaps: Bool, +m: C.Links(), +pre: C.Links(), +env: P.Vals(), +fnv: P.Vals(), +xs: R.Xs(), +ys: R.Xs(), +v: G.Value,
     +w: G.Value, +h: P.Heap(), +k: P.Heap(), +a: P.Source, +b: P.Source, j: R.Next(), i: R.Next(),
-    +f: L.Is(G.same_values(m, env, fnv)), +heaps: L.Is(near(more(pre, m), h, k)),
+    +f: L.Is(G.same_values(m, env, fnv)), +heaps: L.Is(near(more(pre, m), visible(gaps, h), visible(gaps, k))),
     +outs: L.Is(G.same_value(more(pre, m), v, w)), +srcs: {a == b : P.Source}, +logs: {xs == ys : R.Xs()},
-    n: SimNext(j, i, env, fnv)) -> Sim<m, P.prefix(xs, j(v, h, a)), P.prefix(ys, i(w, k, b))>:
-  %srcs : Sim<m, P.prefix(xs, j(v, h, a)), P.prefix(ys, i(w, k, _))>
-  %logs : Sim<m, P.prefix(xs, j(v, h, a)), P.prefix(_, i(w, k, a))>
-  sim_prefix(m, pre, xs, j(v, h, a), i(w, k, a),
+    n: SimNext(gaps, j, i, env, fnv)) -> Sim<gaps, m, P.prefix(xs, j(v, h, a)), P.prefix(ys, i(w, k, b))>:
+  %srcs : Sim<gaps, m, P.prefix(xs, j(v, h, a)), P.prefix(ys, i(w, k, _))>
+  %logs : Sim<gaps, m, P.prefix(xs, j(v, h, a)), P.prefix(_, i(w, k, a))>
+  sim_prefix(gaps, m, pre, xs, j(v, h, a), i(w, k, a),
     n(more(pre, m), v, w, h, k, a, heaps,
       L.both_i(G.same_value(more(pre, m), v, w), G.same_values(more(pre, m), env, fnv), outs, values_more(pre, m, env, fnv, f))))
 
-def sim_next(+m: C.Links(), +env: P.Vals(), +fnv: P.Vals(), r: P.Res, q: P.Res, j: R.Next(), i: R.Next(),
-    +f: L.Is(G.same_values(m, env, fnv)), s: Sim<m, r, q>, n: SimNext(j, i, env, fnv))
-  -> Sim<m, P.next(r, j), P.next(q, i)>:
+def sim_next(-gaps: Bool, +m: C.Links(), +env: P.Vals(), +fnv: P.Vals(), r: P.Res, q: P.Res, j: R.Next(), i: R.Next(),
+    +f: L.Is(G.same_values(m, env, fnv)), s: Sim<gaps, m, r, q>, n: SimNext(gaps, j, i, env, fnv))
+  -> Sim<gaps, m, P.next(r, j), P.next(q, i)>:
   match r q s:
     case P.Res{P.Returned{+v}, +h, +a, +xs} P.Res{P.Returned{+w}, +k, +b, +ys} Sim{+pre, +heaps, +outs, +srcs, +logs}:
-      sim_second(m, pre, env, fnv, xs, ys, v, w, h, k, a, b, j, i, f, heaps, outs, srcs, logs, n)
+      sim_second(gaps, m, pre, env, fnv, xs, ys, v, w, h, k, a, b, j, i, f, heaps, outs, srcs, logs, n)
     case P.Res{P.Threw{v}, h, a, xs} P.Res{P.Threw{w}, k, b, ys} s:
       s
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} s:
@@ -488,36 +496,36 @@ def sim_next(+m: C.Links(), +env: P.Vals(), +fnv: P.Vals(), r: P.Res, q: P.Res, 
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} s:
       s
     case P.Res{P.Returned{v}, h, a, xs} P.Res{P.Threw{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Returned{v}, h, a, xs}, j), P.next(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Returned{v}, h, a, xs}, j), P.next(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Returned{v}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Returned{v}, h, a, xs}, j), P.next(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Returned{v}, h, a, xs}, j), P.next(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
     case P.Res{P.Returned{v}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Returned{v}, h, a, xs}, j), P.next(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Returned{v}, h, a, xs}, j), P.next(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
     case P.Res{P.Threw{v}, h, a, xs} P.Res{P.Returned{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Threw{v}, h, a, xs}, j), P.next(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Threw{v}, h, a, xs}, j), P.next(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Threw{v}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Threw{v}, h, a, xs}, j), P.next(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Threw{v}, h, a, xs}, j), P.next(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
     case P.Res{P.Threw{v}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Threw{v}, h, a, xs}, j), P.next(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Threw{v}, h, a, xs}, j), P.next(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Returned{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Unfinished{}, h, a, xs}, j), P.next(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Unfinished{}, h, a, xs}, j), P.next(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Threw{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Unfinished{}, h, a, xs}, j), P.next(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Unfinished{}, h, a, xs}, j), P.next(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Unfinished{}, h, a, xs}, j), P.next(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Unfinished{}, h, a, xs}, j), P.next(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Returned{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Strayed{}, h, a, xs}, j), P.next(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Strayed{}, h, a, xs}, j), P.next(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Threw{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Strayed{}, h, a, xs}, j), P.next(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Strayed{}, h, a, xs}, j), P.next(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.next(P.Res{P.Strayed{}, h, a, xs}, j), P.next(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.next(P.Res{P.Strayed{}, h, a, xs}, j), P.next(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
 
-def sim_rescue(+m: C.Links(), +env: P.Vals(), +fnv: P.Vals(), r: P.Res, q: P.Res, j: R.Next(), i: R.Next(),
-    +f: L.Is(G.same_values(m, env, fnv)), s: Sim<m, r, q>, n: SimNext(j, i, env, fnv))
-  -> Sim<m, P.rescue(r, j), P.rescue(q, i)>:
+def sim_rescue(-gaps: Bool, +m: C.Links(), +env: P.Vals(), +fnv: P.Vals(), r: P.Res, q: P.Res, j: R.Next(), i: R.Next(),
+    +f: L.Is(G.same_values(m, env, fnv)), s: Sim<gaps, m, r, q>, n: SimNext(gaps, j, i, env, fnv))
+  -> Sim<gaps, m, P.rescue(r, j), P.rescue(q, i)>:
   match r q s:
     case P.Res{P.Threw{+v}, +h, +a, +xs} P.Res{P.Threw{+w}, +k, +b, +ys} Sim{+pre, +heaps, +outs, +srcs, +logs}:
-      sim_second(m, pre, env, fnv, xs, ys, v, w, h, k, a, b, j, i, f, heaps, outs, srcs, logs, n)
+      sim_second(gaps, m, pre, env, fnv, xs, ys, v, w, h, k, a, b, j, i, f, heaps, outs, srcs, logs, n)
     case P.Res{P.Returned{v}, h, a, xs} P.Res{P.Returned{w}, k, b, ys} s:
       s
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} s:
@@ -525,36 +533,36 @@ def sim_rescue(+m: C.Links(), +env: P.Vals(), +fnv: P.Vals(), r: P.Res, q: P.Res
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} s:
       s
     case P.Res{P.Returned{v}, h, a, xs} P.Res{P.Threw{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Returned{v}, h, a, xs}, j), P.rescue(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Returned{v}, h, a, xs}, j), P.rescue(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Returned{v}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Returned{v}, h, a, xs}, j), P.rescue(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Returned{v}, h, a, xs}, j), P.rescue(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
     case P.Res{P.Returned{v}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Returned{v}, h, a, xs}, j), P.rescue(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Returned{v}, h, a, xs}, j), P.rescue(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
     case P.Res{P.Threw{v}, h, a, xs} P.Res{P.Returned{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Threw{v}, h, a, xs}, j), P.rescue(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Threw{v}, h, a, xs}, j), P.rescue(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Threw{v}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Threw{v}, h, a, xs}, j), P.rescue(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Threw{v}, h, a, xs}, j), P.rescue(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
     case P.Res{P.Threw{v}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Threw{v}, h, a, xs}, j), P.rescue(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Threw{v}, h, a, xs}, j), P.rescue(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Returned{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Unfinished{}, h, a, xs}, j), P.rescue(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Unfinished{}, h, a, xs}, j), P.rescue(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Threw{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Unfinished{}, h, a, xs}, j), P.rescue(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Unfinished{}, h, a, xs}, j), P.rescue(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Unfinished{}, h, a, xs} P.Res{P.Strayed{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Unfinished{}, h, a, xs}, j), P.rescue(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Unfinished{}, h, a, xs}, j), P.rescue(P.Res{P.Strayed{}, k, b, ys}, i)>, outs)
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Returned{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Strayed{}, h, a, xs}, j), P.rescue(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Strayed{}, h, a, xs}, j), P.rescue(P.Res{P.Returned{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Threw{w}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Strayed{}, h, a, xs}, j), P.rescue(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Strayed{}, h, a, xs}, j), P.rescue(P.Res{P.Threw{w}, k, b, ys}, i)>, outs)
     case P.Res{P.Strayed{}, h, a, xs} P.Res{P.Unfinished{}, k, b, ys} Sim{pre, heaps, outs, srcs, logs}:
-      L.clash(Sim<m, P.rescue(P.Res{P.Strayed{}, h, a, xs}, j), P.rescue(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
+      L.clash(Sim<gaps, m, P.rescue(P.Res{P.Strayed{}, h, a, xs}, j), P.rescue(P.Res{P.Unfinished{}, k, b, ys}, i)>, outs)
 
 def truthy_same(+m: C.Links(), v: G.Value, w: G.Value, e: L.Is(G.same_value(m, v, w))) -> {P.truthy(v) == P.truthy(w) : Bool}:
   O.matched(m, v, w, a => b => {P.truthy(a) == P.truthy(b) : Bool}, e, {==}, +c => {==}, +i => +j => l => {==})
 
 def moved(fuel: Nat, code: P.Code, +p: P.Program(), +m: C.Links(), +env: P.Vals(), +fnv: P.Vals(), +h: P.Heap(),
     +k: P.Heap(), +s: P.Source, +e: L.Is(near(m, h, k)), +f: L.Is(G.same_values(m, env, fnv)))
-  -> Sim<m, P.run(fuel, code, p, env, h, s), P.run(fuel, code, p, fnv, k, s)>:
+  -> Sim<False{}, m, P.run(fuel, code, p, env, h, s), P.run(fuel, code, p, fnv, k, s)>:
   match fuel code:
     case 0n code:
       quiet(m, h, k, P.Unfinished{}, P.Unfinished{}, s, e, {==})
@@ -562,14 +570,14 @@ def moved(fuel: Nat, code: P.Code, +p: P.Program(), +m: C.Links(), +env: P.Vals(
       act_same(d, m, env, fnv, h, k, s, e, f)
     case 1n+g P.Let{+a, +b}:
       +g1 = g
-      sim_next(m, env, fnv, P.run(g1, a, p, env, h, s), P.run(g1, a, p, fnv, k, s),
+      sim_next(False{}, m, env, fnv, P.run(g1, a, p, env, h, s), P.run(g1, a, p, fnv, k, s),
         v => h2 => s2 => P.run(g1, b, p, v <> env, h2, s2), v => h2 => s2 => P.run(g1, b, p, v <> fnv, h2, s2), f,
         moved(g1, a, p, m, env, fnv, h, k, s, e, f),
         +m2 => +v => +w => +h2 => +k2 => +s2 => e2 => f2 => moved(g1, b, p, m2, v <> env, w <> fnv, h2, k2, s2, e2, f2))
     case 1n+g P.If{+x, +a, +b}:
       +g1 = g
       %truthy_same(m, G.pick(env, x), G.pick(fnv, x), O.pick_same(m, env, fnv, x, f))
-        : Sim<m, P.run(g1, P.branch(P.truthy(G.pick(env, x)), a, b), p, env, h, s),
+        : Sim<False{}, m, P.run(g1, P.branch(P.truthy(G.pick(env, x)), a, b), p, env, h, s),
             P.run(g1, P.branch(_, a, b), p, fnv, k, s)>
       moved(g1, P.branch(P.truthy(G.pick(env, x)), a, b), p, m, env, fnv, h, k, s, e, f)
     case 1n+g P.Call{+c, +xs}:
@@ -580,11 +588,11 @@ def moved(fuel: Nat, code: P.Code, +p: P.Program(), +m: C.Links(), +env: P.Vals(
       +l = O.pick_same(m, env, fnv, x, f)
       +sent = G.canonical(G.Graph{h, [v]})
       %near_form(m, h, k, [v], [w], e, one_value(m, v, w, l))
-        : Sim<m, P.answered(P.ask(s, op, sent), h, v, op, sent), P.answered(P.ask(s, op, _), k, w, op, _)>
+        : Sim<False{}, m, P.answered(P.ask(s, op, sent), h, v, op, sent), P.answered(P.ask(s, op, _), k, w, op, _)>
       answered_same(P.ask(s, op, sent), m, h, k, v, w, op, sent, e, l)
     case 1n+g P.Try{+a, +b}:
       +g1 = g
-      sim_rescue(m, env, fnv, P.run(g1, a, p, env, h, s), P.run(g1, a, p, fnv, k, s),
+      sim_rescue(False{}, m, env, fnv, P.run(g1, a, p, env, h, s), P.run(g1, a, p, fnv, k, s),
         v => h2 => s2 => P.run(g1, b, p, v <> env, h2, s2), v => h2 => s2 => P.run(g1, b, p, v <> fnv, h2, s2), f,
         moved(g1, a, p, m, env, fnv, h, k, s, e, f),
         +m2 => +v => +w => +h2 => +k2 => +s2 => e2 => f2 => moved(g1, b, p, m2, v <> env, w <> fnv, h2, k2, s2, e2, f2))

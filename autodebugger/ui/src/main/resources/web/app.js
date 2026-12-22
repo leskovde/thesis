@@ -152,14 +152,17 @@ function actions(call) {
       const v = await api('replay', {id: call.id}, true)
       feedback.replaceChildren(v.tag === 'NotComparable' ? warn('Not comparable · ' + v.reason)
         : v.tag === 'Diverged' ? warn('Diverged · first difference at ' + v.path)
-        : v.tag === 'Reproduced' ? el('strong', 'Reproduced · outcome and state after match.')
+        : v.tag === 'Reproduced' ? el('strong', 'Reproduced · outcome and state after match.', v.gaps?.count ? ` Not recorded and not needed (${v.gaps.count}): ${v.gaps.places.join(', ')}` : '')
         : warn('Unknown replay verdict.'))
     } catch (e) { feedback.replaceChildren(warn(e.message)) }
     finally { replay.disabled = false }
   })
   const like = input('like', 'Normal return')
   const search = styled('button', 'primary', 'Explain')
-  const form = styled('form', 'line', replay, el('label', 'Match call ID ', like), search)
+  const separate = input('separate', '')
+  separate.type = 'checkbox'
+  const form = styled('form', 'line', replay, el('label', 'Match call ID ', like),
+    el('label', separate, ' Find separate contrasts (up to 48 trials)'), search)
   const output = styled('section', 'explanation')
   output.setAttribute('role', 'status')
   form.onsubmit = async event => {
@@ -173,6 +176,7 @@ function actions(call) {
     output.replaceChildren(note('Searching for a contrast in a child JVM…'))
     const params = {id: call.id}
     if (like.value.trim()) params.like = like.value.trim()
+    if (separate.checked) params.separate = 'true'
     try {
       const report = await api('explain', params, true)
       output.replaceChildren(explanation(call, report, params.like))
@@ -234,7 +238,19 @@ function explanation(call, report, like) {
     line(el('strong', outcome(call.outcome)), el('span', 'Target · ' + target)),
     note('Search pool · ' + report.candidates + ' other calls to this method (first 500 at most). '
       + 'Strict crossing order. Up to ' + report.limits.replays + ' replays.'))
-  if (best) {
+  if (report.limits.mode === 'SEPARATE') {
+    section.append(heading('Separate contrasts'), note(report.summary))
+    for (const c of report.contrasts) {
+      const trial = report.trials[c.trialIndex]
+      section.append(el('h3', 'Trial ' + (c.trialIndex + 1) + ' · ' + c.ruling +
+        (c.minimal ? ' · one-minimal' : ' · minimality unconfirmed') +
+        (c.trialIndex === report.bestIndex ? ' · selected' : '')),
+        changes(c.changes, 'This call', 'Changed'),
+        line('Outcome then', el('strong', outcome(trial.replay.outcome))))
+    }
+    section.append(note(report.testimony))
+    if (best) section.append(el('h3', 'Selected trial ' + (report.bestIndex + 1)))
+  } else if (best) {
     section.append(el('h3', 'Smallest change found'), changes(report.changes, 'This call', 'Changed'),
       line('Outcome then', el('strong', outcome(best.replay.outcome))))
   }
@@ -242,7 +258,7 @@ function explanation(call, report, like) {
     el('dt', 'What was observed'), el('dd', strengthText[report.strength] || report.strength),
     el('dt', 'Search result'), el('dd', statusText[report.status] || report.status)))
   if (best) section.append(heading('Independent check'), report.accepted
-    ? styled('p', 'accepted', 'Accepted. A separate checker ran every experiment again in a fresh JVM and got the same results.')
+    ? styled('p', 'accepted', 'Accepted. A separate checker reran the trials with observed results in a fresh worker and verified the claims.')
     : warn('Not accepted. The separate checker does not support everything listed above.'), fold('Checker report', el('pre', report.check)))
   if (best) {
     section.append(note('This experiment cannot establish that the edited input is reachable or identify a faulty line.'),

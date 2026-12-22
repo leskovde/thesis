@@ -26,7 +26,7 @@ Both print the report and exit with 0 only if every claim is accepted.
 | Answer | Meaning |
 |---|---|
 | `ACCEPTED` | the claim follows from strict trials, by rules that are proven sound **in the model** |
-| `WITH_GAPS` | it follows if the replays read none of the gaps that the claim declares. **Weaker than `ACCEPTED`, see below.** |
+| `WITH_GAPS` | the same, from states of which something was not recorded. After a rerun it is as good as the replayer's watch over the gaps; without one it is only the producer's word. [Exact meaning](#what-with_gaps-means) |
 | `RELAXED_ONLY` | it follows only with trials that skipped or reordered crossings (`MATCH_RECORDED`). **No proof covers this.** |
 | `WITHOUT_PROOF` | a refuted condition: everything it needs was run again and agrees, but **no proof covers the rule** |
 | `REJECTED` | it does not follow. It may still be true. |
@@ -55,12 +55,30 @@ With gaps, the checker also refuses
   itself a gap: a run that reads no gap cannot produce these,
 - edits that replace a gap or make another place lead to one.
 
-`WITH_GAPS` is its own status, and `allAccepted()` is false for it, because it rests on more:
+### What `WITH_GAPS` means
 
-- **The replayer must notice every read of a gap** and then answer `NotComparable`. The checker cannot
-  tell whether it did. Today's replayer refuses every state with a gap, so a rerun confirms no such claim.
-- The model proves that untouched gaps do not matter, and it proves the rules for states without gaps.
-  **It does not prove both together.**
+**After a rerun:** take any full state that the recorded one may stand for, so one that gives the same
+snapshot, whatever the unsaved objects hold. The state in which the call really started is one of them. The
+program itself, started there without a replayer's watch and with its crossings answered as recorded,
+does what the trial shows, and the claim is true of these runs. The same goes for each changed state. This
+holds for every kind of claim but `Refutes`, which has no proof and is `WITHOUT_PROOF` with gaps, too. A
+condition that reads a gap has no value, so that its refutation is `REJECTED`. It is proven in the model (`accepted_claims_hold_for_the_program` in
+[proofs](../proofs/README.md#from-replays-to-the-program)).
+
+**Without a rerun** it means nothing beyond the producer's word that no gap was read.
+
+So `allAccepted()` counts `WITH_GAPS` only if the trials were run again. The status stays separate and is
+printed with the number of gaps, because it rests on more than `ACCEPTED` does:
+
+- **The replayer must notice every use of a gap** and then answer `NotComparable`. The checker cannot
+  tell whether it did. The replayer's tests try many ways to hide a read, which is testing and no proof.
+- The outcome and the state after are compared as snapshots, so without what unsaved objects hold. A
+  judgement sees no more than that either.
+- The proof is about objects that could not be saved. It covers neither missing static fields nor JDK
+  code that reads a gap. For the latter the checker takes the JDK object itself for the gap.
+- Replayed code may create an object of a kind that cannot be saved, such as a thread, and use it. The
+  replayer allows that, because such an object is complete. The model's watch forbids it, so **the proof
+  does not cover these trials**, and the report does not mark them.
 - A missing static field that neither the state nor a loss mentions is invisible here. The recorder
   has to mark it.
 - `Opaque` says that there is an object. A replay may therefore let a null check on it pass. The
@@ -141,6 +159,8 @@ Files contain unredacted recorded state. The checksum finds accidents, not forge
   spoiled, with accepted and rejected ones for every kind of claim (`proofs`, `CheckerConformanceTest`).
   The one refusal that the model lacks is that of edits no Java object could take, such as removing a
   field. It only makes the checker stricter.
+- They agree with `check_with_gaps` on 6,000 more, whose states have gaps, except where Java refuses more:
+  edits that replace or spread a gap, and records whose losses its gaps do not explain.
 - `experiment`, `AttackTest`, forges real evidence of three searches in a real child JVM.
 
 | Attack | Tried | Accepted as testimony | Accepted after the rerun |
@@ -205,8 +225,7 @@ to download anything are in the rule. The digest does not cover dependencies.
 The report prints the method and digest. A missing or mismatched binding, property
 exception, blocked effect, unexpected crossing or timeout yields NOT_COMPARABLE.
 
-The model assumes a consistent class for each input and ending. A Java
-property can also inspect the state after the call, and a reference uses the
-call's crossing tape. Applying the theorem requires those judgements to be
-consistent for equal inputs and endings in the evidence. Rerunning the workers
+In the model a judgement may look at the recorded call with its crossings, the
+state and the whole behaviour, so also at the state after the call. The theorem
+requires that it gives equal things the same class. Rerunning the workers
 does not prove this or establish that a property captures the user's intent.

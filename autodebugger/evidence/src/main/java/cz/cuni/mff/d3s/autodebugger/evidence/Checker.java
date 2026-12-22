@@ -60,7 +60,7 @@ public final class Checker {
       seen.ifPresent(trials::add);
     }
     findContradictions(trials);
-    boolean refutes = evidence.claims().stream().anyMatch(Claim.Refutes.class::isInstance);
+    boolean refutes = evidence.claims().stream().anyMatch(c -> bare(c) instanceof Claim.Refutes);
     return new Report(
         rerun.isPresent(),
         evidence.rule() instanceof Rule.External || refutes ? evidence.rule().toString() : "",
@@ -71,7 +71,7 @@ public final class Checker {
   private Ruling rule(Claim claim, List<Seen> trials) {
     if (!problems.isEmpty())
       return new Ruling(claim, Status.REJECTED, "; the trials are not credible");
-    if (claim instanceof Claim.Refutes refutes) return refutation(refutes, trials);
+    if (bare(claim) instanceof Claim.Refutes refutes) return refutation(claim, refutes, trials);
     try {
       new Rules(evidence.calls(), trials.stream().filter(Seen::strict).toList()).check(claim);
       return new Ruling(
@@ -86,18 +86,23 @@ public final class Checker {
     }
   }
 
-  private Ruling refutation(Claim.Refutes claim, List<Seen> trials) {
+  private static Claim bare(Claim claim) {
+    return claim instanceof Claim.WithGaps declared ? declared.claim() : claim;
+  }
+
+  /** The claim may declare gaps. A condition that reads one has no value when it is asked. */
+  private Ruling refutation(Claim claim, Claim.Refutes refutes, List<Seen> trials) {
     try {
       new Rules(evidence.calls(), trials).check(claim);
     } catch (Unsupported reason) {
       return new Ruling(claim, Status.REJECTED, "; " + reason.getMessage());
     }
-    CallRecord call = Objects.requireNonNull(calls.get(claim.change().call()));
+    CallRecord call = Objects.requireNonNull(calls.get(refutes.change().call()));
     Optional<Boolean> value =
-        rerun.flatMap(r -> r.condition(claim.condition(), call, Rules.state(claim.change())));
+        rerun.flatMap(r -> r.condition(refutes.condition(), call, Rules.state(refutes.change())));
     if (value.isEmpty())
       return new Ruling(claim, Status.REJECTED, "; this condition gave no value here when asked");
-    if (value.get() != claim.holds())
+    if (value.get() != refutes.holds())
       return new Ruling(claim, Status.REJECTED, "; the condition is " + value.get() + " here");
     return new Ruling(claim, Status.WITHOUT_PROOF, "");
   }

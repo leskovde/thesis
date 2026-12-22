@@ -41,6 +41,12 @@ A condition is **refused**, and nothing is said about it, if it
 - has no value (throws) on a recorded call. It could otherwise avoid the calls where it is wrong. On a
   created input this is only counted.
 
+A condition may look at a state with [gaps](../replayer/README.md#gaps) as long as it reads none. If it
+does, or needs an order or identity that recordings do not tell, it has **no value** there, whatever
+it does with the error. That is counted, and printed with the result. If it has no value on any recorded
+call, it is refused. Nothing is created from calls with gaps, and held-out calls with gaps count as not
+comparable.
+
 This is no sandbox for hostile code; see [replayer](../replayer/README.md#isolation-and-effects).
 Copying the method's code into the condition is allowed, and cannot be noticed.
 

@@ -94,14 +94,16 @@ public final class Refuter {
     List<Counterexample> found = new ArrayList<>();
     int asked = 0;
     int first = 0;
+    String missing = "";
     for (Cohort.Judged judged : cohort.calls()) {
       CallRecord call = judged.call();
       Answer answer = condition.ask(call, call.before());
       // Otherwise a condition could avoid being refuted by having no value where it is wrong.
-      if (answer.holds().isEmpty())
+      if (answer.holds().isEmpty() && !answer.unrecorded())
         throw new RefusedCondition(
-            "it threw " + answer.thrown() + " on call " + call.id() + ", which was recorded");
+            "it threw " + answer.why() + " on call " + call.id() + ", which was recorded");
       asked++;
+      if (answer.unrecorded()) missing = answer.why();
       recorded = recorded.with(judged.verdict(), answer.holds());
       Optional<Kind> kind = disagreement(judged.verdict(), answer.holds());
       if (kind.isPresent()) {
@@ -111,13 +113,17 @@ public final class Refuter {
       }
       tried.put(CanonicalForm.of(call.before()), Optional.empty());
     }
+    if (!missing.isEmpty() && !recorded.hasValues())
+      throw new RefusedCondition("it has no value on any recorded call. " + missing);
     for (int i = 0; i < cohort.notComparable(); i++)
       recorded = recorded.with(Verdict.NOT_COMPARABLE, Optional.empty());
     if (!found.isEmpty()) {
       Counterexample smallest =
           Collections.min(
               found,
-              Comparator.<Counterexample>comparingLong(c -> size(c.before()))
+              // One without gaps is easier to understand, and shows more.
+              Comparator.<Counterexample, Boolean>comparing(c -> !c.before().isComplete())
+                  .thenComparingLong(c -> size(c.before()))
                   .thenComparing(c -> c.call().id()));
       return new Refutation(Status.REFUTED, Optional.of(smallest), recorded, Tally.EMPTY, 0, first);
     }
@@ -156,9 +162,9 @@ public final class Refuter {
 
   /** Every wrong call in random order, each followed by the right call that is most like it. */
   private List<CallRecord> sources() {
-    List<CallRecord> wrong = new ArrayList<>(cohort.with(Verdict.MISS));
+    List<CallRecord> wrong = new ArrayList<>(complete(Verdict.MISS));
     if (wrong.isEmpty()) {
-      List<CallRecord> right = new ArrayList<>(cohort.with(Verdict.HIT));
+      List<CallRecord> right = new ArrayList<>(complete(Verdict.HIT));
       Collections.shuffle(right, random);
       return right;
     }
@@ -174,8 +180,13 @@ public final class Refuter {
     return List.copyOf(sources);
   }
 
+  private List<CallRecord> complete(Verdict verdict) {
+    return calls().stream().filter(call -> verdicts.get(call.id()) == verdict).toList();
+  }
+
+  /** An edit could move a gap to where it never was, so nothing is created from calls with gaps. */
   private List<CallRecord> calls() {
-    return cohort.calls().stream().map(Cohort.Judged::call).toList();
+    return cohort.calls().stream().map(Cohort.Judged::call).filter(CallRecord::isComplete).toList();
   }
 
   /**

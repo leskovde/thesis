@@ -1,6 +1,8 @@
 package cz.cuni.mff.d3s.autodebugger.evidence;
 
+import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
+import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.util.List;
 
 /** What evidence can support. Versions are indices into {@link Evidence#versions()}. */
@@ -54,8 +56,12 @@ public sealed interface Claim {
     public WithGaps {
       if (gaps < 1 || claim instanceof WithGaps)
         throw new IllegalArgumentException("gaps are declared once, and only if there are any");
-      if (claim instanceof Refutes)
-        throw new IllegalArgumentException("conditions are not evaluated on states with gaps");
+    }
+
+    /** Wraps a claim about this state if the state has gaps. */
+    public static Claim ifAny(Snapshot state, Claim claim) {
+      int gaps = Gaps.count(CanonicalForm.of(state));
+      return gaps == 0 ? claim : new WithGaps(gaps, claim);
     }
   }
 }

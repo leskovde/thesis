@@ -4,6 +4,8 @@ import ./snapshot.bend as S
 import ./program.bend as P
 import ./evidence.bend as E
 import ./gaps.bend as U
+import ./experiments.bend as X
+import ./lemmas.bend as L
 
 # What the laws rule out. Each proof here is a computed example: a broken
 # variant or a missing assumption, and an input on which the law then fails. The
@@ -264,7 +266,7 @@ def or() -> P.Code:              # x != 0 || y != 0
 def versions() -> E.Versions():
   [[first(), and(), or()], [or(), and(), or()]]
 
-def judge(g: G.Graph, e: P.Ending) -> E.Class:
+def judge_end(e: P.Ending) -> E.Class:
   match e:
     case P.Gave{G.Graph{ns, Con{G.Prim{0n}, t}}}:
       E.Miss{}
@@ -273,15 +275,18 @@ def judge(g: G.Graph, e: P.Ending) -> E.Class:
     case _:
       E.Unclear{}
 
+def judge(k: P.Record, g: G.Graph, b: E.Behaviour) -> E.Class:
+  judge_end(E.end(b))
+
 def called(+m: Nat, x: Nat, y: Nat) -> P.Record:
   recorded(E.version(versions(), 0n), m, [G.Ref{0n}], [G.Node{1n, [G.Prim{x}, G.Prim{y}]}], nowhere())
 
-def trial_of(m: Maybe<&2, E.Behaviour>, v: Nat, k: P.Record, +g: G.Graph) -> List<&2, E.Trial>:
+def trial_of(m: Maybe<&2, E.Behaviour>, v: Nat, +k: P.Record, +g: G.Graph) -> List<&2, E.Trial>:
   match m:
     case None{}:
       Nil{}
     case Some{+b}:
-      [E.Trial{v, k, g, b, judge(g, E.end(b))}]
+      [E.Trial{v, k, g, b, judge(k, g, b)}]
 
 def class_shown(ts: List<&2, E.Trial>) -> E.Class:
   match ts:
@@ -292,7 +297,7 @@ def class_shown(ts: List<&2, E.Trial>) -> E.Class:
 
 # Run version v on the changed call.
 def try(+v: Nat, +c: E.Change) -> List<&2, E.Trial>:
-  trial_of(E.shows(20n, E.version(versions(), v), E.call(c), E.state(c)), v, E.call(c), E.state(c))
+  trial_of(E.shows(False{}, 20n, E.version(versions(), v), E.call(c), E.state(c)), v, E.call(c), E.state(c))
 
 def set_x() -> E.Edit:
   E.Splice{[0n], 0n, [G.Prim{0n}], [G.Prim{1n}]}
@@ -310,7 +315,7 @@ def all_trials(+c: E.Change) -> List<&2, E.Trial>:
 def reproduction_accepted() -> Yes(E.check(E.Reproduces{0n, called(1n, 0n, 0n)}, all_trials(set_both(1n)))):
   {==}
 
-def trials_confirmed() -> Yes(E.rerun(all_trials(set_both(1n)), 20n, versions())):
+def trials_confirmed() -> Yes(E.rerun(all_trials(set_both(1n)), False{}, 20n, versions())):
   {==}
 
 # `and` needs both edits ...
@@ -409,11 +414,314 @@ def forged() -> List<&2, E.Trial>:
 def forgery_accepted() -> Yes(E.check(E.Reproduces{1n, called(0n, 0n, 1n)}, forged())):
   {==}
 
-def forgery_found_by_rerun() -> No(E.rerun(forged(), 20n, versions())):
+def forgery_found_by_rerun() -> No(E.rerun(forged(), False{}, 20n, versions())):
   {==}
 
-# Gaps
-# ----
+# What several contrasts do not say
+# ---------------------------------
+# A call "fails" here if it returns 0. The contrasts below are accepted, and each
+# makes the call succeed.
+
+# x && y && z ? 0 : 1
+def all_three() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 0n}}, P.If{0n, P.Let{P.Do{P.Get{1n, 1n}}, P.If{0n, P.Let{P.Do{P.Get{2n, 2n}}, P.If{0n, zero(), one()}}, one()}}, one()}}
+
+# x == y ? 0 : 1
+def equal_two() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 0n}}, P.Let{P.Do{P.Get{1n, 1n}}, P.Let{P.Do{P.Same{0n, 1n}}, P.If{0n, zero(), one()}}}}
+
+# x != 0 ? 0 : 1
+def not_zero() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 0n}}, P.If{0n, zero(), one()}}
+
+# x && y ? 0 : 1
+def first_two() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 0n}}, P.If{0n, P.Let{P.Do{P.Get{1n, 1n}}, P.If{0n, zero(), one()}}, one()}}
+
+def failing() -> E.Versions():
+  [[all_three(), equal_two(), not_zero(), first_two()]]
+
+# The call with x = y = z = 1, which fails in all four methods.
+def ones(+m: Nat) -> P.Record:
+  recorded(E.version(failing(), 0n), m, [G.Ref{0n}], [G.Node{1n, [G.Prim{1n}, G.Prim{1n}, G.Prim{1n}]}], nowhere())
+
+def set(i: Nat, n: Nat) -> E.Edit:
+  E.Splice{[0n], i, [G.Prim{1n}], [G.Prim{n}]}
+
+def tried(+c: E.Change) -> List<&2, E.Trial>:
+  trial_of(E.shows(False{}, 20n, E.version(failing(), 0n), E.call(c), E.state(c)), 0n, E.call(c), E.state(c))
+
+def after(+m: Nat, es: List<&2, E.Edit>) -> E.Class:
+  class_shown(tried(E.Change{ones(m), Nil{}, es}))
+
+def x_and_y(+m: Nat) -> List<&2, E.Change>:
+  [E.one_edit(ones(m), set(0n, 0n)), E.one_edit(ones(m), set(1n, 0n))]
+
+def contrasts_accepted(+m: Nat) -> Bool:
+  E.all_flip(x_and_y(m), False{}, G.join(E.Trial, tried(E.unchanged(ones(m))),
+    G.join(E.Trial, tried(E.one_edit(ones(m), set(0n, 0n))), tried(E.one_edit(ones(m), set(1n, 0n))))), 0n, ones(m))
+
+# 1. The listed places together need not suffice for the failure. x and y are
+# listed, and nobody tried z. With x and y as recorded and another z, the call
+# succeeds. So "it fails while x = 1 and y = 1" is false.
+def two_of_three_accepted() -> Yes(contrasts_accepted(0n)):
+  {==}
+
+def listed_places_do_not_suffice() -> {after(0n, [set(2n, 0n)]) == E.Hit{} : E.Class}:
+  {==}
+
+# 2. Changing two listed places together may fail again.
+def either_side_accepted() -> Yes(contrasts_accepted(1n)):
+  {==}
+
+def both_sides_fail_again() -> {after(1n, [set(0n, 0n), set(1n, 0n)]) == E.Miss{} : E.Class}:
+  {==}
+
+# 3. A contrast is about its new value. Another value at that place may still fail.
+def zero_avoids_it() -> {after(2n, [set(0n, 0n)]) == E.Hit{} : E.Class}:
+  {==}
+
+def two_does_not() -> {after(2n, [set(0n, 2n)]) == E.Miss{} : E.Class}:
+  {==}
+
+# What one call cannot tell
+# -------------------------
+# An order pays cash (x), has a fraction of a unit (y) and is express (z). Method
+# 2 bills every cash order wrong, method 3 only those with a fraction. The
+# recorded order has all three. Its neighbours that were tried differ in x and z.
+def bills_agree(+es: List<&2, E.Edit>) -> Bool:
+  E.same_class(after(2n, es), after(3n, es))
+
+def recorded_order_agrees() -> Yes(bills_agree(Nil{})):
+  {==}
+
+def not_cash_agrees() -> Yes(bills_agree([set(0n, 0n)])):
+  {==}
+
+def not_express_agrees() -> Yes(bills_agree([set(2n, 0n)])):
+  {==}
+
+def neither_agrees() -> Yes(bills_agree([set(0n, 0n), set(2n, 0n)])):
+  {==}
+
+# A cash order without a fraction, which nobody tried, tells them apart.
+def cash_is_wrong() -> {after(2n, [set(1n, 0n)]) == E.Miss{} : E.Class}:
+  {==}
+
+def cash_and_fraction_is_right() -> {after(3n, [set(1n, 0n)]) == E.Hit{} : E.Class}:
+  {==}
+
+# The two sets of wrong orders, and an experimenter that tries this order. It
+# outputs something else for each: the law about equal sets is not empty.
+type Order is Data:
+  Order{cash: Bool, cents: Nat}
+
+def cash(o: Order) -> Bool:
+  match o:
+    case Order{c, n}:
+      c
+
+def cash_and_fraction(o: Order) -> Bool:
+  match o:
+    case Order{c, n}:
+      G.both(c, Bool.not(G.eq(n, 0n)))
+
+def tries_whole_cash() -> X.Experimenter<Order, Nat>:
+  X.Try{Order{True{}, 0n}, X.Stop{1n}, X.Stop{2n}}
+
+def tells_cash() -> X.Outputs(Order, Nat, tries_whole_cash(), cash, 2n):
+  (True{}, ({==}, {==}))
+
+def tells_cash_and_fraction() -> X.Outputs(Order, Nat, tries_whole_cash(), cash_and_fraction, 1n):
+  (False{}, ({==}, {==}))
+
+# Conditions and fixes
+# --------------------
+# Cash is to be rounded down, and everything else billed to the cent. The program
+# never rounds. A bill is its number of cents here.
+def due(o: Order) -> Nat:
+  match o:
+    case Order{False{}, n}:
+      n
+    case Order{True{}, n}:
+      0n
+
+def bill(o: Order) -> Nat:
+  match o:
+    case Order{c, n}:
+      n
+
+def is_right(+o: Order, n: Nat) -> Bool:
+  G.eq(n, due(o))
+
+# cash_and_fraction is the exact condition ...
+def condition_is_exact(o: Order) -> {cash_and_fraction(o) == Bool.not(is_right(o, bill(o))) : Bool}:
+  match o:
+    case Order{False{}, +n}:
+      %Equal.sym(Bool, G.eq(n, n), True{}, L.eq_refl(n)) : {False{} == Bool.not(_) : Bool}
+      {==}
+    case Order{True{}, n}:
+      {==}
+
+# ... and this fix changes nothing outside it, but rounds up to one cent.
+def round_up(o: Order) -> Nat:
+  match o:
+    case Order{False{}, n}:
+      n
+    case Order{True{}, 0n}:
+      0n
+    case Order{True{}, 1n+n}:
+      1n
+
+def changes_only_there(o: Order, e: {cash_and_fraction(o) == False{} : Bool}) -> {round_up(o) == bill(o) : Nat}:
+  match o:
+    case Order{False{}, n}:
+      {==}
+    case Order{True{}, 0n}:
+      {==}
+    case Order{True{}, 1n+n}:
+      L.clash({1n == 1n+n : Nat}, Equal.sym(Bool, True{}, False{}, e))
+
+def still_wrong_inside() -> No(is_right(Order{True{}, 5n}, round_up(Order{True{}, 5n}))):
+  {==}
+
+# A misunderstanding: "fractions are never billed". The condition and the fix that
+# follow from it agree on every order: the fix changes a bill exactly where the
+# condition says that it was wrong. The order that was complained about is even
+# repaired. Both are wrong.
+def fraction(o: Order) -> Bool:
+  match o:
+    case Order{c, n}:
+      Bool.not(G.eq(n, 0n))
+
+def never_bill(o: Order) -> Nat:
+  0n
+
+def they_agree(o: Order) -> {fraction(o) == Bool.not(G.eq(bill(o), never_bill(o))) : Bool}:
+  match o:
+    case Order{c, n}:
+      {==}
+
+def complaint_repaired() -> Yes(is_right(Order{True{}, 5n}, never_bill(Order{True{}, 5n}))):
+  {==}
+
+def condition_blames_right_order() -> Yes(G.both(fraction(Order{False{}, 5n}), is_right(Order{False{}, 5n}, bill(Order{False{}, 5n})))):
+  {==}
+
+def fix_breaks_right_order() -> No(is_right(Order{False{}, 5n}, never_bill(Order{False{}, 5n}))):
+  {==}
+
+# Evidence with gaps
+# ------------------
+# The argument has a number x and a socket, which cannot be saved and holds 3.
+
+def with_socket(x: Nat, n: Nat) -> P.Heap():
+  [G.Node{1n, [G.Prim{x}, G.Ref{1n}]}, G.Node{0n, [G.Prim{n}]}]
+
+# r = new R(a.socket); a.socket == r.f && a.x != 0
+def passes_socket() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 1n}}, P.Let{P.Do{P.New{2n, [0n]}}, P.Let{P.Do{P.Get{0n, 0n}}, P.Let{P.Do{P.Same{0n, 2n}},
+    P.If{0n, P.Let{P.Do{P.Get{4n, 0n}}, P.If{0n, one(), zero()}}, zero()}}}}}
+
+# a.socket.n != 0
+def reads_socket() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 1n}}, P.Let{P.Do{P.Get{0n, 0n}}, P.If{0n, one(), zero()}}}
+
+# try { a.socket.n = 0; return 1 } catch (...) { return 0 }
+def writes_socket() -> P.Code:
+  P.Try{P.Let{P.Do{P.Get{0n, 1n}}, P.Let{P.Do{P.Number{0n}}, P.Let{P.Do{P.Put{1n, 0n, 0n}}, one()}}}, zero()}
+
+# ask(a.socket)
+def sends_socket() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 1n}}, P.Ask{7n, 0n}}
+
+def sockets() -> E.Versions():
+  [[passes_socket(), reads_socket(), writes_socket(), sends_socket()]]
+
+def with_gap(+m: Nat, +x: Nat) -> P.Record:
+  recorded(E.version(sockets(), 0n), m, [G.Ref{0n}], with_socket(x, 3n), nowhere())
+
+def watched(+m: Nat, +x: Nat) -> Maybe<&2, E.Behaviour>:
+  E.shows(True{}, 20n, E.version(sockets(), 0n), with_gap(m, x), E.state(E.unchanged(with_gap(m, x))))
+
+# What the program does without a watch from the state f.
+def unwatched(+m: Nat, +f: G.Graph) -> Maybe<&2, E.Behaviour>:
+  E.really(20n, E.version(sockets(), 0n), with_gap(m, 1n), f)
+
+def full(+x: Nat, +n: Nat) -> G.Graph:
+  G.Graph{with_socket(x, n), [G.Ref{0n}]}
+
+def class_of(m: Maybe<&2, E.Behaviour>) -> E.Class:
+  match m:
+    case None{}:
+      E.Unclear{}
+    case Some{b}:
+      judge_end(E.end(b))
+
+def nothing_shown(m: Maybe<&2, E.Behaviour>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{b}:
+      False{}
+
+# The snapshot fits states with any content of the socket ...
+def three_fits() -> E.Completes(full(1n, 3n), E.state(E.unchanged(with_gap(1n, 1n)))):
+  ({==}, {==})
+
+def zero_fits() -> E.Completes(full(1n, 0n), E.state(E.unchanged(with_gap(1n, 1n)))):
+  ({==}, {==})
+
+# ... on which the program, if it reads the socket, does different things. An
+# unwatched replay from the snapshot would report one of them.
+def socket_holds_three() -> {class_of(unwatched(1n, full(1n, 3n))) == E.Hit{} : E.Class}:
+  {==}
+
+def socket_holds_zero() -> {class_of(unwatched(1n, full(1n, 0n))) == E.Miss{} : E.Class}:
+  {==}
+
+def unwatched_replay_errs() -> {class_of(unwatched(1n, E.state(E.unchanged(with_gap(1n, 1n))))) == E.Miss{} : E.Class}:
+  {==}
+
+# The watched replay shows nothing, also for a write inside a handler, and when
+# the socket is handed to the outside world.
+def socket_read_stops() -> Yes(nothing_shown(watched(1n, 1n))):
+  {==}
+
+def socket_write_stops() -> Yes(nothing_shown(watched(2n, 1n))):
+  {==}
+
+def socket_sent_stops() -> Yes(nothing_shown(watched(3n, 1n))):
+  {==}
+
+# Storing the socket and comparing it is allowed. This flip is accepted with gaps
+# and confirmed, refused without gaps, and true of the program on the full states.
+def gap_flip() -> E.Change:
+  E.one_edit(with_gap(0n, 0n), E.Splice{[0n], 0n, [G.Prim{0n}], [G.Prim{1n}]})
+
+def gap_trial(+c: E.Change) -> List<&2, E.Trial>:
+  trial_of(E.shows(True{}, 20n, E.version(sockets(), 0n), E.call(c), E.state(c)), 0n, E.call(c), E.state(c))
+
+def gap_trials() -> List<&2, E.Trial>:
+  G.join(E.Trial, gap_trial(E.unchanged(with_gap(0n, 0n))), gap_trial(gap_flip()))
+
+def gap_flip_accepted() -> Yes(E.check_with_gaps(E.Flips{0n, gap_flip()}, gap_trials())):
+  {==}
+
+def gap_flip_confirmed() -> Yes(E.rerun(gap_trials(), True{}, 20n, sockets())):
+  {==}
+
+def gap_flip_refused_without_gaps() -> No(E.check(E.Flips{0n, gap_flip()}, gap_trials())):
+  {==}
+
+def gap_flip_really_misses() -> {class_of(unwatched(0n, full(0n, 3n))) == E.Miss{} : E.Class}:
+  {==}
+
+def gap_flip_really_hits() -> {class_of(unwatched(0n, full(1n, 3n))) == E.Hit{} : E.Class}:
+  {==}
+
+# Gaps as slots
+# -------------
 
 # Object 0 holds the static fields and the arguments. Local 0 refers to it.
 def holder() -> U.Vals():

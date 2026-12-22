@@ -113,6 +113,14 @@ try {
   assert(await run('document.querySelectorAll("tr.hit").length > 0 && document.body.innerText.includes("arg[1][0]")'))
   assert(await run('document.querySelector(".explanation h2").getBoundingClientRect().top >= document.querySelector("header").getBoundingClientRect().bottom'))
   await capture('explanation')
+  assert(await run('!document.querySelector("input[name=separate]").checked'))
+  await run('document.querySelector("input[name=separate]").click()')
+  await enter('main form .primary')
+  await until('document.body.innerText.includes("All 48 trials")')
+  assert(await run('document.querySelector(".explanation").innerText.includes("That does not make each one a cause.")'))
+  assert(await run('document.querySelector(".explanation").innerText.includes("Replay budget ended.")'))
+  assert(await run('document.querySelector(".explanation h3").innerText.includes("ACCEPTED · one-minimal")'))
+  await capture('separate')
   // An object points to itself and is held by a static as well as a positional root.
   await run(`(async () => {
     const {tree} = await import('./tree.js')

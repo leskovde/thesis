@@ -6,7 +6,8 @@ import java.util.Optional;
 /**
  * How often a call went right or wrong while the condition was true or false.
  *
- * @param rightNoValue calls that went right, and on which the condition threw an exception
+ * @param rightNoValue calls that went right, and on which the condition threw an exception or
+ *     needed something that was not recorded
  * @param notComparable calls that could not be replayed or judged
  */
 public record Tally(
@@ -27,6 +28,10 @@ public record Tally(
   /** Of the calls that are wrong, the part that the condition finds. No value finds nothing. */
   public Optional<Double> recall() {
     return ratio(wrongTrue, wrongTrue + wrongFalse + wrongNoValue);
+  }
+
+  boolean hasValues() {
+    return wrongTrue + wrongFalse + rightTrue + rightFalse > 0;
   }
 
   /** Both outcomes and both values were seen. Otherwise agreement means nothing. */

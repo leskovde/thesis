@@ -35,11 +35,17 @@ public final class Replayer implements AutoCloseable {
   }
 
   public Verdict replay(CallRecord call) {
-    Observation result = observe(call);
+    return compare(call, observe(call));
+  }
+
+  /** Compare the strict observation of this call without executing a second time. */
+  public static Verdict compare(CallRecord call, Observation result) {
+    if (result.policy() != CrossingPolicy.STRICT)
+      throw new IllegalArgumentException("Only a strict replay can reproduce a call");
     if (result instanceof Observation.NotComparable failure)
-      return new Verdict.NotComparable(failure.reason());
+      return new Verdict.NotComparable(failure.reason(), failure.gap());
     Observation.Observed actual = (Observation.Observed) result;
-    return Compare.judge(call, actual.outcome(), actual.after());
+    return Compare.judge(call, actual);
   }
 
   public Observation observe(CallRecord call) {
@@ -61,7 +67,8 @@ public final class Replayer implements AutoCloseable {
   /**
    * Whether an untrusted condition holds before this call. The answer is a returned boolean, or an
    * exception if the condition threw one. If the program itself runs from this state, anything not
-   * comparable means that the condition broke a rule.
+   * comparable means that the condition broke a rule, or that it needs something that was not
+   * recorded. Only then a gap is named.
    */
   public Observation condition(Neighbour neighbour, JavaCondition condition) {
     return execute(
@@ -83,9 +90,8 @@ public final class Replayer implements AutoCloseable {
       @Nullable JavaProperty property,
       @Nullable JavaCondition condition) {
     if (closed) throw new IllegalStateException("Closed replayer");
-    if (!call.isComplete()) return new Observation.NotComparable("Incomplete recording", policy);
-    if (changed != null && !changed.isComplete())
-      return new Observation.NotComparable("Opaque neighbour", policy);
+    Optional<String> refusal = Losses.refusal(call);
+    if (refusal.isPresent()) return new Observation.NotComparable(refusal.get(), policy);
     try {
       byte[] payload = EventCodec.encode(new TraceEvent.CallRecorded(call));
       byte @Nullable [] replacement = changed == null ? null : EventCodec.encodeSnapshot(changed);
@@ -135,6 +141,7 @@ public final class Replayer implements AutoCloseable {
             "java.util",
             "java.util.concurrent",
             "java.util.concurrent.atomic",
+            "java.util.concurrent.locks",
             "java.math",
             "java.time",
             "java.time.zone",
@@ -142,7 +149,9 @@ public final class Replayer implements AutoCloseable {
             "java.io",
             "java.net",
             "java.nio.file",
-            "java.nio")) command.add("--add-opens=java.base/" + pkg + "=ALL-UNNAMED");
+            "java.nio",
+            "sun.nio.ch",
+            "sun.nio.cs")) command.add("--add-opens=java.base/" + pkg + "=ALL-UNNAMED");
     command.add("-cp");
     command.add(cp.toString());
     command.add(Worker.class.getName());

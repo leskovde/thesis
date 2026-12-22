@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.server;
 
 import cz.cuni.mff.d3s.autodebugger.contrast.*;
 import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Claim;
 import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
 import cz.cuni.mff.d3s.autodebugger.evidence.Report;
 import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
@@ -25,8 +26,67 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
   private static final String PROGRAM = "the given class path";
   private static final ContrastSearch.Limits LIMITS = new ContrastSearch.Limits(100, 1, 100, 71);
 
+  private static final ContrastSearch.Limits SEPARATE =
+      new ContrastSearch.Limits(48, 24, 100, 71, ContrastSearch.Mode.SEPARATE);
+
+  /** One measured change. All its edits were applied together. */
+  public record Alternative(
+      int trialIndex, List<Edit> changes, boolean minimal, Report.Status ruling) {}
+
   /** What a search found, and what the independent checker says to it after its own replays. */
-  public record Explanation(PortableSearch search, int candidates, Report check) {}
+  public record Explanation(
+      PortableSearch search, int candidates, Report check, ContrastSearch.Limits limits) {
+    public Explanation(PortableSearch search, int candidates, Report check) {
+      this(search, candidates, check, LIMITS);
+    }
+
+    public List<Alternative> contrasts() {
+      var result = search.result();
+      // The writer emits one flip per contrast, with separate reproduction and reversal claims.
+      var rulings =
+          check.rulings().stream()
+              .filter(
+                  r ->
+                      r.claim() instanceof Claim.Flips || r.claim() instanceof Claim.FlipsMinimally)
+              .toList();
+      List<Alternative> views = new ArrayList<>();
+      for (var c : result.contrasts()) {
+        views.add(
+            new Alternative(
+                result.trials().indexOf(c.hit()),
+                c.hit().edits(),
+                c.minimal(),
+                rulings.get(views.size()).status()));
+      }
+      return List.copyOf(views);
+    }
+
+    public String summary() {
+      if (search.result().contrasts().isEmpty()) return "No flip was measured.";
+      if (!check.allAccepted())
+        return "Some claims failed the independent check. See the individual rulings.";
+      return "Each of these changes alone makes this call come out right for the selected target. That does not make each one a cause. Edits within a trial were applied together.";
+    }
+
+    public String testimony() {
+      var result = search.result();
+      String stop =
+          switch (result.stop()) {
+            case REPLAY_LIMIT -> "Replay budget ended.";
+            case BLOCK_LIMIT -> "Block limit reached.";
+            case BASELINE_FAILED -> "No usable baseline.";
+            case DONOR_PLANS_FINISHED ->
+                "No further separate flip observed among these donor plans.";
+            case NEIGHBOURS_FINISHED -> "Finished the generated single edits at unblocked places.";
+            case FIRST_SEARCH -> "Single contrast search.";
+          };
+      return "Search testimony only. "
+          + result.donors()
+          + " donor plans selected. "
+          + stop
+          + " Other changes may work.";
+    }
+  }
 
   /** Runs every trial again and closes the worker, which must be one the search has not used. */
   public static Report check(Evidence evidence, Replayer fresh) {
@@ -38,6 +98,11 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
   }
 
   public Explanation explain(long id, OptionalLong like) {
+    return explain(id, like, false);
+  }
+
+  public Explanation explain(long id, OptionalLong like, boolean separate) {
+    var limits = separate ? SEPARATE : LIMITS;
     CallRecord source = session.call(id);
     Rule target = new Rule.Returns();
     if (like.isPresent()) {
@@ -60,9 +125,9 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
               candidates,
               target,
               new IsolatedReplay(worker, CrossingPolicy.STRICT),
-              LIMITS);
+              limits);
     }
-    return new Explanation(search, candidates.size(), check(search.evidence(), worker()));
+    return new Explanation(search, candidates.size(), check(search.evidence(), worker()), limits);
   }
 
   public static List<Edit> changes(Snapshot left, Snapshot right) {
@@ -72,24 +137,24 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
   public static Map<String, Object> report(Explanation e) {
     var result = e.search().result();
     var source = e.search().evidence().calls().get(0).before();
-    return Map.of(
-        "limits",
-        LIMITS,
-        "candidates",
-        e.candidates(),
-        "status",
-        result.status(),
-        "strength",
-        result.strength(),
-        "trials",
-        result.trials(),
-        "bestIndex",
-        result.best().map(result.trials()::indexOf).orElse(-1),
-        "changes",
-        result.best().map(best -> changes(source, best.before())).orElse(List.of()),
-        "accepted",
-        e.check().allAccepted(),
-        "check",
-        e.check().toString());
+    Map<String, Object> report = new LinkedHashMap<>();
+    report.put("limits", e.limits());
+    report.put("candidates", e.candidates());
+    report.put("status", result.status());
+    report.put("strength", result.strength());
+    report.put("trials", result.trials());
+    report.put("bestIndex", result.best().map(result.trials()::indexOf).orElse(-1));
+    report.put(
+        "changes", result.best().map(best -> changes(source, best.before())).orElse(List.of()));
+    report.put("accepted", e.check().allAccepted());
+    report.put("check", e.check().toString());
+    report.put("contrasts", e.contrasts());
+    report.put("summary", e.summary());
+    if (e.limits().mode() == ContrastSearch.Mode.SEPARATE) {
+      report.put("testimony", e.testimony());
+      report.put("stop", result.stop());
+      report.put("donors", result.donors());
+    }
+    return report;
   }
 }

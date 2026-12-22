@@ -11,17 +11,24 @@ import org.jspecify.annotations.Nullable;
 final class ApplicationLoader extends URLClassLoader {
   private final Set<MethodRef> boundary;
   private final Crossings crossings;
+  private final MethodRef target;
+  final Gaps gaps = new Gaps(this);
   final Restore restore;
   private Map<String, byte[]> hosted = Map.of();
   private @Nullable MethodRef forbidden;
 
   ApplicationLoader(
-      URL[] urls, Set<MethodRef> boundary, List<Interaction> interactions, CrossingPolicy policy)
+      URL[] urls,
+      MethodRef target,
+      Set<MethodRef> boundary,
+      List<Interaction> interactions,
+      CrossingPolicy policy)
       throws ReflectiveOperationException {
     super(urls, ClassLoader.getPlatformClassLoader());
+    this.target = target;
     this.boundary = boundary;
-    restore = new Restore(this);
-    crossings = new Crossings(interactions, restore, policy);
+    restore = new Restore(this, gaps);
+    crossings = new Crossings(interactions, restore, gaps, policy);
   }
 
   Crossings crossings() {
@@ -40,6 +47,7 @@ final class ApplicationLoader extends URLClassLoader {
   @Override
   protected Class<?> findClass(String name) throws ClassNotFoundException {
     if (name.equals(Crossings.class.getName())) return Crossings.class;
+    if (name.equals(Gaps.class.getName())) return Gaps.class;
     byte[] own = hosted.get(name);
     if (own == null) return define(name, null);
     if (findResource(name.replace('.', '/') + ".class") != null)
@@ -72,6 +80,7 @@ final class ApplicationLoader extends URLClassLoader {
 
   private byte[] rewrite(byte[] bytes) {
     ClassReader reader = new ClassReader(bytes);
+    Map<String, Integer> variables = variables(reader);
     ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
     reader.accept(
         new ClassVisitor(Opcodes.ASM9, writer) {
@@ -82,12 +91,22 @@ final class ApplicationLoader extends URLClassLoader {
               String type,
               @Nullable String signature,
               String @Nullable [] exceptions) {
-            return new MethodVisitor(
-                Opcodes.ASM9, super.visitMethod(access, method, type, signature, exceptions)) {
+            var self = new MethodRef(reader.getClassName().replace('/', '.'), method, type);
+            int arguments = Type.getArgumentsAndReturnSizes(type) >> 2;
+            if ((access & Opcodes.ACC_STATIC) != 0) arguments--;
+            var checked =
+                new GapReads(
+                    super.visitMethod(access, method, type, signature, exceptions),
+                    gaps.statics,
+                    reader.getClassName(),
+                    access,
+                    method,
+                    self.equals(target) ? arguments : 0,
+                    variables.getOrDefault(method + type, 0));
+            return new MethodVisitor(Opcodes.ASM9, checked) {
               @Override
               public void visitCode() {
                 super.visitCode();
-                var self = new MethodRef(reader.getClassName().replace('/', '.'), method, type);
                 if (self.equals(forbidden))
                   reject("The condition calls the investigated method " + self);
               }
@@ -172,6 +191,30 @@ final class ApplicationLoader extends URLClassLoader {
         },
         0);
     return writer.toByteArray();
+  }
+
+  /** How many local variables each method uses. */
+  private static Map<String, Integer> variables(ClassReader reader) {
+    Map<String, Integer> variables = new HashMap<>();
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9) {
+          @Override
+          public MethodVisitor visitMethod(
+              int access,
+              String name,
+              String desc,
+              @Nullable String signature,
+              String @Nullable [] exceptions) {
+            return new MethodVisitor(Opcodes.ASM9) {
+              @Override
+              public void visitMaxs(int maxStack, int maxLocals) {
+                variables.put(name + desc, maxLocals);
+              }
+            };
+          }
+        },
+        ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+    return variables;
   }
 
   private static boolean indirect(String owner, String name) {

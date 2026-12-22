@@ -3,8 +3,13 @@ package cz.cuni.mff.d3s.autodebugger.cli;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Claim;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.Condition;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.FixCheck;
+import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
+import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -68,6 +73,62 @@ class InstalledTest {
   }
 
   @Test
+  void separateFlipsHaveTheirOwnCheckedClaims(@TempDir Path dir) throws Exception {
+    // Either argument alone can raise the maximum from zero to one.
+    Path trace = dir.resolve("maximum.adbg");
+    try (var sink = TraceFile.create(trace)) {
+      sink.accept(new TraceEvent.SessionStarted(2, "maximum", 1, false));
+      for (int i = 0; i < 2; i++) {
+        var n = new Value.Primitive(PrimitiveType.INT, i);
+        var state = new Snapshot(List.of(), List.of(new Value.Null(), n, n));
+        var call =
+            new CallRecord(
+                i,
+                OptionalLong.empty(),
+                new MethodRef("java.lang.Math", "max", "(II)I"),
+                1,
+                "main",
+                0,
+                1,
+                new CallSite("Test", "main", "Test.java", 1),
+                new Ambient("en", "UTC", Map.of()),
+                state,
+                List.of(),
+                new Outcome.Returned(new Snapshot(List.of(), List.of(n))),
+                state,
+                List.of());
+        sink.accept(new TraceEvent.CallRecorded(call));
+      }
+      sink.accept(new TraceEvent.SessionEnded(2, 0));
+    }
+    Path output = dir.resolve("both.adce");
+    String text =
+        run(
+            "explain",
+            trace.toString(),
+            "0",
+            "--like",
+            "1",
+            "--separate",
+            "--classpath",
+            CheckoutTrace.program().toString(),
+            "--output",
+            output.toString());
+    assertTrue(text.contains("That does not make each one a cause."), text);
+    assertTrue(text.contains("Search testimony only"), text);
+    assertTrue(text.contains("No further separate flip"), text);
+    var alternatives = text.lines().filter(line -> line.contains("one-minimal  ACCEPTED")).toList();
+    assertEquals(2, alternatives.size(), text);
+    assertTrue(alternatives.get(0).contains("arg[0]"));
+    assertTrue(alternatives.get(1).contains("arg[1]"));
+    assertEquals(
+        2,
+        EvidenceReader.read(output).claims().stream()
+            .filter(Claim.FlipsMinimally.class::isInstance)
+            .count());
+  }
+
+  @Test
   void checkout(@TempDir Path dir) throws Exception {
     Path file = dir.resolve("checkout.adbg");
     CheckoutTrace.write(file, 501);
@@ -124,11 +185,85 @@ class InstalledTest {
       assertTrue(api.request("replay?id=0", true).contains("Reproduced"));
       String report = api.request("explain?id=0", true);
       assertTrue(report.contains("ONE_MINIMAL"));
+      assertTrue(report.contains("\"mode\":\"FIRST\""));
+      String separate = api.request("explain?id=0&separate=true", true);
+      assertTrue(separate.contains("\"mode\":\"SEPARATE\""));
+      assertTrue(separate.contains("\"contrasts\":[{"));
+      assertTrue(separate.contains("\"ruling\":\"ACCEPTED\""));
+      assertTrue(separate.contains("\"stop\":\"REPLAY_LIMIT\""));
+      assertTrue(separate.contains("Replay budget ended."));
       assertTrue(report.contains("FORWARD_ONLY"));
       assertTrue(report.contains("arg[1][0]"));
     } finally {
       process.destroy();
       if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly();
     }
+  }
+
+  @Test
+  @Timeout(180)
+  void checkChangesAndRerunOnlySupportedClaims(@TempDir Path dir) throws Exception {
+    String old = FixTrace.program(dir.resolve("old"), false);
+    String next = FixTrace.program(dir.resolve("new"), true);
+    String pair = FixTrace.write(dir.resolve("pair.adbg"), 2, 0);
+    String outside = expect(3, "fixcheck", pair, "--old", old, "--new", next, "--json");
+    assertTrue(outside.contains("\"unexplained\":[\"2\"]"), outside);
+    assertTrue(outside.contains("after/arg[0][0]"), outside);
+    String evidence = pair + ".fixcheck.adce";
+    assertTrue(run("check", evidence, "--old", old, "--new", next).contains("ACCEPTED"));
+    assertTrue(expect(4, "check", evidence, "--old", old, "--new", old).contains("REJECTED"));
+    var explained =
+        run(
+            "fixcheck",
+            pair,
+            "--old",
+            old,
+            "--new",
+            next,
+            "--condition",
+            "Batch#affected",
+            "--method",
+            "Batch#process",
+            "--output",
+            dir.resolve("explained.adce").toString());
+    assertTrue(explained.contains("1 changed (0 unexplained)"), explained);
+    assertTrue(explained.contains("2 -> 3"), explained);
+    var pin = Condition.pin(List.of(Path.of(next)), "Batch#affected");
+    var mismatch =
+        new FixCheck(
+                List.of(Path.of(old)),
+                List.of(Path.of(next)),
+                Duration.ofSeconds(15),
+                Optional.of(pin))
+            .check(Path.of(pair), m -> true)
+            .report();
+    assertEquals(4, mismatch.exitCode());
+    assertEquals(2, mismatch.explanation().orElseThrow().noAnswer());
+    assertTrue(
+        mismatch.calls().stream()
+            .allMatch(row -> row.conditionFailure().contains("digest mismatch")));
+    String mixed = FixTrace.write(dir.resolve("mixed.adbg"), 5, 7);
+    String unknown =
+        expect(4, "fixcheck", mixed, "--old", old, "--new", next, "--condition", "Batch#affected");
+    assertTrue(unknown.contains("java.lang.System#nanoTime()J"), unknown);
+    assertTrue(
+        unknown.contains(
+            "2 unchanged, 1 changed (0 unexplained), 1 unknown, 1 unfaithful, 7 dropped"),
+        unknown);
+    assertTrue(unknown.contains("No answer on 1"), unknown);
+    var file = EvidenceReader.read(Path.of(mixed + ".fixcheck.adce"));
+    assertEquals(
+        List.of(new Claim.ChangesExactly(0, 1, List.of(1L, 2L, 5L), List.of(2L))), file.claims());
+    assertTrue(Checker.check(file).allAccepted());
+    assertTrue(
+        expect(
+                4,
+                "fixcheck",
+                FixTrace.write(dir.resolve("lost.adbg"), 1, 1),
+                "--old",
+                old,
+                "--new",
+                old)
+            .contains("1 dropped"));
   }
 }

@@ -168,6 +168,18 @@ class FinalStaticTest {
     assertInstanceOf(HeapNode.Instance.class, state.nodes().get(0));
   }
 
+  static final class Input {
+    static Object stream() {
+      return System.in;
+    }
+  }
+
+  @Test
+  void standardInputIsNoConstant() throws Exception {
+    var call = capture(Input.class.getDeclaredMethod("stream"), null);
+    assertInstanceOf(HeapNode.Opaque.class, Compare.state(call.outcome()).nodes().get(0));
+  }
+
   static final class Pools {
     static ForkJoinPool common() {
       return ForkJoinPool.commonPool();
@@ -175,12 +187,12 @@ class FinalStaticTest {
   }
 
   @Test
-  void commonPoolIdentityOmitsMutableParallelism() throws Exception {
+  void commonPoolIsNoConstant() throws Exception {
     var call = capture(Pools.class.getDeclaredMethod("common"), null);
-    assertInstanceOf(HeapNode.StaticConstant.class, Compare.state(call.outcome()).nodes().get(0));
+    assertInstanceOf(HeapNode.Opaque.class, Compare.state(call.outcome()).nodes().get(0));
     try (var worker = worker(Set.of())) {
       var failure = assertInstanceOf(Verdict.NotComparable.class, worker.replay(call));
-      assertTrue(failure.reason().contains("ForkJoinPool"), failure.reason());
+      assertTrue(failure.reason().contains("outcome/result"), failure.reason());
     }
   }
 }

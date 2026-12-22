@@ -14,14 +14,17 @@ final class ConstantNames {
           "org.apache.logging.log4j.Logger",
           "org.apache.log4j.Logger",
           "org.slf4j.Logger");
+  // A stream that the program puts in their place can have state of its own.
+  private static final java.io.PrintStream OUT = System.out;
+  private static final java.io.PrintStream ERR = System.err;
   private final IdentityHashMap<Object, Field> names = new IdentityHashMap<>();
   private final Set<Class<?>> scanned = new HashSet<>();
   private final Set<Class<?>> holders = new HashSet<>();
 
   ConstantNames() {
     try {
-      names.put(System.out, System.class.getField("out"));
-      names.putIfAbsent(System.err, System.class.getField("err"));
+      names.put(OUT, System.class.getField("out"));
+      names.putIfAbsent(ERR, System.class.getField("err"));
       names.put(System.in, System.class.getField("in"));
       Class<?> holder = Class.forName("java.nio.file.FileSystems$DefaultFileSystemHolder");
       names.put(
@@ -78,17 +81,20 @@ final class ConstantNames {
     return names.get(value);
   }
 
+  /** Whether the name says all about the object. Exceptions are those of the recorder. */
   static boolean identifies(Field field, Object value) {
-    ClassLoader loader = field.getDeclaringClass().getClassLoader();
-    if (loader == null || loader == ClassLoader.getPlatformClassLoader()) return true;
+    if (Catalogue.isPlatform(field.getDeclaringClass()) && Catalogue.isPlatform(value.getClass()))
+      return !(value instanceof java.util.concurrent.ForkJoinPool) && value != System.in;
     if (value.getClass().isArray()) return Array.getLength(value) == 0;
-    boolean stateless = true;
-    for (Class<?> owner : hierarchy(value.getClass())) {
-      if (LOGGERS.contains(owner.getName())) return true;
+    if (isLogger(value.getClass())) return true;
+    for (Class<?> owner : hierarchy(value.getClass()))
       for (Field f : owner.getDeclaredFields())
-        if (!Modifier.isStatic(f.getModifiers())) stateless = false;
-    }
-    return stateless;
+        if (!Modifier.isStatic(f.getModifiers())) return false;
+    return true;
+  }
+
+  static boolean isLogger(Class<?> type) {
+    return hierarchy(type).stream().anyMatch(owner -> LOGGERS.contains(owner.getName()));
   }
 
   private static Set<Class<?>> hierarchy(Class<?> type) {

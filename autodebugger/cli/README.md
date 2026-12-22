@@ -32,10 +32,17 @@ with a deliberately hostile error message. Expand the recording counts to see it
 - `show` prints one record. Object numbers are meaningful only within one snapshot.
 - `replay` without `--id` processes the whole trace with one worker. `--json` emits one object
   per line for replay and one document for calls, show or explain. Longs are decimal strings.
+- `fixcheck TRACE --old CP --new CP` compares both versions under strict replay. Optional
+  `--method Class#method`, `--condition Class#method`, `--output FILE` and `--json` are described
+  in [fixcheck](../fixcheck/README.md). Use `check FILE --old CP --new CP` to rerun the evidence.
 - `explain` seeks a normal return by default. For a wrong return, use `--like ID` to match a
   complete example's return or exception type. This tests that particular outcome, which may be
   wrong for another input. Search considers the first 500 other records of this method in recording
-  order, tries one nearest donor within distance 100, allows 100 strict replays and uses seed 71.
+  order. By default it tries the nearest donor within distance 100 and allows 100 strict replays.
+  Add `--separate` to search up to 24 donors within the same distance and spend up to 48 trials
+  looking for different groups of edits. Both modes use seed 71. Each listed change was tried on
+  its own. Apply the edits within one group together. A successful change may be coincidental.
+  The checker rules on each flip separately. Search coverage is reported as testimony.
   See [contrast](../contrast/README.md) for fallback edits and checks on a second input.
   `--output PATH` must be a new file. The default is `<trace>.<id>.adce`. Even a negative search
   writes a [portable transcript](../experiment/README.md#portable-evidence).
@@ -50,7 +57,8 @@ with a deliberately hostile error message. Expand the recording counts to see it
 - `check` reads an evidence file with the [independent checker](../evidence/README.md). With
   `--classpath` it runs every trial again in a fresh JVM. Without it, the file is only testimony.
   Evidence with an external judgement needs the same judgement options as `refute`, and a refuted
-  condition needs your own copy of it as `--condition`.
+  condition needs your own copy of it as `--condition`. With `--old` and `--new` it checks what `fixcheck`
+  wrote, and takes no other option.
 - `ui` without a trace opens an empty workspace with a Live tab. `--no-open` only prints a single-use login
   URL. Keep this URL private. Reload the page after login, or restart to get a new URL.
   Stop the server with Ctrl+C. Recordings made in the Live tab

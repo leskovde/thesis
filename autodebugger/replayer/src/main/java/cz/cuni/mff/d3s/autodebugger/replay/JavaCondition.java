@@ -43,8 +43,9 @@ public record JavaCondition(String source, MethodRef method, Map<String, byte[]>
             .insertParameterTypes(0, owner)
             .parameterArray();
     List<Field> statics = restore.staticFields(before);
-    Object[] roots = restore.roots(before, statics);
-    if (!CanonicalForm.equivalent(
+    Object[] roots = restore.before(before, statics, types);
+    loader.gaps.verify();
+    if (!Canonical.equivalent(
         before, restore.capture().knowing(owner).capture(types, roots, statics)))
       throw new IllegalArgumentException("Cannot reconstruct before");
     MethodType type = MethodType.fromMethodDescriptorString(method.descriptor(), loader);
@@ -69,22 +70,30 @@ public record JavaCondition(String source, MethodRef method, Map<String, byte[]>
       thrown = Objects.requireNonNull(error.getCause());
     }
     crossings.end();
-    // First, because the condition may have caught the exception of a call that it must not make.
+    // Before anything else, because the condition may have caught the error that a gap raises.
+    loader.gaps.verify();
+    // And next, because the condition may have caught the exception of a call that it must not
+    // make.
     crossings.verify();
     if (thrown instanceof LinkageError || thrown instanceof VirtualMachineError)
       throw new IllegalArgumentException("It failed with " + thrown);
-    Snapshot left = restore.capture().knowing(owner).capture(types, roots, statics);
-    if (!CanonicalForm.equivalent(before, left))
+    ReflectiveCapture end = restore.capture().knowing(owner);
+    Snapshot left = end.capture(types, roots, statics);
+    if (end.unsupported() >= 0 || !Canonical.equivalent(before, left))
       throw new IllegalArgumentException(
           "It changed the state that it was given, at "
-              + Compare.difference("after", before, left));
+              + Compare.difference("after", before, left).path());
+    // The recording does not tell enough about the state, which is not the condition's fault.
+    if (restore.doubt().isPresent())
+      return new Observation.NotComparable(
+          restore.doubt().get(), CrossingPolicy.STRICT, Optional.of(new Gap.Unread("before")));
     Outcome outcome =
         thrown != null
             ? restore.capture().failure(thrown)
             : new Outcome.Returned(
                 new Snapshot(
                     List.of(), List.of(new Value.Primitive(PrimitiveType.BOOLEAN, holds ? 1 : 0))));
-    return new Observation.Observed(outcome, before, CrossingPolicy.STRICT);
+    return new Observation.Observed(outcome, before, CrossingPolicy.STRICT, restore.untouched());
   }
 
   void write(DataOutputStream out) throws IOException {

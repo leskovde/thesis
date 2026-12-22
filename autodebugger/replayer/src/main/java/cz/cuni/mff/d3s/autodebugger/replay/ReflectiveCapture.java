@@ -9,8 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class ReflectiveCapture {
   private final IdentityHashMap<Object, Integer> ids = new IdentityHashMap<>();
   private final List<Object> objects = new ArrayList<>();
-  private final IdentityHashMap<Object, HeapNode.StaticConstant> constants =
-      new IdentityHashMap<>();
+  private final IdentityHashMap<Object, HeapNode> constants = new IdentityHashMap<>();
   private final ConstantNames names = new ConstantNames();
   private final Map<Field, Snapshot.StaticField> held = new LinkedHashMap<>();
 
@@ -20,13 +19,21 @@ public final class ReflectiveCapture {
   }
 
   private final FieldLayouts layouts;
+  private final @Nullable Gaps gaps;
+  private int unsupported = -1;
 
   ReflectiveCapture() {
-    this(new FieldLayouts());
+    this(new FieldLayouts(), null);
   }
 
-  ReflectiveCapture(FieldLayouts layouts) {
+  ReflectiveCapture(FieldLayouts layouts, @Nullable Gaps gaps) {
     this.layouts = layouts;
+    this.gaps = gaps;
+  }
+
+  /** The first object that is no recorded gap and still cannot be captured, or -1. */
+  int unsupported() {
+    return unsupported;
   }
 
   Object object(int node) {
@@ -50,7 +57,14 @@ public final class ReflectiveCapture {
     for (int i = 0; i < types.length; i++) values.add(value(types[i], roots[i]));
     for (Field f : statics) hold(f, value(f.getType(), f.get(null)));
     List<HeapNode> nodes = new ArrayList<>();
-    for (int i = 0; i < objects.size(); i++) nodes.add(node(objects.get(i)));
+    for (int i = 0; i < objects.size(); i++) {
+      HeapNode node = known(objects.get(i));
+      if (node == null) {
+        node = node(objects.get(i));
+        if (unsupported < 0 && node instanceof HeapNode.Opaque) unsupported = i;
+      }
+      nodes.add(node);
+    }
     return new Snapshot(nodes, values, List.copyOf(held.values()));
   }
 
@@ -95,6 +109,10 @@ public final class ReflectiveCapture {
                   object.getClass().getName(),
                   field.getDeclaringClass().getName(),
                   field.getName()));
+        else if (Catalogue.isPlatform(field.getDeclaringClass()))
+          constants.put(
+              object,
+              new HeapNode.Opaque(object.getClass().getName(), "Mutable constant " + field));
         else hold(field, new Value.Ref(id));
       }
     }
@@ -108,11 +126,25 @@ public final class ReflectiveCapture {
   }
 
   static boolean hashed(Class<?> type) {
-    return type == HashMap.class
+    return Canonical.immutable(type.getName())
+        || type == HashMap.class
         || type == LinkedHashMap.class
         || type == HashSet.class
         || type == LinkedHashSet.class
         || type == java.util.concurrent.ConcurrentHashMap.class;
+  }
+
+  /** An unread gap still is what was recorded. Its stand-in has no content to look at. */
+  private @Nullable HeapNode known(Object object) throws IllegalAccessException {
+    Gaps.Known known = gaps == null ? null : gaps.known(object);
+    if (known == null) return null;
+    List<Value> held = new ArrayList<>();
+    for (Value value : Snapshot.references(known.node()))
+      held.add(
+          value instanceof Value.Ref ref
+              ? value(Object.class, known.objects().get(ref.node()))
+              : value);
+    return Canonical.holding(known.node(), held);
   }
 
   private HeapNode node(Object o) throws IllegalAccessException {
@@ -122,7 +154,7 @@ public final class ReflectiveCapture {
     if (o instanceof Class<?> literal) return new HeapNode.ClassLiteral(literal.getName());
     if (o instanceof Enum<?> e)
       return new HeapNode.EnumConstant(e.getDeclaringClass().getName(), e.name());
-    HeapNode.StaticConstant constant = constants.get(o);
+    HeapNode constant = constants.get(o);
     if (constant != null) return constant;
     if (type.isHidden()
         || o instanceof Thread
@@ -130,6 +162,7 @@ public final class ReflectiveCapture {
         || o instanceof java.io.FileDescriptor
         || o instanceof java.lang.ref.Reference<?>
         || o instanceof Member
+        || o instanceof java.util.concurrent.ForkJoinPool
         || o instanceof java.net.Socket) return new HeapNode.Opaque(name, "Unsupported object");
     if (type.isArray()) {
       List<Value> elements = new ArrayList<>();

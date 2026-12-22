@@ -40,8 +40,14 @@ public record IsolatedRerun(
     }
   }
 
-  /** What a condition said about a state: a value, or the type of the exception it threw. */
-  public record Answer(Optional<Boolean> holds, String thrown) {}
+  /**
+   * What a condition said about a state.
+   *
+   * @param holds empty if it threw, or needs something that was not recorded
+   * @param why the exception, or what is missing
+   * @param unrecorded the recording is to blame for having no value, and not the condition
+   */
+  public record Answer(Optional<Boolean> holds, String why, boolean unrecorded) {}
 
   /**
    * A condition that the reader compiled, and a worker with the class path of the program under
@@ -59,12 +65,15 @@ public record IsolatedRerun(
      */
     public Answer ask(CallRecord call, Snapshot before) {
       Observation seen = worker.condition(new Neighbour(call, before), condition);
+      if (seen instanceof Observation.NotComparable missing && missing.gap().isPresent())
+        return new Answer(Optional.empty(), missing.reason(), true);
       if (seen instanceof Observation.NotComparable refusal)
         throw new RefusedCondition(refusal.reason() + " (call " + call.id() + ")");
       Outcome outcome = ((Observation.Observed) seen).outcome();
-      if (outcome instanceof Outcome.Threw threw) return new Answer(Optional.empty(), threw.type());
+      if (outcome instanceof Outcome.Threw threw)
+        return new Answer(Optional.empty(), threw.type(), false);
       var answer = (Value.Primitive) ((Outcome.Returned) outcome).result().roots().get(0);
-      return new Answer(Optional.of(answer.bits() == 1), "");
+      return new Answer(Optional.of(answer.bits() == 1), "", false);
     }
   }
 

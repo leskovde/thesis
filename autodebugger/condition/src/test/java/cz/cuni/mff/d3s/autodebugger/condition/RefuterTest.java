@@ -362,6 +362,45 @@ class RefuterTest {
     assertEquals(Verdict.NOT_COMPARABLE, program.judge(call, broken, crash));
   }
 
+  /** Judged by an outcome class, because a reference that meets a gap gives no verdict. */
+  @Test
+  void aConditionIsAskedAboutCallsWithGaps() throws Exception {
+    try (Till shop = new Till(directory.resolve("clerk"))) {
+      shop.record(12, 3);
+      CallRecord gap = shop.recordWithClerk(true, "cash", 150, 250);
+      var expected = new Rule.Same(gap.outcome());
+      Program program = new Program("buggy", expected, shop.program().runtime());
+      Cohort mixed = Cohort.of(program, shop.calls);
+      assertEquals(0, mixed.notComparable());
+
+      var name = shop.condition("return !cart.note.equals(\"other\");");
+      Cohort only = Cohort.of(program, List.of(gap));
+      Refutation refuted = Refuter.refute(program, only, name, LIMITS);
+      assertEquals(Kind.TOO_WIDE, refuted.counterexample().orElseThrow().kind());
+      Evidence evidence = refuted.counterexample().orElseThrow().evidence(program, name);
+      assertInstanceOf(Claim.WithGaps.class, evidence.claims().get(0));
+      Path file = directory.resolve("gap.adce");
+      EvidenceWriter.write(file, evidence);
+      assertEquals(evidence, EvidenceReader.read(file));
+      Report report = Checker.check(evidence, program.runtime().with(name));
+      assertTrue(report.allConfirmed(), report::toString);
+      assertFalse(Checker.check(evidence).allConfirmed());
+      Claim silent = ((Claim.WithGaps) evidence.claims().get(0)).claim();
+      Evidence hidden = with(evidence, evidence.rule(), evidence.trials(), silent);
+      assertFalse(Checker.check(hidden, program.runtime().with(name)).allConfirmed());
+
+      // Reading the gap gives no value, which is counted and never an agreement.
+      var reader =
+          shop.condition(
+              "if (cart.clerk == null) return true;"
+                  + " try { return cart.clerk.hashCode() == 0; }"
+                  + " catch (Throwable error) { return false; }");
+      Refutation some = Refuter.refute(program, mixed, reader, LIMITS);
+      assertEquals(1, some.recorded().rightNoValue());
+      assertThrows(RefusedCondition.class, () -> Refuter.refute(program, only, reader, LIMITS));
+    }
+  }
+
   private static void assertWhole(Snapshot state) {
     for (HeapNode node : state.nodes()) {
       if (!node.type().equals("java.util.ArrayList")) continue;

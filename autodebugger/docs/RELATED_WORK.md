@@ -261,6 +261,28 @@ Consequences:
   experiment; and the refutation can be checked by others.
 - That group works on exactly this. Expect a follow-up; search again before submission.
 
+## Checked changes (added 2026-12-22)
+
+For the two later directions in `DESIGN.md`: fixes checked against real calls, and the gate for agents' changes.
+Section B above still holds: comparing two versions on recorded calls is **not** new.
+
+| Work | Read | What it does | What it leaves open |
+|---|---|---|---|
+| Poracle, Ismayilzada et al., TOSEM 2023 | abstract, introduction | The user adds a *preservation condition* to the failing test: where it holds, the old and the patched version must agree. Fuzzing looks for an input that breaks this and so rejects the patch | A person writes the condition. Inputs are fuzzed from one test, not taken from a running program |
+| Kiro, "property-aware code evolution", Amazon, blog post, 19 Feb 2026 | in part | The agent writes the bug condition C and the postcondition P. *Fix*: C implies P. *Preservation*: outside C nothing changes. Both are tested as properties | Inputs are generated. The post reports no controlled evaluation of the kind we plan |
+| Treude, "Review the Checks Instead of Code", arXiv 2612.01434, 1 Dec 2026 | in part | A position: people review changes to specifications and checks, and changes outside classes that were authorised before. States that no general automated method finds unspecified behaviour in a change | No tool and no measurements |
+| Spec-Harness, arXiv 2604.00280 | abstract, introduction | Measures JML written by language models: 22.7 % of the specifications that verify have no postcondition at all | Verified specifications, not contracts checked on recorded calls |
+| TellOnce, arXiv 2606.13174 | abstract | Turns corrections by the user into lasting rules for the agent, with checks where possible | Rules about preferences and process, not about the behaviour of the program |
+
+Consequences:
+
+- **Not new:** a condition that splits "must change" from "must not change" (Poracle, Kiro); replaying
+  recorded calls on two versions (section B); reviewing checks and exceptions instead of code (Treude).
+- **Poracle and Kiro are the baselines** for the decisive experiment. RICK is the one for recorded calls.
+- **Possibly new, together:** every difference on real calls must be explained by a contract; contracts may
+  not get weaker without a person; contracts must be able to fail; the evidence can be checked by others.
+- This area moves by the week. Search again before submission.
+
 ## Attaching to a running JVM
 
 - JDK 21 and later warn when an agent is loaded dynamically; JEP 451 (`jep451`; F) states that a future release

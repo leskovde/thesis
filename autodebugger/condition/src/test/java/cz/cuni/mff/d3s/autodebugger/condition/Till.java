@@ -8,6 +8,7 @@ import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.trace.Ambient;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.CallSite;
+import cz.cuni.mff.d3s.autodebugger.trace.Loss;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Random;
+import java.util.stream.Stream;
 import javax.tools.ToolProvider;
 
 /** Two versions of a small program with a list, compiled for the test, and calls of the bad one. */
@@ -41,6 +43,7 @@ final class Till implements AutoCloseable {
           public final List<Item> items;
           public String note;
           public int looked;
+          public Object clerk;
           public Cart(Payment payment, List<Item> items, String note) {
             this.payment = payment; this.items = items; this.note = note;
           }
@@ -114,6 +117,21 @@ final class Till implements AutoCloseable {
     Object cart =
         till.getMethod("cart", boolean.class, String.class, int[].class)
             .invoke(null, cash, note, cents);
+    return record(till, cart);
+  }
+
+  /** A call with a gap: the clerk is a thread, which no recorder can save. */
+  CallRecord recordWithClerk(boolean cash, String note, int... cents)
+      throws ReflectiveOperationException {
+    Class<?> till = loader.loadClass("shop.Till");
+    Object cart =
+        till.getMethod("cart", boolean.class, String.class, int[].class)
+            .invoke(null, cash, note, cents);
+    cart.getClass().getField("clerk").set(cart, new Thread("clerk"));
+    return record(till, cart);
+  }
+
+  private CallRecord record(Class<?> till, Object cart) throws ReflectiveOperationException {
     Class<?>[] types = {till, cart.getClass()};
     Object[] roots = {null, cart};
     Snapshot before = ReflectiveCapture.snapshot(types, roots);
@@ -139,9 +157,15 @@ final class Till implements AutoCloseable {
             List.of(),
             outcome,
             ReflectiveCapture.snapshot(types, roots),
-            List.of());
+            before.isComplete()
+                ? List.of()
+                : Stream.of("before", "after").map(Till::noClerk).toList());
     calls.add(call);
     return call;
+  }
+
+  private static Loss noClerk(String state) {
+    return new Loss(Loss.Kind.UNSUPPORTED_OBJECT, state + "/arg[0].clerk", "a thread");
   }
 
   Program program() {
