@@ -23,33 +23,29 @@ public final class Worker {
     for (int i = in.readInt(); i > 0; i--)
       boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
     while (true) {
-      int length;
+      CrossingPolicy policy;
       try {
-        length = in.readInt();
+        policy = CrossingPolicy.valueOf(in.readUTF());
       } catch (EOFException end) {
         return;
       }
-      CallRecord call = ((TraceEvent.CallRecorded) EventCodec.decode(in.readNBytes(length))).call();
-      FutureTask<Verdict> task = new FutureTask<>(() -> replay(urls, boundary, call));
+      CallRecord call = ((TraceEvent.CallRecorded) EventCodec.decode(Protocol.read(in))).call();
+      Snapshot before =
+          in.readBoolean() ? EventCodec.decodeSnapshot(Protocol.read(in)) : call.before();
+      FutureTask<Observation> task =
+          new FutureTask<>(() -> observe(urls, boundary, call, before, policy));
       new Thread(null, task, "replay", 0, false).start();
-      Verdict verdict = guard.check(task.get());
-      if (verdict instanceof Verdict.Reproduced) out.writeByte(0);
-      else if (verdict instanceof Verdict.Diverged d) {
-        out.writeByte(1);
-        out.writeUTF(limit(d.path()));
-      } else {
-        out.writeByte(2);
-        out.writeUTF(limit(((Verdict.NotComparable) verdict).reason()));
-      }
+      Protocol.reply(out, guard.check(task.get()));
       out.flush();
     }
   }
 
-  private static String limit(String s) {
-    return s.length() > 16000 ? s.substring(0, 16000) : s;
-  }
-
-  private static Verdict replay(URL[] urls, Set<MethodRef> boundary, CallRecord call) {
+  private static Observation observe(
+      URL[] urls,
+      Set<MethodRef> boundary,
+      CallRecord call,
+      Snapshot before,
+      CrossingPolicy policy) {
     Properties properties = System.getProperties();
     Locale locale = Locale.getDefault();
     TimeZone zone = TimeZone.getDefault();
@@ -60,18 +56,19 @@ public final class Worker {
       Locale.setDefault(Locale.forLanguageTag(ambient.locale()));
       TimeZone timeZone = TimeZone.getTimeZone(ambient.timeZone());
       if (!timeZone.getID().equals(ambient.timeZone()))
-        return new Verdict.NotComparable("Unknown zone " + ambient.timeZone());
+        return new Observation.NotComparable("Unknown zone " + ambient.timeZone(), policy);
       TimeZone.setDefault(timeZone);
       Set<MethodRef> methods = new HashSet<>(boundary);
       for (Interaction interaction : call.interactions()) methods.add(interaction.method());
       if (methods.contains(call.method()))
-        return new Verdict.NotComparable("Target is itself a crossing");
-      try (ApplicationLoader loader = new ApplicationLoader(urls, methods, call.interactions())) {
+        return new Observation.NotComparable("Target is itself a crossing", policy);
+      try (ApplicationLoader loader =
+          new ApplicationLoader(urls, methods, call.interactions(), policy)) {
         Thread.currentThread().setContextClassLoader(loader);
-        return Invocation.run(call, loader);
+        return Invocation.run(call, before, loader, policy);
       }
     } catch (Throwable failure) {
-      return new Verdict.NotComparable(failure.toString());
+      return new Observation.NotComparable(failure.toString(), policy);
     } finally {
       System.setProperties(properties);
       Locale.setDefault(locale);

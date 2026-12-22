@@ -106,4 +106,26 @@ final class Example {
   static int getBytes(InputStream source, byte[] buffer) throws IOException {
     return source.read(buffer);
   }
+
+  static int update(int[] values) {
+    values[0]++;
+    if (values[0] == 0) throw new IllegalArgumentException("zero");
+    return values[0];
+  }
+
+  static int price(String item) {
+    return item.length();
+  }
+
+  static int order(String[] items) {
+    int total = 0;
+    for (String item : items) total = total * 10 + price(item);
+    return total;
+  }
+
+  static long digits(int count) {
+    long result = 0;
+    for (int i = 0; i < count; i++) result = result * 10 + System.nanoTime();
+    return result;
+  }
 }

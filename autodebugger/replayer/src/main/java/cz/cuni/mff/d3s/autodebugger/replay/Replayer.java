@@ -28,30 +28,64 @@ public final class Replayer implements AutoCloseable {
       throw new IllegalArgumentException("Timeout must be positive");
   }
 
-  public synchronized Verdict replay(CallRecord call) {
+  public Verdict replay(CallRecord call) {
+    Observation result = observe(call);
+    if (result instanceof Observation.NotComparable failure)
+      return new Verdict.NotComparable(failure.reason());
+    Observation.Observed actual = (Observation.Observed) result;
+    return Compare.judge(call, actual.outcome(), actual.after());
+  }
+
+  public Observation observe(CallRecord call) {
+    return execute(call, null, CrossingPolicy.STRICT);
+  }
+
+  public Observation observe(Neighbour neighbour) {
+    return observe(neighbour, CrossingPolicy.STRICT);
+  }
+
+  public Observation observe(Neighbour neighbour, CrossingPolicy policy) {
+    return execute(neighbour.original(), neighbour.before(), Objects.requireNonNull(policy));
+  }
+
+  private synchronized Observation execute(
+      CallRecord call, @Nullable Snapshot changed, CrossingPolicy policy) {
     if (closed) throw new IllegalStateException("Closed replayer");
-    if (!call.isComplete()) return new Verdict.NotComparable("Incomplete recording");
+    if (!call.isComplete()) return new Observation.NotComparable("Incomplete recording", policy);
+    if (changed != null && !changed.isComplete())
+      return new Observation.NotComparable("Opaque neighbour", policy);
     try {
       byte[] payload = EventCodec.encode(new TraceEvent.CallRecorded(call));
+      byte @Nullable [] replacement = changed == null ? null : EventCodec.encodeSnapshot(changed);
       boolean first = process == null;
       if (first) process = start();
       Process worker = Objects.requireNonNull(process);
-      Future<Verdict> response = io.submit(() -> exchange(worker, first, payload));
+      Future<Observation> response =
+          io.submit(() -> exchange(worker, first, payload, replacement, policy));
       return response.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException e) {
       stop();
-      return new Verdict.NotComparable("Replay timeout");
+      return new Observation.NotComparable("Replay timeout", policy);
     } catch (InterruptedException e) {
       stop();
       Thread.currentThread().interrupt();
-      return new Verdict.NotComparable("Replay interrupted");
+      return new Observation.NotComparable("Replay interrupted", policy);
     } catch (IOException | URISyntaxException | ExecutionException e) {
       stop();
-      return new Verdict.NotComparable("Worker failure: " + e);
+      return new Observation.NotComparable("Worker failure: " + e, policy);
     }
   }
 
+  static void requireSupported(int feature) throws IOException {
+    if (feature != 17 && feature != 21)
+      throw new IOException(
+          "Unsupported child JDK "
+              + feature
+              + ". Replay requires JDK 17 or 21 for the effect guard.");
+  }
+
   private Process start() throws IOException, URISyntaxException {
+    requireSupported(Runtime.version().feature());
     StringJoiner cp = new StringJoiner(File.pathSeparator);
     for (Class<?> type :
         List.of(Worker.class, EventCodec.class, CallRecord.class, ClassReader.class))
@@ -80,7 +114,13 @@ public final class Replayer implements AutoCloseable {
     return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
   }
 
-  private Verdict exchange(Process worker, boolean first, byte[] payload) throws IOException {
+  private Observation exchange(
+      Process worker,
+      boolean first,
+      byte[] payload,
+      byte @Nullable [] replacement,
+      CrossingPolicy policy)
+      throws IOException {
     DataOutputStream out = new DataOutputStream(worker.getOutputStream());
     if (first) {
       out.writeInt(boundary.size());
@@ -90,16 +130,12 @@ public final class Replayer implements AutoCloseable {
         out.writeUTF(ref.descriptor());
       }
     }
-    out.writeInt(payload.length);
-    out.write(payload);
+    out.writeUTF(policy.name());
+    Protocol.write(out, payload);
+    out.writeBoolean(replacement != null);
+    if (replacement != null) Protocol.write(out, replacement);
     out.flush();
-    DataInputStream in = new DataInputStream(worker.getInputStream());
-    return switch (in.readUnsignedByte()) {
-      case 0 -> new Verdict.Reproduced();
-      case 1 -> new Verdict.Diverged(in.readUTF());
-      case 2 -> new Verdict.NotComparable(in.readUTF());
-      default -> throw new IOException("Unexpected worker response");
-    };
+    return Protocol.receive(new DataInputStream(worker.getInputStream()), policy);
   }
 
   private void stop() {

@@ -9,13 +9,35 @@ import org.jspecify.annotations.Nullable;
 /** Link a rewritten call site to its loader's interaction queue, never to the original target. */
 public final class Crossings {
   private final Thread owner = Thread.currentThread();
-  private final Queue<Interaction> remaining;
+  private final CrossingPolicy policy;
+  private final Queue<Interaction> remaining = new ArrayDeque<>();
+  private final Map<Key, Queue<Interaction>> matches = new HashMap<>();
+
+  // Parameterless sources (including clocks and unbounded random draws) form a FIFO
+  // per method. Receiver state is still checked before returning any answer.
+  private record Key(MethodRef method, Snapshot arguments) {
+    static Key of(MethodRef method, Snapshot arguments) {
+      return new Key(
+          method,
+          method.descriptor().startsWith("()")
+              ? new Snapshot(List.of(), List.of())
+              : CanonicalForm.of(arguments));
+    }
+  }
+
   private final Restore restore;
   private volatile @Nullable String failure;
   private boolean active;
 
-  Crossings(List<Interaction> interactions, Restore restore) {
-    this.remaining = new ArrayDeque<>(interactions);
+  Crossings(List<Interaction> interactions, Restore restore, CrossingPolicy policy) {
+    this.policy = policy;
+    if (policy == CrossingPolicy.STRICT) remaining.addAll(interactions);
+    else
+      for (Interaction interaction : interactions)
+        matches
+            .computeIfAbsent(
+                Key.of(interaction.method(), interaction.arguments()), k -> new ArrayDeque<>())
+            .add(interaction);
     this.restore = restore;
   }
 
@@ -67,9 +89,7 @@ public final class Crossings {
     try {
       if (Thread.currentThread() != owner || !active || failure != null)
         throw new IllegalStateException("Crossing outside replay " + method);
-      Interaction next = remaining.poll();
-      if (next == null || !next.method().equals(method))
-        throw new IllegalArgumentException("Unrecorded crossing " + method);
+
       Class<?>[] types = type.parameterArray();
       if (isStatic) {
         types = type.insertParameterTypes(0, Object.class).parameterArray();
@@ -79,6 +99,11 @@ public final class Crossings {
       } else if (args[0] == null) throw new IllegalArgumentException("Null crossing receiver");
       ReflectiveCapture capture = new ReflectiveCapture();
       Snapshot before = capture.capture(types, args);
+      Queue<Interaction> answers =
+          policy == CrossingPolicy.STRICT ? remaining : matches.get(Key.of(method, before));
+      Interaction next = answers == null ? null : answers.poll();
+      if (next == null || !next.method().equals(method))
+        throw new IllegalArgumentException("Unrecorded crossing " + method);
       if (!CanonicalForm.equivalent(next.arguments(), before))
         throw new IllegalArgumentException("Changed crossing arguments " + method);
       if (!CanonicalForm.equivalent(next.arguments(), next.after()))

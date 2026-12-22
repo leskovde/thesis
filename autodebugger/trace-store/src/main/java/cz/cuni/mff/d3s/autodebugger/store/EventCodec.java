@@ -6,12 +6,28 @@ import java.util.*;
 
 /** Version 1 event payloads, also used for communication with replay workers. */
 public final class EventCodec {
-  static final int LIMIT = 16 * 1024 * 1024;
+  public static final int LIMIT = 16 * 1024 * 1024;
   private static final int ITEMS = 500_000;
 
   private EventCodec() {}
 
   public static byte[] encode(TraceEvent event) throws IOException {
+    return write(out -> out.event(event));
+  }
+
+  public static byte[] encodeSnapshot(Snapshot snapshot) throws IOException {
+    return write(out -> out.snapshot(snapshot));
+  }
+
+  public static byte[] encodeOutcome(Outcome outcome) throws IOException {
+    return write(out -> out.outcome(outcome));
+  }
+
+  private interface WritePayload {
+    void write(Encoder out) throws IOException;
+  }
+
+  private static byte[] write(WritePayload payload) throws IOException {
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     OutputStream limited =
         new OutputStream() {
@@ -31,15 +47,31 @@ public final class EventCodec {
             if (n > LIMIT - bytes.size()) throw new IOException("Event exceeds byte limit");
           }
         };
-    new Encoder(limited).event(event);
+    payload.write(new Encoder(limited));
     return bytes.toByteArray();
   }
 
   public static TraceEvent decode(byte[] payload) throws IOException {
+    return read(payload, Decoder::event);
+  }
+
+  public static Snapshot decodeSnapshot(byte[] payload) throws IOException {
+    return read(payload, Decoder::snapshot);
+  }
+
+  public static Outcome decodeOutcome(byte[] payload) throws IOException {
+    return read(payload, Decoder::outcome);
+  }
+
+  private interface ReadPayload<T> {
+    T read(Decoder in) throws IOException;
+  }
+
+  private static <T> T read(byte[] payload, ReadPayload<T> decode) throws IOException {
     if (payload.length > LIMIT) throw new IOException("Event exceeds byte limit");
     Decoder in = new Decoder(payload);
     try {
-      TraceEvent result = in.event();
+      T result = decode.read(in);
       if (in.available() != 0) throw new IOException("Trailing bytes in event");
       return result;
     } catch (IllegalArgumentException ex) {
