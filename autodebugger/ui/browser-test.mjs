@@ -135,8 +135,7 @@ try {
     && document.querySelectorAll('#fixture details').length === 2`), 'Shared static reference, cycle or text rendering is incorrect')
   await run("document.querySelector('#fixture').remove()")
   await enter('a[href="#live"]')
-  await until('document.body.innerText.includes("No recorder")')
-  assert(await run('!document.querySelector("main tbody button:enabled")'))
+  await until('document.body.innerText.includes("Choose a running Java program")')
   assert.deepEqual(errors, [])
   console.log('Headless checkout passed. Screenshots in', output)
 } finally {

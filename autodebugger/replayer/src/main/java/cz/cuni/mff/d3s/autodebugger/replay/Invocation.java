@@ -26,10 +26,18 @@ final class Invocation {
     Executable target = target(owner, method, type);
     target.setAccessible(true);
     Class<?>[] types = type.insertParameterTypes(0, owner).parameterArray();
-    Object[] roots = restore.roots(before);
+    List<Field> statics = restore.staticFields(before);
+    if (!statics.equals(restore.staticFields(call.after()))
+        || !statics.equals(restore.staticFields(call.before())))
+      throw new IllegalArgumentException("Static roots changed");
+    if (!statics.isEmpty()) Class.forName(owner.getName(), true, loader);
+    Object[] roots = restore.roots(before, statics);
     if ((roots[0] == null) != (method.isConstructor() || Modifier.isStatic(target.getModifiers())))
       throw new IllegalArgumentException("Invalid receiver");
-    if (!CanonicalForm.equivalent(before, ReflectiveCapture.snapshot(types, roots)))
+    if (roots[0] != null && Catalogue.resolve(method, roots[0].getClass()) != null)
+      throw new IllegalArgumentException("Target implements a boundary " + method);
+    if (!CanonicalForm.equivalent(
+        before, restore.capture().knowing(owner).capture(types, roots, statics)))
       throw new IllegalArgumentException("Cannot reconstruct before");
     Object[] args = Arrays.copyOfRange(roots, 1, roots.length);
     Outcome actual;
@@ -42,16 +50,17 @@ final class Invocation {
         result = null;
       } else result = ((Method) target).invoke(roots[0], args);
       crossings.end();
-      actual = ReflectiveCapture.returned(type.returnType(), result);
+      actual = restore.capture().knowing(owner).result(type.returnType(), result);
     } catch (InvocationTargetException error) {
       crossings.end();
       Throwable cause = Objects.requireNonNull(error.getCause());
       if (cause instanceof LinkageError || cause instanceof VirtualMachineError)
         throw new IllegalArgumentException("JVM or linkage failure", cause);
-      actual = ReflectiveCapture.threw(cause);
+      actual = restore.capture().knowing(owner).failure(cause);
     }
     crossings.verify();
-    return new Observation.Observed(actual, ReflectiveCapture.snapshot(types, roots), policy);
+    return new Observation.Observed(
+        actual, restore.capture().knowing(owner).capture(types, roots, statics), policy);
   }
 
   private static Executable target(Class<?> owner, MethodRef ref, MethodType type)

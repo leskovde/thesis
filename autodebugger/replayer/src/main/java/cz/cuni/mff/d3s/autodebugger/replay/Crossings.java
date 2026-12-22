@@ -8,6 +8,9 @@ import org.jspecify.annotations.Nullable;
 
 /** Link a rewritten call site to its loader's interaction queue, never to the original target. */
 public final class Crossings {
+  static final int INSTANCE = 0;
+  static final int STATIC = 1;
+  static final int DISPATCH = 2;
   private final Thread owner = Thread.currentThread();
   private final CrossingPolicy policy;
   private final Queue<Interaction> remaining = new ArrayDeque<>();
@@ -56,31 +59,81 @@ public final class Crossings {
           "Unused recorded crossing " + remaining.element().method());
   }
 
+  public static void reject(Class<?> caller, String reason) {
+    var loader = (ApplicationLoader) caller.getClassLoader();
+    throw loader.crossings().blocked(reason);
+  }
+
+  IllegalArgumentException blocked(String reason) {
+    failure = reason;
+    return new IllegalArgumentException(reason);
+  }
+
   public static java.lang.invoke.CallSite bootstrap(
       MethodHandles.Lookup lookup,
       String name,
       MethodType type,
       String owner,
       String descriptor,
-      int isStatic)
+      int mode)
       throws ReflectiveOperationException {
     ApplicationLoader loader = (ApplicationLoader) lookup.lookupClass().getClassLoader();
     MethodRef method = new MethodRef(owner, name, descriptor);
-    MethodHandle handler =
-        MethodHandles.lookup()
-            .findVirtual(
-                Crossings.class,
-                "answer",
-                MethodType.methodType(
-                    Object.class,
-                    MethodRef.class,
-                    MethodType.class,
-                    boolean.class,
-                    Object[].class));
-    handler =
-        MethodHandles.insertArguments(handler, 0, loader.crossings(), method, type, isStatic != 0);
+    MethodHandle handler;
+    if (mode == DISPATCH) {
+      var original = lookup.findVirtual(type.parameterType(0), name, type.dropParameterTypes(0, 1));
+      handler =
+          MethodHandles.lookup()
+              .findVirtual(
+                  Crossings.class,
+                  "dispatch",
+                  MethodType.methodType(
+                      Object.class,
+                      MethodRef.class,
+                      MethodType.class,
+                      MethodHandle.class,
+                      Object[].class));
+      handler =
+          MethodHandles.insertArguments(handler, 0, loader.crossings(), method, type, original);
+    } else {
+      handler =
+          MethodHandles.lookup()
+              .findVirtual(
+                  Crossings.class,
+                  "answer",
+                  MethodType.methodType(
+                      Object.class,
+                      MethodRef.class,
+                      MethodType.class,
+                      boolean.class,
+                      Object[].class));
+      handler =
+          MethodHandles.insertArguments(
+              handler, 0, loader.crossings(), method, type, mode == STATIC);
+    }
     return new ConstantCallSite(
         handler.asCollector(Object[].class, type.parameterCount()).asType(type));
+  }
+
+  @Nullable Object dispatch(MethodRef method, MethodType type, MethodHandle original, Object[] args)
+      throws Throwable {
+    MethodRef resolved = Catalogue.resolve(method, args[0].getClass());
+    if (resolved != null) return answer(resolved, type, false, args);
+    if (args[0] instanceof java.time.InstantSource
+        && (method.name().equals("instant") || method.name().equals("millis"))) {
+      String source = args[0].getClass().getName();
+      if (source.equals("java.time.Clock$SystemInstantSource")) {
+        MethodRef target =
+            method.name().equals("instant")
+                ? new MethodRef("java.time.Clock", "currentInstant", "()Ljava/time/Instant;")
+                : new MethodRef("java.lang.System", "currentTimeMillis", "()J");
+        return answer(target, type.dropParameterTypes(0, 1), true, new Object[0]);
+      }
+      if (!source.equals("java.time.Clock$FixedClock")) {
+        throw blocked("Unsupported clock " + source);
+      }
+    }
+    return original.asFixedArity().invokeWithArguments(args);
   }
 
   @Nullable Object answer(MethodRef method, MethodType type, boolean isStatic, Object[] args)
@@ -97,7 +150,7 @@ public final class Crossings {
         System.arraycopy(args, 0, roots, 1, args.length);
         args = roots;
       } else if (args[0] == null) throw new IllegalArgumentException("Null crossing receiver");
-      ReflectiveCapture capture = new ReflectiveCapture();
+      ReflectiveCapture capture = restore.capture();
       Snapshot before = capture.capture(types, args);
       Queue<Interaction> answers =
           policy == CrossingPolicy.STRICT ? remaining : matches.get(Key.of(method, before));
@@ -131,7 +184,7 @@ public final class Crossings {
 
   // Captured identities and canonical nodes share BFS indices. Never replace caller objects
   // with copies: other live aliases would miss those writes.
-  private static void applyChanges(
+  private void applyChanges(
       ReflectiveCapture capture, Snapshot before, Snapshot after, Class<?>[] types, Object[] args)
       throws ReflectiveOperationException {
     if (!before.roots().equals(after.roots()) || before.nodes().size() != after.nodes().size())
@@ -149,7 +202,7 @@ public final class Crossings {
       } else if (node instanceof HeapNode.Instance instance
           && old instanceof HeapNode.Instance previous
           && instance.type().equals(previous.type())) {
-        var fields = ReflectiveCapture.fields(target.getClass());
+        var fields = restore.layout(instance);
         for (int j = 0; j < fields.size(); j++) {
           Value value = instance.fields().get(j).value();
           if (value instanceof Value.Primitive primitive
@@ -159,7 +212,7 @@ public final class Crossings {
         }
       }
     }
-    if (!CanonicalForm.equivalent(after, ReflectiveCapture.snapshot(types, args)))
+    if (!CanonicalForm.equivalent(after, restore.capture().capture(types, args)))
       throw new IllegalArgumentException("Unsupported crossing mutation");
   }
 }

@@ -1,12 +1,18 @@
 package cz.cuni.mff.d3s.autodebugger.cli;
 
+import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
+import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
+import cz.cuni.mff.d3s.autodebugger.evidence.Report;
 import cz.cuni.mff.d3s.autodebugger.experiment.*;
+import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
 import cz.cuni.mff.d3s.autodebugger.server.*;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.awt.Desktop;
 import java.io.*;
 import java.nio.file.*;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import org.jspecify.annotations.Nullable;
@@ -68,12 +74,24 @@ public final class Main {
     List<String> crossings = new ArrayList<>();
 
     Experiments on(Session session) throws IOException {
+      return new Experiments(session, files(), methods());
+    }
+
+    private List<Path> files() throws IOException {
       var files = new ArrayList<Path>();
       if (!path.isEmpty())
         for (String file : path.split(File.pathSeparator, -1)) {
           if (file.isBlank()) throw new IllegalArgumentException("Empty classpath entry");
           files.add(Path.of(file).toRealPath());
         }
+      return files;
+    }
+
+    Report recheck(Evidence evidence) throws IOException {
+      return Experiments.check(evidence, new Replayer(files(), methods(), Duration.ofSeconds(10)));
+    }
+
+    private Set<MethodRef> methods() {
       var methods = new HashSet<MethodRef>();
       for (String method : crossings) {
         int split = method.indexOf('#'), start = method.indexOf('(');
@@ -85,7 +103,7 @@ public final class Main {
                 method.substring(split + 1, start),
                 method.substring(start)));
       }
-      return new Experiments(session, files, methods);
+      return methods;
     }
   }
 
@@ -202,23 +220,36 @@ public final class Main {
             .on(new Session(trace))
             .explain(id, like == null ? OptionalLong.empty() : OptionalLong.of(like));
     Path file = output == null ? Path.of(trace + "." + id + ".adce") : output;
-    EvidenceFile.write(file, e);
+    EvidenceWriter.write(file, e.search().evidence());
     var report = Experiments.report(e);
     if (json) System.out.println(Json.encode(Map.of("file", file.toString(), "report", report)));
     else {
       System.out.println(
-          e.status()
+          report.get("status")
               + "  "
-              + e.strength()
+              + report.get("strength")
               + "  "
-              + e.trials().size()
+              + e.search().result().trials().size()
               + " trials  "
-              + e.recording().size()
+              + e.candidates()
               + " candidates");
       System.out.println("Smallest change found  " + safe(report.get("changes")));
+      System.out.println("Independent check");
+      e.check().toString().lines().forEach(line -> System.out.println("  " + safe(line)));
       System.out.println("Evidence  " + safe(file));
     }
-    return e.bestIndex() >= 0 ? 0 : 4;
+    return e.search().result().best().isPresent() && e.check().allAccepted() ? 0 : 4;
+  }
+
+  @Command(
+      mixinStandardHelpOptions = true,
+      description =
+          "Check an evidence file with the independent checker. With --classpath, every trial is run again.")
+  int check(@Parameters(index = "0") Path file, @Mixin Execution options) throws IOException {
+    var evidence = EvidenceReader.read(file);
+    var report = options.path.isEmpty() ? Checker.check(evidence) : options.recheck(evidence);
+    report.toString().lines().forEach(line -> System.out.println(safe(line)));
+    return report.allAccepted() ? 0 : 4;
   }
 
   @Command(
@@ -227,14 +258,14 @@ public final class Main {
   int ui(
       @Parameters(index = "0", arity = "0..1") @Nullable Path trace,
       @Mixin Execution options,
-      @Option(names = "--record-to") @Nullable Path output,
+      @Option(names = "--recordings", description = "Folder for new recordings (default: here)")
+          @Nullable Path recordings,
       @Option(names = "--no-open") boolean noOpen)
       throws Exception {
     var server =
         new LocalServer(
             trace == null ? Optional.empty() : Optional.of(options.on(new Session(trace))),
-            ServiceLoader.load(Recorder.class).findFirst(),
-            Optional.ofNullable(output));
+            recordings == null ? Path.of("") : recordings);
     Runtime.getRuntime()
         .addShutdownHook(
             new Thread(

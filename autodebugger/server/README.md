@@ -20,16 +20,14 @@ query string. POST requests have empty bodies.
 | POST | api/replay | id |
 | POST | api/explain | id, optional like |
 | GET | api/live | None |
-| POST | api/attach | pid from the JDK attach list |
-| POST | api/start | methods as comma-separated zero-based indices into the attached method list |
-| POST | api/stop, api/detach | None |
+| GET | api/methods | pid, optional text |
+| POST | api/record | pid, patterns (one or more) |
+| POST | api/add, api/remove | patterns |
+| POST | api/finish | None |
 
-## Recorder integration
+## Live recording
 
-Register one public implementation of `cz.cuni.mff.d3s.autodebugger.server.Recorder` using
-`ServiceLoader` on the CLI runtime class path. Launch `autodebugger ui --record-to session.adbg`.
-The port owns one session. On attach it must create the named destination exclusively, return
-the methods available for probing in stable order, and unwind any partial attachment on failure.
-Start and stop control probes within that session. Detach must restore the target and close the trace
-even when still recording. The server serializes these operations and requests detach on shutdown.
-After detach, open the saved trace with a new CLI invocation.
+`Live` drives the [recorder](../agent/README.md) directly and owns one recording at a time. The
+method list comes from the class path of the chosen program and loads none of its classes.
+`finish` restores the program, closes the trace and opens it, with the class path of the program
+for replay. Recordings go to the current folder unless `ui --recordings DIR` is given.

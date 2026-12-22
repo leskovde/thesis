@@ -106,3 +106,4 @@ main { overflow-wrap: anywhere }
   .slots { gap: 3px 12px }
   .slots > b { margin-top: 5px }
 }
+.accepted { color: var(--good); font-weight: 600 }

@@ -2,7 +2,9 @@ package cz.cuni.mff.d3s.autodebugger.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cz.cuni.mff.d3s.autodebugger.experiment.EvidenceFile;
+import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
+import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -59,10 +61,10 @@ class InstalledTest {
         dir.toString(),
         "--output",
         evidence.toString());
-    var report = EvidenceFile.read(evidence);
-    assertEquals("BASELINE_FAILED", report.status().name());
-    assertEquals("NONE", report.strength().name());
-    assertEquals("NOT_COMPARABLE", report.trials().get(0).verdict().name());
+    var written = EvidenceReader.read(evidence);
+    assertInstanceOf(Trial.NotComparable.class, written.trials().get(0).result());
+    assertEquals(List.of(), written.claims());
+    expect(4, "check", evidence.toString(), "--classpath", dir.toString());
   }
 
   @Test
@@ -76,9 +78,11 @@ class InstalledTest {
     assertTrue(
         run("replay", trace, "--id", "0", "--classpath", program, "--json").contains("REPRODUCED"));
     run("explain", trace, "0", "--classpath", program, "--output", output.toString());
-    var evidence = EvidenceFile.read(output);
+    var evidence = EvidenceReader.read(output);
     assertEquals(7, evidence.trials().size());
-    assertEquals("arg[1][0]", evidence.trials().get(evidence.bestIndex()).edits().get(0).path());
+    assertTrue(Checker.check(evidence).toString().contains("arg[1][0]: () -> (INT 0)"));
+    assertTrue(run("check", output.toString(), "--classpath", program).contains("was run again"));
+    assertTrue(run("check", output.toString()).contains("NOTHING WAS RUN AGAIN"));
     Process process = launch("ui", trace, "--no-open", "--classpath", program);
     try {
       URI url =

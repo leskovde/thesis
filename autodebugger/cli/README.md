@@ -40,9 +40,12 @@ with a deliberately hostile error message. Expand the recording counts to see it
   `--output PATH` must be a new file. The default is `<trace>.<id>.adce`. Even a negative search
   writes a [portable transcript](../experiment/README.md#portable-evidence).
   The browser runs the search in memory. Use the CLI to keep the evidence.
+- `check` reads an evidence file with the [independent checker](../evidence/README.md). With
+  `--classpath` it runs every trial again in a fresh JVM. Without it, the file is only testimony.
 - `ui` without a trace opens an empty workspace with a Live tab. `--no-open` only prints a single-use login
   URL. Keep this URL private. Reload the page after login, or restart to get a new URL.
-  Stop the server with Ctrl+C. Live recording requires a [provider](../server/README.md).
+  Stop the server with Ctrl+C. Recordings made in the Live tab
+  go to the current folder or to `--recordings DIR`.
 
 Exit codes are 0 for success, 1 for an execution or I/O error, 2 for invalid arguments, 3 for
 divergence and 4 for an incomparable replay or a search with no accepted hit. In batches 4 takes

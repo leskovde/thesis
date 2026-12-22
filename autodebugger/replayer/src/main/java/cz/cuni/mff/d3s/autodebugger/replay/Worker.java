@@ -60,7 +60,9 @@ public final class Worker {
       TimeZone.setDefault(timeZone);
       Set<MethodRef> methods = new HashSet<>(boundary);
       for (Interaction interaction : call.interactions()) methods.add(interaction.method());
-      if (methods.contains(call.method()))
+      if (methods.contains(call.method())
+          || Catalogue.direct(call.method())
+          || JdkCalls.adapts(call.method()))
         return new Observation.NotComparable("Target is itself a crossing", policy);
       try (ApplicationLoader loader =
           new ApplicationLoader(urls, methods, call.interactions(), policy)) {

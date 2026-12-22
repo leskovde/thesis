@@ -11,9 +11,23 @@ public final class ReflectiveCapture {
   private final List<Object> objects = new ArrayList<>();
   private final IdentityHashMap<Object, HeapNode.StaticConstant> constants =
       new IdentityHashMap<>();
-  private final Set<Class<?>> scanned = new HashSet<>();
+  private final ConstantNames names = new ConstantNames();
+  private final Map<Field, Snapshot.StaticField> held = new LinkedHashMap<>();
 
-  ReflectiveCapture() {}
+  ReflectiveCapture knowing(Class<?> owner) throws IllegalAccessException {
+    names.scan(owner);
+    return this;
+  }
+
+  private final FieldLayouts layouts;
+
+  ReflectiveCapture() {
+    this(new FieldLayouts());
+  }
+
+  ReflectiveCapture(FieldLayouts layouts) {
+    this.layouts = layouts;
+  }
 
   Object object(int node) {
     return objects.get(node);
@@ -25,27 +39,41 @@ public final class ReflectiveCapture {
   }
 
   Snapshot capture(Class<?>[] types, Object[] roots) throws IllegalAccessException {
+    return capture(types, roots, List.of());
+  }
+
+  Snapshot capture(Class<?>[] types, Object[] roots, List<Field> statics)
+      throws IllegalAccessException {
     if (types.length != roots.length) throw new IllegalArgumentException("Wrong root count");
 
     List<Value> values = new ArrayList<>();
     for (int i = 0; i < types.length; i++) values.add(value(types[i], roots[i]));
+    for (Field f : statics) hold(f, value(f.getType(), f.get(null)));
     List<HeapNode> nodes = new ArrayList<>();
     for (int i = 0; i < objects.size(); i++) nodes.add(node(objects.get(i)));
-    return new Snapshot(nodes, values);
+    return new Snapshot(nodes, values, List.copyOf(held.values()));
   }
 
   public static Outcome returned(Class<?> type, @Nullable Object result)
       throws IllegalAccessException {
+    return new ReflectiveCapture().result(type, result);
+  }
+
+  Outcome result(Class<?> type, @Nullable Object result) throws IllegalAccessException {
     return new Outcome.Returned(
         type == void.class
             ? new Snapshot(List.of(), List.of())
-            : snapshot(new Class<?>[] {type}, new Object[] {result}));
+            : capture(new Class<?>[] {type}, new Object[] {result}));
   }
 
   public static Outcome threw(Throwable cause) throws IllegalAccessException {
+    return new ReflectiveCapture().failure(cause);
+  }
+
+  Outcome failure(Throwable cause) throws IllegalAccessException {
     return new Outcome.Threw(
         cause.getClass().getName(),
-        snapshot(new Class<?>[] {Throwable.class}, new Object[] {cause}));
+        capture(new Class<?>[] {Throwable.class}, new Object[] {cause}));
   }
 
   private Value value(Class<?> type, @Nullable Object object) throws IllegalAccessException {
@@ -57,49 +85,26 @@ public final class ReflectiveCapture {
       id = objects.size();
       ids.put(object, id);
       objects.add(object);
-      scan(object.getClass());
+      // Decide on first discovery, before another root can introduce a new name.
+      Field field = names.lookup(object);
+      if (field != null) {
+        if (ConstantNames.identifies(field, object))
+          constants.put(
+              object,
+              new HeapNode.StaticConstant(
+                  object.getClass().getName(),
+                  field.getDeclaringClass().getName(),
+                  field.getName()));
+        else hold(field, new Value.Ref(id));
+      }
     }
     return new Value.Ref(id);
   }
 
-  // Only inspect classes of existing instances, to avoid initialising unrelated classes.
-  private void scan(Class<?> type) throws IllegalAccessException {
-    for (Class<?> c = type; c != null && scanned.add(c); c = c.getSuperclass()) {
-      for (Field f : c.getDeclaredFields()) {
-        int m = f.getModifiers();
-        if (!Modifier.isStatic(m)
-            || !Modifier.isFinal(m)
-            || f.getType().isPrimitive()
-            || !f.trySetAccessible()) continue;
-        Object v = f.get(null);
-        if (v != null
-            && !(v instanceof String
-                || v instanceof Number
-                || v instanceof Boolean
-                || v instanceof Character
-                || v instanceof Class<?>
-                || v instanceof Enum<?>))
-          constants.putIfAbsent(
-              v, new HeapNode.StaticConstant(v.getClass().getName(), c.getName(), f.getName()));
-      }
-    }
-  }
-
-  static List<Field> fields(Class<?> type) {
-    List<Field> fields = new ArrayList<>();
-    for (Class<?> c = type; c != null; c = c.getSuperclass()) {
-      for (Field f : c.getDeclaredFields()) {
-        if (Modifier.isStatic(f.getModifiers())) continue;
-        if (c == Throwable.class
-            && Set.of("stackTrace", "backtrace", "depth").contains(f.getName())) continue;
-        f.setAccessible(true);
-        fields.add(f);
-      }
-    }
-    fields.sort(
-        Comparator.comparing((Field f) -> f.getDeclaringClass().getName())
-            .thenComparing(Field::getName));
-    return fields;
+  private void hold(Field field, Value value) {
+    held.putIfAbsent(
+        field,
+        new Snapshot.StaticField(field.getDeclaringClass().getName(), field.getName(), value));
   }
 
   static boolean hashed(Class<?> type) {
@@ -146,7 +151,7 @@ public final class ReflectiveCapture {
       return new HeapNode.Hashed(name, entries);
     }
     List<HeapNode.Field> result = new ArrayList<>();
-    for (Field f : fields(type))
+    for (Field f : layouts.fields(type))
       result.add(
           new HeapNode.Field(
               f.getDeclaringClass().getName(), f.getName(), value(f.getType(), f.get(o))));
