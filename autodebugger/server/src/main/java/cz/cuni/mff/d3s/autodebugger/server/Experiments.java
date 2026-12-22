@@ -1,6 +1,10 @@
 package cz.cuni.mff.d3s.autodebugger.server;
 
 import cz.cuni.mff.d3s.autodebugger.contrast.*;
+import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
+import cz.cuni.mff.d3s.autodebugger.evidence.Report;
+import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
 import cz.cuni.mff.d3s.autodebugger.experiment.*;
 import cz.cuni.mff.d3s.autodebugger.replay.*;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
@@ -18,7 +22,21 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
     return new Replayer(classpath, boundary, Duration.ofSeconds(10));
   }
 
-  public Evidence explain(long id, OptionalLong like) {
+  private static final String PROGRAM = "the given class path";
+
+  /** What a search found, and what the independent checker says to it after its own replays. */
+  public record Explanation(PortableSearch search, int candidates, Report check) {}
+
+  /** Runs every trial again and closes the worker, which must be one the search has not used. */
+  public static Report check(Evidence evidence, Replayer fresh) {
+    try (fresh) {
+      if (evidence.versions().size() != 1)
+        throw new IllegalArgumentException("The evidence is not about one program version");
+      return Checker.check(evidence, new IsolatedRerun(Map.of(evidence.versions().get(0), fresh)));
+    }
+  }
+
+  public Explanation explain(long id, OptionalLong like) {
     CallRecord source = session.call(id);
     Rule target = new Rule.Returns();
     if (like.isPresent()) {
@@ -27,44 +45,48 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
         throw new IllegalArgumentException("Choose a complete call to the same method");
       target = new Rule.Same(example.outcome());
     }
-    try (var worker = worker();
-        var calls = session.calls()) {
-      var candidates =
+    List<CallRecord> candidates;
+    try (var calls = session.calls()) {
+      candidates =
           calls.filter(c -> c.id() != id && c.method().equals(source.method())).limit(500).toList();
-      return Evidence.search(
-          source,
-          candidates,
-          target,
-          new IsolatedReplay(worker, CrossingPolicy.STRICT),
-          new ContrastSearch.Limits(100, 1, 100, 71));
     }
+    PortableSearch search;
+    try (var worker = worker()) {
+      search =
+          PortableSearch.run(
+              PROGRAM,
+              source,
+              candidates,
+              target,
+              new IsolatedReplay(worker, CrossingPolicy.STRICT),
+              new ContrastSearch.Limits(100, 1, 100, 71));
+    }
+    return new Explanation(search, candidates.size(), check(search.evidence(), worker()));
   }
 
   public static List<Edit> changes(Snapshot left, Snapshot right) {
     return Difference.between(left, right).edits();
   }
 
-  public static Map<String, Object> report(Evidence e) {
+  public static Map<String, Object> report(Explanation e) {
+    var result = e.search().result();
+    var source = e.search().evidence().calls().get(0).before();
     return Map.of(
-        "source",
-        e.source().id(),
         "candidates",
-        e.recording().size(),
-        "target",
-        e.judgement(),
-        "limits",
-        e.limits(),
+        e.candidates(),
         "status",
-        e.status(),
+        result.status(),
         "strength",
-        e.strength(),
+        result.strength(),
         "trials",
-        e.trials(),
+        result.trials(),
         "bestIndex",
-        e.bestIndex(),
+        result.best().map(result.trials()::indexOf).orElse(-1),
         "changes",
-        e.bestIndex() < 0
-            ? List.of()
-            : changes(e.source().before(), e.trials().get(e.bestIndex()).before()));
+        result.best().map(best -> changes(source, best.before())).orElse(List.of()),
+        "accepted",
+        e.check().allAccepted(),
+        "check",
+        e.check().toString());
   }
 }

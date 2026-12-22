@@ -2,7 +2,8 @@ package cz.cuni.mff.d3s.autodebugger.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cz.cuni.mff.d3s.autodebugger.experiment.EvidenceFile;
+import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -48,9 +49,11 @@ class InstalledTest {
     assertTrue(
         run("replay", trace, "--id", "0", "--classpath", program, "--json").contains("REPRODUCED"));
     run("explain", trace, "0", "--classpath", program, "--output", output.toString());
-    var evidence = EvidenceFile.read(output);
+    var evidence = EvidenceReader.read(output);
     assertEquals(7, evidence.trials().size());
-    assertEquals("arg[1][0]", evidence.trials().get(evidence.bestIndex()).edits().get(0).path());
+    assertTrue(Checker.check(evidence).toString().contains("arg[1][0]: () -> (INT 0)"));
+    assertTrue(run("check", output.toString(), "--classpath", program).contains("was run again"));
+    assertTrue(run("check", output.toString()).contains("NOTHING WAS RUN AGAIN"));
     Process process = launch("ui", trace, "--no-open", "--classpath", program);
     try {
       URI url =

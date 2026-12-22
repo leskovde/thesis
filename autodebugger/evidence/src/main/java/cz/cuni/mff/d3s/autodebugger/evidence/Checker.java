@@ -42,8 +42,7 @@ public final class Checker {
   public static void main(String[] args) throws IOException {
     Report report = check(EvidenceReader.read(Path.of(args[0])));
     System.out.println(report);
-    boolean accepted = report.rulings().stream().allMatch(r -> r.status() == Status.ACCEPTED);
-    System.exit(accepted ? 0 : 1);
+    System.exit(report.allAccepted() ? 0 : 1);
   }
 
   private Report report() {

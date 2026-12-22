@@ -47,8 +47,6 @@ public record IsolatedRerun(Map<String, Replayer> workers) implements Rerun {
           Checker.check(evidence, new IsolatedRerun(Map.of(evidence.versions().get(0), worker)));
     }
     System.out.println(report);
-    boolean accepted =
-        report.rulings().stream().allMatch(r -> r.status() == Report.Status.ACCEPTED);
-    System.exit(accepted ? 0 : 1);
+    System.exit(report.allAccepted() ? 0 : 1);
   }
 }

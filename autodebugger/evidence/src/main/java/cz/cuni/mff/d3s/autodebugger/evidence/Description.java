@@ -11,15 +11,21 @@ import java.util.stream.Collectors;
 final class Description {
   private Description() {}
 
+  /** On one line: names and texts come from the file and could imitate lines of the report. */
   static String of(Claim claim) {
+    return words(claim).replaceAll("[\\p{Cc}\\p{Cf}\\u2028\\u2029]", "?");
+  }
+
+  private static String words(Claim claim) {
     if (claim instanceof Claim.Reproduces c)
       return "call " + c.call() + " reproduces in version " + c.version();
     if (claim instanceof Claim.Flips c)
       return "in version " + c.version() + ", " + of(c.change()) + " turns a miss into a hit";
     if (claim instanceof Claim.FlipsMinimally c)
-      return of(new Claim.Flips(c.version(), c.change())) + ", and no single edit can be left out";
+      return words(new Claim.Flips(c.version(), c.change()))
+          + ", and no single edit can be left out";
     if (claim instanceof Claim.Reverses c)
-      return of(new Claim.Flips(c.version(), c.change()))
+      return words(new Claim.Flips(c.version(), c.change()))
           + ", and undoing it in call "
           + c.other()
           + " turns a hit into a miss";

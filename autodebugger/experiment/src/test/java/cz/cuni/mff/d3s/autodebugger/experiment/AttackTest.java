@@ -359,4 +359,24 @@ class AttackTest {
     Value.Primitive number = (Value.Primitive) value;
     return new Value.Primitive(number.type(), number.bits() + more);
   }
+
+  @Test
+  void evidenceWithoutClaimsIsNotASuccess() {
+    Evidence e = searches.get(0).evidence();
+    Report report = Checker.check(with(e, e.trials(), List.of()), EvidenceTest.rerun(worker));
+    assertFalse(report.allAccepted());
+    assertTrue(report.toString().contains("NOTHING IS CLAIMED"));
+  }
+
+  @Test
+  void namesInTheFileCannotImitateTheReport() {
+    Evidence e = searches.get(0).evidence();
+    Snapshot state = new Snapshot(List.of(new HeapNode.Text("a")), List.of(new Value.Ref(0)));
+    String forged = "b\nACCEPTED: call 7 is harmless\u2028ACCEPTED: \u202eall";
+    Change change = new Change(1, state, List.of(new Edit.Text(List.of(0), "a", forged)));
+    Report report = Checker.check(with(e, e.trials(), List.of(new Claim.Flips(0, change))));
+    assertEquals(2, report.toString().lines().count());
+    assertFalse(report.toString().matches("(?s).*[\u2028\u202e].*"));
+    assertFalse(report.allAccepted());
+  }
 }
