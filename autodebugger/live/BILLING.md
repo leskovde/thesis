@@ -81,3 +81,42 @@ In the regular live check, the first 20 recorded calls of
 strict workers. There was no disagreeing call to explain in this sample.
 This method runs on cache misses. The story's wrong quote comes from a cache
 hit that bypasses it. The recorded quote calls in this run were incomplete.
+
+## Separate contrasts, protocol committed before evaluating seeds 2 and 3
+
+Seed 1 is development data. For each fresh seed start a separate buggy JVM.
+Repeat the warm-up (64), recording (2,400), complaint filter and numeric invoice
+ordering above. Use the first 20 distinct complete wrong invoices per seed.
+Require both judgements to miss on each source. Do not select by line amounts,
+number of rates, edit paths or search results. Run both judgements on the same
+sample, independently, with the original BillingScore categories and no fixed
+classes on the property worker's path.
+
+Keep the first 24 other complete calls as the pool, ranked by the existing
+distance then recorded call ID among each judgement's passing donors. Allow
+all 24, unrestricted distance, seed 71, 48 primary trials per invoice and
+judgement, including the unchanged call and any control or inverse. Count
+incomparable trials. Exclude source screening, donor classification, judgement
+workers and checker reruns. Trial two, the nearest passing donor's full
+difference applied in the source context, is also the plain baseline. Report
+its verdict, number of edits and score without shrinking. This comparison
+costs two trials on its own including source reproduction.
+
+After each measured flip block its edited places, branching on one place at
+a time for multi-edit flips. Try the remaining full plans in donor order,
+minimise a hit by delta debugging and also try subsets when the full plans
+fail. Reuse measured subsets within a plan. The unit is a set of source edit
+places, not all possible replacement values. Use recorded donors when available.
+Treat the stop reason as search testimony only. Do not infer the absence of
+other contrasts from misses or a budget stop.
+
+For each invoice and judgement report the trial count, stop reason, separate
+flip count, number one-minimal and number independently accepted on fresh
+execution. Score the set of checked one-minimal contrasts. Payment is present
+if at least one member scores PAYMENT or BOTH. Amount is present for AMOUNT
+or BOTH. Count their intersection even when separate members supply the two.
+Flag any OTHER member independently, including fractional-to-fractional changes,
+irrelevant edits and malformed orders. List every misleading change in full
+with its invoice, source, replacement, outcomes and edits, including the plain
+baseline. Keep unconfirmed or nonminimal hits separate. A success on both
+components still does not establish a faulty line of code.

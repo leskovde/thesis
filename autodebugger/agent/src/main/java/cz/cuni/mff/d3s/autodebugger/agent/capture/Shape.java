@@ -48,6 +48,7 @@ final class Shape {
           "java.lang.reflect.AccessibleObject",
           "java.lang.reflect.Proxy",
           "java.security.Provider",
+          "java.util.concurrent.ForkJoinPool",
           "java.util.zip.Deflater",
           "java.util.zip.Inflater",
           "jdk.internal.reflect.ConstantPool");
@@ -97,6 +98,11 @@ final class Shape {
 
   final boolean isPlatform;
 
+  /**
+   * Its state changes by itself or is hidden in the JVM, so even a constant does not say it all.
+   */
+  final boolean isMachinery;
+
   /** Whether a static-final field names the object completely, so its contents are not needed. */
   final boolean isNamedByConstant;
 
@@ -106,6 +112,7 @@ final class Shape {
     this.reason = reason;
     this.lossKind = lossKind;
     this.isPlatform = isPlatform(type);
+    this.isMachinery = false;
     this.fields = new Slot[0];
     this.statics = new Slot[0];
     this.constants = new Slot[0];
@@ -116,6 +123,7 @@ final class Shape {
   private Shape(Class<?> type, Set<String> names) {
     this.name = type.getName();
     this.isPlatform = isPlatform(type);
+    this.isMachinery = !Collections.disjoint(names, MACHINERY);
     List<Slot> instance = new ArrayList<>();
     List<Slot> fixed = new ArrayList<>();
     List<Slot> all = new ArrayList<>();
