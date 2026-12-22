@@ -1,5 +1,6 @@
 import Base
 import ./graph.bend as G
+import ./program.bend as P
 
 # The laws, in plain Bend. README.md explains each in words, with its
 # assumptions and limits. Read `{a == b : T}` as "a equals b", `for` as "for
@@ -61,3 +62,123 @@ law same_form_same_sharing:
   for +wh: {G.well_formed(h) == True{} : Bool}
   for +same: {G.canonical(g) == G.canonical(h) : G.Graph}
   {G.meet(p, q, g) == G.meet(p, q, h) : Bool}
+
+# Recording
+# ---------
+# A program p runs `code` with locals env on heap h against the world w. Probes
+# are on some methods; `policy` says, call by call, whether there is budget.
+
+def session(fuel: Nat, code: P.Code, +p: P.Program(), +env: P.Vals(), +h: P.Heap(), w: P.Source,
+    +probes: List<&2, Nat>, policy: List<&2, Bool>) -> P.Traced:
+  P.traced(fuel, code, p, env, h, w, probes, P.Recorder{Nil{}, Nil{}, policy})
+
+def log_of(t: P.Traced) -> List<&2, P.Entry>:
+  P.log(P.recorder(t))
+
+# Transparent: the recorded program has the same outcome, the same heap and the
+# same crossings, and leaves the world in the same state.
+law transparent:
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  {P.result(session(fuel, code, p, env, h, w, probes, policy)) == P.run(fuel, code, p, env, h, w) : P.Res}
+
+# Faithful: the log holds one entry per call of a probed method, in the order in
+# which the calls ended. An entry is either the record of exactly what the call
+# did in the unrecorded program, or a declaration that a call of that method was
+# dropped.
+law faithful:
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  P.Honest(log_of(session(fuel, code, p, env, h, w, probes, policy)), P.probed(probes, P.calls(fuel, code, p, env, h, w)))
+
+# Complete or declared: whatever the policy, the saved and the dropped calls of
+# a probed method add up to the calls that were made.
+law complete_or_declared:
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  for +m: Nat
+  for +is_probed: {G.has(probes, m) == True{} : Bool}
+  {Nat.add(P.saved(m, log_of(session(fuel, code, p, env, h, w, probes, policy))),
+      P.dropped(m, log_of(session(fuel, code, p, env, h, w, probes, policy))))
+    == P.times(m, P.calls(fuel, code, p, env, h, w)) : Nat}
+
+# A snapshot without losses has the same shape as the state it was taken from.
+law lossless_snapshot_is_true:
+  for +h: P.Heap()
+  for +vs: P.Vals()
+  for +wf: {G.well_formed(G.Graph{h, vs}) == True{} : Bool}
+  for +nothing_lost: {P.lossless_graph(P.capture(h, vs)) == True{} : Bool}
+  exs m: List<&2, G.Link>
+  {G.isomorphic(m, G.Graph{h, vs}, P.capture(h, vs)) == True{} : Bool}
+
+# Replay
+# ------
+
+# Every complete record reproduces: replayed on the renumbered snapshot, without
+# the outside world and with at least the original fuel, every complete record
+# of the log gets the verdict Reproduced.
+law complete_records_reproduce:
+  for +extra: Nat
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +rules: List<&2, P.Rule>
+  for +state: Nat
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  for +wf: {G.well_formed(G.Graph{h, env}) == True{} : Bool}
+  {P.all_reproduce(Nat.add(extra, fuel), p,
+      log_of(session(fuel, code, p, env, h, P.World{rules, state}, probes, policy))) == True{} : Bool}
+
+# What the call of method m with these arguments really did.
+def real(fuel: Nat, +p: P.Program(), +m: Nat, +args: P.Vals(), +h: P.Heap(), w: P.Source) -> P.Res:
+  P.run(fuel, P.body(p, m), p, args, h, w)
+
+# The verdict Reproduced is true: the arguments and all they reach have, after
+# the replay, the same shape as after the real call.
+law reproduced_means_same_state:
+  for +replay_fuel: Nat
+  for +fuel: Nat
+  for +p: P.Program()
+  for +m: Nat
+  for +args: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +wf: {G.well_formed(G.Graph{h, args}) == True{} : Bool}
+  for +verdict: {P.reproduced(P.verdict(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w)))) == True{} : Bool}
+  P.SameShape(G.Graph{P.heap_after(real(fuel, p, m, args, h, w)), args},
+    G.Graph{P.heap_after(P.rerun(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w)))),
+      G.roots(P.start(P.record(m, args, h, real(fuel, p, m, args, h, w))))})
+
+# ... and both returned, or both threw, values of the same shape.
+law reproduced_means_same_outcome:
+  for +replay_fuel: Nat
+  for +fuel: Nat
+  for +p: P.Program()
+  for +m: Nat
+  for +args: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +wf: {G.well_formed(G.Graph{h, args}) == True{} : Bool}
+  for +verdict: {P.reproduced(P.verdict(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w)))) == True{} : Bool}
+  P.SameOutcome(real(fuel, p, m, args, h, w), P.rerun(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w))))
