@@ -92,7 +92,10 @@ final class Shape {
   /** All static fields of the class and its supertypes, except compiler-made ones. */
   final Slot[] statics;
 
-  /** The final ones among {@link #statics} that hold objects. */
+  /**
+   * Final static fields that hold objects: those among {@link #statics} and those of enclosing
+   * classes, because a constant is often an instance of a class nested in its holder.
+   */
   final Slot[] constants;
 
   final boolean isPlatform;
@@ -132,6 +135,17 @@ final class Shape {
           if (Modifier.isFinal(modifiers) && slot.isReference()) {
             fixed.add(slot);
           }
+        }
+      }
+    }
+    for (Class<?> outer : enclosing(type)) {
+      for (Field field : outer.getDeclaredFields()) {
+        int modifiers = field.getModifiers();
+        if (Modifier.isStatic(modifiers)
+            && Modifier.isFinal(modifiers)
+            && !field.isSynthetic()
+            && !field.getType().isPrimitive()) {
+          fixed.add(Memory.slot(field));
         }
       }
     }
@@ -230,6 +244,32 @@ final class Shape {
       addInterfaces(c, all);
     }
     return all;
+  }
+
+  /** The classes around a nested class, found by name and without loading application classes. */
+  private static List<Class<?>> enclosing(Class<?> type) {
+    List<Class<?>> found = new ArrayList<>();
+    if (type.isHidden()) {
+      return found;
+    }
+    String name = type.getName();
+    ClassLoader loader = type.getClassLoader();
+    for (int at = name.lastIndexOf('$'); at > 0; at = name.lastIndexOf('$', at - 1)) {
+      Class<?> outer = null;
+      if (!isPlatform(type) && loader != null) {
+        outer = Memory.loaded(loader, name.substring(0, at));
+      } else {
+        try {
+          outer = Class.forName(name.substring(0, at), false, loader);
+        } catch (ClassNotFoundException notNested) {
+          // The dollar sign was part of the name.
+        }
+      }
+      if (outer != null) {
+        found.add(outer);
+      }
+    }
+    return found;
   }
 
   private static void addInterfaces(Class<?> type, Set<Class<?>> all) {

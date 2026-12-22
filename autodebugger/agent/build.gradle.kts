@@ -57,3 +57,10 @@ tasks.test {
     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
     systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "3")
 }
+
+tasks.register<JavaExec>("benchmark") {
+    description = "Measures attach time and the cost of recorded calls."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "cz.cuni.mff.d3s.autodebugger.agent.Benchmark"
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
