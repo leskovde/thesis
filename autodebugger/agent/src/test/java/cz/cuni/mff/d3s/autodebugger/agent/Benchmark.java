@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * Prints the cost of attaching and of recorded calls. Run with {@code gradlew :agent:benchmark}, or
- * {@code --args=calls} without attaching repeatedly.
+ * {@code --args="21 medium"} for the calls of one case only.
  */
 final class Benchmark {
   private static final String BENCH = "demo.target.Bench";
@@ -18,7 +18,9 @@ final class Benchmark {
   public static void main(String[] args) throws Exception {
     AgentJar.locate();
     boolean isOnlyCalls = args.length > 0;
-    for (int version : new int[] {17, 21}) {
+    List<Integer> versions = isOnlyCalls ? List.of(Integer.valueOf(args[0])) : List.of(17, 21);
+    List<String> sizes = isOnlyCalls ? List.of(args[1]) : List.of("small", "medium", "large");
+    for (int version : versions) {
       Path folder = Files.createTempDirectory("adbg-bench");
       Path trace = folder.resolve("trace.adbg");
       try {
@@ -54,7 +56,7 @@ final class Benchmark {
         }
         System.out.printf("JDK %d attach to H2 ms %s%n", version, large);
         System.out.printf("JDK %d attach ms %s, detach ms %s%n", version, attach, detach);
-        for (String size : List.of("small", "medium", "large")) {
+        for (String size : sizes) {
           calls(version, folder, trace, size);
         }
       } finally {

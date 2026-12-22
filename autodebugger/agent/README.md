@@ -27,6 +27,13 @@ then `add PATTERN`, `remove PATTERN` or `detach` on standard input. From the sta
 - State is copied on the calling thread by reading memory, without running application code, and
   converted and written on a background thread. `capture.GraphCapture` can be used on its own, after
   `MemoryAccess.open`.
+- Most of a large state is the same before and after a call, and at the next call. A copy keeps the
+  numbers that objects had in the previous copy for the same receiver, so unchanged nodes stay equal
+  and are kept in memory and written to the file once. Objects are recognised by identity hash code,
+  so nothing of the application is kept alive. This saves memory and writing, **not copying**: each
+  call still walks its whole state twice.
+- Finished calls wait for the writer in at most a sixteenth of the target's maximum heap; beyond that
+  they are dropped and counted.
 - A constructor cannot catch what `super(...)` throws, because the JVM rejects such bytecode. The
   constructors of application superclasses are therefore watched while a constructor is probed.
 - At detach, recording stops first and bytecode is restored second. Each class is compared with
@@ -43,6 +50,8 @@ then `add PATTERN`, `remove PATTERN` or `detach` on standard input. From the sta
   methods of other classes are not listed.** A field whose class is not initialised is absent.
 - A static-final object of a JDK class, an empty array, an object without fields, or a logger is a
   `StaticConstant` without contents. Any other one is saved in full and named in `statics`.
+- A JDK stream or writer that ends in a file or socket is one `Opaque` object. Its buffers are not
+  copied: nothing can be done with them without the handle.
 - Some JDK constants are live, so their name would hide changes. These are `Opaque` with a loss:
   every `ForkJoinPool`, `System.in`, `System.out` and `err` after `setOut`/`setErr`, threads and
   other JVM machinery, and application objects held by the JDK. `GraphCapture.liveConstant` gives

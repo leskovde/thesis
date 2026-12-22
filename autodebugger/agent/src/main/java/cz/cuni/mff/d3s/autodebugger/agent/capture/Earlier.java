@@ -28,6 +28,13 @@ public final class Earlier {
     }
   }
 
+  /** A later copy that contains the same objects under the same numbers. */
+  Earlier(RawGraph graph, Earlier sameObjects) {
+    this.graph = graph;
+    hashes = sameObjects.hashes;
+    numbers = sameObjects.numbers;
+  }
+
   public RawGraph graph() {
     return graph;
   }

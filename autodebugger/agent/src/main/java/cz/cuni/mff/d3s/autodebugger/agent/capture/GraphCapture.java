@@ -48,6 +48,9 @@ public final class GraphCapture {
 
   private @Nullable Earlier previous;
 
+  /** How many objects have the number that they had before. */
+  private int kept;
+
   /** Nodes plus elements copied so far. */
   private long used;
 
@@ -133,6 +136,7 @@ public final class GraphCapture {
     previous = copy;
     if (copy != null && copy.startsWith(receiver)) {
       earlier = copy;
+      seen.expect(copy.graph.size());
       for (int i = copy.graph.size(); i > 0; i--) {
         objects.add(null);
         nodes.add(null);
@@ -144,6 +148,9 @@ public final class GraphCapture {
   /** Copies everything reachable, for {@link #following} later. */
   public Earlier finishForSharing() {
     RawGraph graph = finish();
+    if (earlier != null && kept == found && found == earlier.graph.size()) {
+      return new Earlier(graph, earlier);
+    }
     int[] hashes = new int[found];
     for (int i = 0; i < found; i++) {
       hashes[i] = System.identityHashCode(objects.get(i));
@@ -258,6 +265,7 @@ public final class GraphCapture {
     if (earlier != null) {
       int before = earlier.numberOf(System.identityHashCode(object));
       if (before >= 0 && objects.get(before) == null) {
+        kept++;
         return before;
       }
     }
@@ -407,7 +415,9 @@ public final class GraphCapture {
     Shape shape = shapes.of(object.getClass());
     switch (shape.kind) {
       case PRIMITIVE_ARRAY -> {
-        return new RawGraph.Primitives(copy(object));
+        RawGraph.Primitives known = earlier == null ? null : earlier.graph.primitives(index);
+        // Comparing first saves the copy; most arrays are the bytes or digits of some value.
+        return known != null && known.holds(object) ? known : new RawGraph.Primitives(copy(object));
       }
       case REFERENCE_ARRAY -> {
         @Nullable Object[] array = (@Nullable Object[]) object;

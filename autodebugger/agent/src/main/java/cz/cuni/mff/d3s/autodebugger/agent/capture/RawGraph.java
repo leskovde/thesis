@@ -99,10 +99,14 @@ public final class RawGraph {
 
     @Override
     boolean isSame(Node other) {
-      return other instanceof Primitives that
-          && Array.getLength(array) == Array.getLength(that.array)
+      return other instanceof Primitives that && (this == that || holds(that.array));
+    }
+
+    boolean holds(Object other) {
+      return array.getClass() == other.getClass()
+          && Array.getLength(array) == Array.getLength(other)
           // Compares doubles by their bits, unlike a loop with ==.
-          && Arrays.deepEquals(new Object[] {array}, new Object[] {that.array});
+          && Arrays.deepEquals(new Object[] {array}, new Object[] {other});
     }
 
     @Override
@@ -272,6 +276,11 @@ public final class RawGraph {
 
   int size() {
     return nodes.length;
+  }
+
+  /** The primitive array with this number, or null when it stands for something else. */
+  @Nullable Primitives primitives(int node) {
+    return node < nodes.length && nodes[node] instanceof Primitives array ? array : null;
   }
 
   /** Rough size in memory without what is shared with the previous graph. */
