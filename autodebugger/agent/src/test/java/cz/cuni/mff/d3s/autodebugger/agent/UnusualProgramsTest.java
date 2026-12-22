@@ -15,6 +15,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Timeout;
@@ -185,6 +187,43 @@ class UnusualProgramsTest {
     assertEquals(new Outcome.Unfinished(), hang.outcome());
     assertEquals(List.of("accept"), crossings(hang));
     assertEquals(new Outcome.Unfinished(), hang.interactions().get(0).outcome());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {17, 21})
+  void constantsOfTheJdkThatCanChangeAreDeclared(int version) throws Exception {
+    Path trace = folder.resolve("trace.adbg");
+    String program = "demo.target.Shared";
+    try (Target target = Target.start(Target.java(version), List.of(), folder, "", program)) {
+      target.readLine();
+      RecordingSession session =
+          Recorder.attach(
+              target.pid(),
+              new RecorderConfig(trace, RecorderEndToEndTest.patterns(program + "#hold"), AMPLE));
+      assertEquals("done", target.ask("run"));
+      session.detach();
+    }
+    Map<String, String> held = new TreeMap<>();
+    for (CallRecord call : calls(trace)) {
+      HeapNode node = View.root(call.before(), 2).node();
+      assertEquals(node instanceof HeapNode.StaticConstant, call.isComplete());
+      held.put(
+          View.root(call.before(), 1).text(),
+          node instanceof HeapNode.Opaque opaque ? opaque.reason() : "named");
+    }
+    String replaced = " was replaced by the program";
+    assertEquals(
+        Map.of(
+            "common pool", "shared by the whole JVM, with state of its own",
+            "in", "standard input that was read ahead is not recorded",
+            "out", "named",
+            "err", "named",
+            "replaced out", "System.out" + replaced,
+            "wrapped err", "System.err" + replaced,
+            "runtime", "named",
+            "files", "named",
+            "random", "named"),
+        held);
   }
 
   @ParameterizedTest
