@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -361,6 +360,7 @@ final class Session implements Weaver.Listener {
         return new SessionSummary(writer.recorded(), writer.dropped(), 0, List.of());
       }
       isOver = true;
+      List<Outbox.Item> unfinished = stopRecording();
       weaver.startRestoring();
       Set<String> changed = weaver.changedClasses();
       List<Class<?>> targets = loaded(type -> changed.contains(type.getName()));
@@ -381,7 +381,7 @@ final class Session implements Weaver.Listener {
       } catch (IllegalStateException alreadyExiting) {
         // The hook finds the session over and does nothing.
       }
-      finish(unrestored);
+      finish(unfinished, unrestored);
       join(0);
       Throwable failure = writer.failure();
       if (failure != null) {
@@ -406,7 +406,7 @@ final class Session implements Weaver.Listener {
     try {
       if (!isOver) {
         isOver = true;
-        finish(null);
+        finish(stopRecording(), null);
         join(EXIT_MILLIS);
       }
     } finally {
@@ -415,19 +415,29 @@ final class Session implements Weaver.Listener {
   }
 
   /**
+   * Ends the recording of all calls at one moment and returns those in progress as unfinished. This
+   * comes before any bytecode is restored: a call that outlived the restoration of the boundary
+   * methods would lack its last crossings and still look complete.
+   */
+  private List<Outbox.Item> stopRecording() {
+    weaver.probes().values().forEach(probe -> probe.arm(false));
+    // In this order: with the bridge closed first, a call could end without its last crossings.
+    List<Outbox.Item> unfinished = tracker.close();
+    Bridge.close(tracker);
+    return unfinished;
+  }
+
+  /**
    * Closes the trace.
    *
+   * @param last what must still be written, extended here with the closing events
    * @param unrestored classes whose bytecode could not be restored, or null if none was
    */
-  private void finish(@Nullable Set<String> unrestored) {
+  private void finish(List<Outbox.Item> last, @Nullable Set<String> unrestored) {
     for (MethodPattern pattern : weaver.patterns()) {
       reportIfNeverSeen(pattern);
     }
-    Map<MethodRef, Probe> active = weaver.probes();
-    active.values().forEach(probe -> probe.arm(false));
-    Bridge.close(tracker);
-    List<Outbox.Item> last = tracker.close();
-    active.values().stream()
+    weaver.probes().values().stream()
         .filter(probe -> allProbes.contains(probe))
         .sorted(java.util.Comparator.comparingInt(Probe::id))
         .forEach(

@@ -121,6 +121,16 @@ class RecorderEndToEndTest {
           assertFalse(call.isComplete());
           unfinished++;
         } else if (call.threadName().equals(thread)) {
+          if (call.parent().isEmpty() && !call.caller().className().equals("demo.target.Main")) {
+            // Its caller had begun before the probes were there; that lap was only half seen.
+            int lap = Math.abs((int) View.root(call.before(), 1).bits());
+            assertTrue(
+                lap
+                    <= Math.max(
+                        present(firstLap.get("account"))[worker],
+                        present(firstLap.get("mix"))[worker]));
+            continue;
+          }
           checkSurroundings(call);
           add(recorded, Truth.line(call));
         }
