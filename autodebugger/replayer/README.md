@@ -1,15 +1,16 @@
 # Replay on JDK 17 and 21
 
 ```java
-try (var worker = new Replayer(applicationClassPath, crossingMethods, Duration.ofSeconds(5))) {
+try (var worker = new Replayer(applicationClassPath, Duration.ofSeconds(5))) {
   Verdict verdict = worker.replay(call);
 }
 ```
 
 The class path is an ordered list of directories or JAR paths, including dependencies.
-Supply the complete set of crossing methods as bytecode call-site MethodRefs, including
-the symbolic owner (which can differ from the implementing class). The worker also
-adds methods mentioned in the record. Use one worker for a batch. Requests are serial.
+The worker uses the boundary module’s JDK catalogue by default. To extend it, pass
+a set of application-specific bytecode call-site MethodRefs as the middle argument
+of the three-argument constructor. The worker also adds methods mentioned in each
+record. Use one worker for a batch. Requests are serial.
 
 ## Observations and experiments
 
@@ -53,11 +54,40 @@ Comparison runs in the parent. Application standard
 input and output are disconnected from that protocol. Each call gets a new thread
 without inherited thread locals and a disposable loader with the platform loader as
 parent. Even the target's dependencies reload. Application static initializers run
-again, so a preceding replay's counter cannot leak. Initial static values at recording
-time are absent from CallRecord. State that had already changed before recording
-can therefore cause divergence. The worker installs the ambient properties on a
-clone and restores the original properties, locale and zone in finally. Timeout or
-failure of the pipe kills the worker. The next request starts a new JVM.
+again, so a preceding replay's counter cannot leak. The worker installs the ambient
+properties on a clone and restores the original properties, locale and zone in finally.
+Timeout or failure of the pipe kills the worker. The next request starts a new JVM.
+
+For format 2, the worker initializes the target and declaring classes before writing
+any named static fields. It restores them from the same object table as the receiver
+and arguments, and recaptures those fields in the same graph walk before and after
+the call. Paths use binary class names, e.g. `after/static shop.Shop.cache[3].value`.
+Missing, duplicate, non-static, final or platform fields and inconsistent field lists
+across the recording and neighbour yield NOT_COMPARABLE. Only named fields are restored.
+Other application statics retain their fresh initial values.
+
+## Crossing coverage
+
+The worker expands overloaded methods against the running JDK and checks virtual
+receivers for matching implementations. This lets a call through InputStream
+distinguish a file stream from a byte array stream. A catalogue match is never
+retried against the live implementation. For a few public JDK entry points the
+recorder sees lower-level interactions. The following rewrites model JDK 17 and 21.
+
+| Application call | Replay |
+| --- | --- |
+| `new Date()` | Pass the recorded `System.currentTimeMillis()` to `Date(long)`. |
+| `new Random()` | XOR the recorded `Random.seedUniquifier()` and `System.nanoTime()` and use `Random(long)`. |
+| `Instant.now()` | Return the recorded `Clock.currentInstant()`. |
+| Other java.time `now` factories | Resolve the explicit or ambient zone and use the recorded system clock instant in a fixed clock. Already fixed clocks can run directly. |
+| FileInputStream, FileOutputStream and RandomAccessFile constructors | Refuse all overloads before invoking the constructor. A recorded graph cannot safely recreate the operating system resource. |
+
+Unsupported constructor calls, including direct construction of catalogue handle
+classes, fail at the call site even if the application catches the exception.
+The worker conservatively refuses unsupported clock implementations and potentially
+crossing method references. A rejected method reference can prevent the entire
+class from loading. Arbitrary transitive calls inside unmodified JDK code are
+outside these rewrites.
 
 During class definition, Byte Buddy's packaged ASM rewrites matching application
 invoke instructions to invokedynamic with the same stack effect. The bootstrap binds

@@ -34,6 +34,8 @@ final class Invocation {
     Object[] roots = restore.roots(before, statics);
     if ((roots[0] == null) != (method.isConstructor() || Modifier.isStatic(target.getModifiers())))
       throw new IllegalArgumentException("Invalid receiver");
+    if (roots[0] != null && Catalogue.resolve(method, roots[0].getClass()) != null)
+      throw new IllegalArgumentException("Target implements a boundary " + method);
     if (!CanonicalForm.equivalent(before, new ReflectiveCapture().capture(types, roots, statics)))
       throw new IllegalArgumentException("Cannot reconstruct before");
     Object[] args = Arrays.copyOfRange(roots, 1, roots.length);

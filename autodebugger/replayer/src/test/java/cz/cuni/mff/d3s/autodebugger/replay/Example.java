@@ -88,7 +88,12 @@ final class Example {
 
   static int hiddenWrite(String marker) {
     try {
-      if (!recording) java.nio.file.Files.writeString(java.nio.file.Path.of(marker), "unexpected");
+      if (!recording) {
+        var path = java.nio.file.Path.of(marker);
+        try (var output = path.getFileSystem().provider().newOutputStream(path)) {
+          output.write(1);
+        }
+      }
     } catch (IOException | SecurityException ignored) {
       return 1;
     }
