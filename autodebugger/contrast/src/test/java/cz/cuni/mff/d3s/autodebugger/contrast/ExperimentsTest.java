@@ -1,259 +1,27 @@
 package cz.cuni.mff.d3s.autodebugger.contrast;
 
 import static cz.cuni.mff.d3s.autodebugger.contrast.Calls.*;
+import static cz.cuni.mff.d3s.autodebugger.contrast.CheckoutCases.*;
+import static cz.cuni.mff.d3s.autodebugger.contrast.CheckoutProgram.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Limits;
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Status;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
-import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
-import cz.cuni.mff.d3s.autodebugger.trace.Interaction;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
-import cz.cuni.mff.d3s.autodebugger.trace.PrimitiveType;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
-import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /** Small checkout regressions. All methods run on freshly reconstructed Java objects. */
 class ExperimentsTest {
-  private record Policy(boolean eligible) {}
-
-  private record Order(
-      int id,
-      int customer,
-      int warehouse,
-      int sku,
-      int cents,
-      int zone,
-      int packSize,
-      Policy policy) {}
-
-  private interface Checkout {
-    int run(Order order, int[] picked, int[] reserved);
-  }
-
-  // The cache was warmed in zone zero. Its key omits zone.
-  private static int shipping(Order order, int[] picked, int[] reserved) {
-    Map<Integer, Integer> cache = Map.of(7, 300);
-    return cache.getOrDefault(order.sku(), order.zone() == 0 ? 300 : 500);
-  }
-
-  private static int tax(Order order, int[] picked, int[] reserved) {
-    if (order.customer() == 0) return 0; // Tax-exempt account.
-    return order.cents() / 100 * 10; // Loses the fractional dollar before rounding 10% tax.
-  }
-
-  private static int first(Order order, int[] picked, int[] reserved) {
-    return picked[0]; // Missing empty-cart guard.
-  }
-
-  private static int copy(Order order, int[] picked, int[] reserved) {
-    Arrays.fill(reserved, 0);
-    System.arraycopy(picked, 0, reserved, 0, picked.length);
-    return reserved[0];
-  }
-
-  private static int discount(Order order, int[] picked, int[] reserved) {
-    return order.policy().eligible() ? 10 : 0; // Stale cached eligibility for loyalty members.
-  }
-
-  private static int handling(Order order, int[] picked, int[] reserved) {
-    int[] fees = {2, 0, 0};
-    return fees[order.zone()] + picked[0] / order.packSize(); // Unknown zone and zero pack size.
-  }
-
-  private static final ThreadLocal<Integer> CLOCK = ThreadLocal.withInitial(() -> 0);
-
-  private static int now() {
-    return CLOCK.get();
-  }
-
-  private static int promotion(Order order, int[] picked, int[] reserved) {
-    return now() < 100 ? 10 : 0; // Last eligible second should be inclusive.
-  }
-
-  private record Case(String name, Checkout checkout, int expected, Set<String> paths) {}
-
-  private static final Judgement TAX_REFERENCE =
-      Judgement.agreesWith(
-          before -> {
-            Order order = Input.restore(before).order;
-            return result(order.customer() == 0 ? 0 : (order.cents() + 5) / 10);
-          });
-  private static final Case TAX = new Case("tax", ExperimentsTest::tax, 10, Set.of("arg[0].cents"));
-  private static final Case EMPTY =
-      new Case("first", ExperimentsTest::first, 0, Set.of("arg[1][0]"));
-  private static final List<Case> CASES =
-      List.of(
-          new Case("shipping", ExperimentsTest::shipping, 500, Set.of("arg[0].sku")),
-          TAX,
-          EMPTY,
-          new Case("copy", ExperimentsTest::copy, 8, Set.of("arg[2]")),
-          new Case("discount", ExperimentsTest::discount, 10, Set.of("arg[0].policy.eligible")),
-          new Case(
-              "handling", ExperimentsTest::handling, 0, Set.of("arg[0].zone", "arg[0].packSize")),
-          new Case("promotion", ExperimentsTest::promotion, 10, Set.of()));
-
-  private static final Snapshot STATIC = new Snapshot(List.of(), List.of(new Value.Null()));
-  private static final MethodRef TIME =
-      new MethodRef(ExperimentsTest.class.getName(), "now", "()I");
-
-  private static final class Input {
-    private final Order order;
-    private final int[] picked;
-    private final int[] reserved;
-
-    Input(Order order, int[] picked, int[] reserved) {
-      this.order = order;
-      this.picked = picked;
-      this.reserved = reserved;
-    }
-
-    Snapshot snapshot() {
-      List<HeapNode> nodes = new ArrayList<>();
-      String type = Order.class.getName();
-      nodes.add(
-          new HeapNode.Instance(
-              type,
-              List.of(
-                  new HeapNode.Field(type, "id", number(order.id())),
-                  new HeapNode.Field(type, "customer", number(order.customer())),
-                  new HeapNode.Field(type, "warehouse", number(order.warehouse())),
-                  new HeapNode.Field(type, "sku", number(order.sku())),
-                  new HeapNode.Field(type, "cents", number(order.cents())),
-                  new HeapNode.Field(type, "zone", number(order.zone())),
-                  new HeapNode.Field(type, "packSize", number(order.packSize())),
-                  new HeapNode.Field(type, "policy", new Value.Ref(1)))));
-      String policy = Policy.class.getName();
-      nodes.add(
-          new HeapNode.Instance(
-              policy,
-              List.of(
-                  new HeapNode.Field(
-                      policy,
-                      "eligible",
-                      new Value.Primitive(
-                          PrimitiveType.BOOLEAN, order.policy().eligible() ? 1 : 0)))));
-      nodes.add(array(picked));
-      if (picked != reserved) nodes.add(array(reserved));
-      return new Snapshot(
-          nodes,
-          List.of(
-              new Value.Null(),
-              new Value.Ref(0),
-              new Value.Ref(2),
-              new Value.Ref(picked == reserved ? 2 : 3)));
-    }
-
-    private static HeapNode.Array array(int[] values) {
-      List<Value> elements = new ArrayList<>();
-      for (int value : values) elements.add(number(value));
-      return new HeapNode.Array("[I", elements);
-    }
-
-    static Input restore(Snapshot s) {
-      List<Value> f = Snapshot.references(node(s, s.roots().get(1)));
-      Policy p = new Policy(integer(Snapshot.references(node(s, f.get(7))).get(0)) != 0);
-      Order order =
-          new Order(
-              integer(f.get(0)),
-              integer(f.get(1)),
-              integer(f.get(2)),
-              integer(f.get(3)),
-              integer(f.get(4)),
-              integer(f.get(5)),
-              integer(f.get(6)),
-              p);
-      Value x = s.roots().get(2);
-      Value y = s.roots().get(3);
-      int[] picked = decode(node(s, x));
-      return new Input(order, picked, x.equals(y) ? picked : decode(node(s, y)));
-    }
-
-    private static HeapNode node(Snapshot s, Value value) {
-      return s.nodes().get(((Value.Ref) value).node());
-    }
-
-    private static int[] decode(HeapNode node) {
-      return Snapshot.references(node).stream().mapToInt(ExperimentsTest::integer).toArray();
-    }
-  }
-
-  private static int integer(Value value) {
-    return (int) ((Value.Primitive) value).bits();
-  }
-
-  private static Outcome execute(Case scenario, Input input, List<Interaction> tape) {
-    try {
-      if (!tape.isEmpty()) {
-        Outcome.Returned time = (Outcome.Returned) tape.get(0).outcome();
-        CLOCK.set(integer(time.result().roots().get(0)));
-      }
-      return result(scenario.checkout().run(input.order, input.picked, input.reserved));
-    } catch (ArithmeticException | ArrayIndexOutOfBoundsException error) {
-      String type = error.getClass().getName();
-      return new Outcome.Threw(
-          type,
-          new Snapshot(List.of(new HeapNode.Instance(type, List.of())), List.of(new Value.Ref(0))));
-    } finally {
-      CLOCK.remove();
-    }
-  }
-
-  private static CallRecord record(Case scenario, int id, Random random) {
-    boolean fail = id == 0;
-    String name = scenario.name();
-    Order order =
-        new Order(
-            id,
-            random.nextInt(1, 5000),
-            random.nextInt(1, 50),
-            fail ? 7 : random.nextInt(8, 100),
-            fail ? 99 : random.nextInt(100, 105),
-            fail && name.equals("handling") ? -1 : random.nextInt(1, 3),
-            fail ? 0 : random.nextInt(2, 20),
-            new Policy(!fail));
-    int[] picked =
-        fail && name.equals("first") ? new int[0] : new int[] {name.equals("copy") ? 8 : 0};
-    int[] reserved = fail && name.equals("copy") ? picked : picked.clone();
-    Input input = new Input(order, picked, reserved);
-    Snapshot before = input.snapshot();
-    List<Interaction> tape =
-        name.equals("promotion")
-            ? List.of(
-                new Interaction(
-                    TIME, STATIC, result(fail ? 100 : random.nextInt(90)), STATIC, List.of()))
-            : List.of();
-    Outcome outcome = execute(scenario, input, tape);
-    MethodRef method =
-        new MethodRef(
-            ExperimentsTest.class.getName(), name, "(" + Order.class.descriptorString() + "[I[I)I");
-    return call(id, method, before, outcome, tape, input.snapshot());
-  }
-
-  private static Replay adapter(Case scenario) {
-    return changed -> {
-      List<Interaction> tape = changed.interactions();
-      if (scenario.name().equals("promotion")) {
-        if (tape.size() != 1
-            || !tape.get(0).method().equals(TIME)
-            || !tape.get(0).arguments().equals(STATIC))
-          return new Replay.NotComparable("clock crossing changed");
-      } else if (!tape.isEmpty()) return new Replay.NotComparable("unused tape");
-      return new Replay.Observed(execute(scenario, Input.restore(changed.before()), tape));
-    };
-  }
-
   private record Count(int replays, boolean hit) {}
 
   private static Count naive(CallRecord source, CallRecord donor, Judgement target, Replay replay) {
@@ -403,7 +171,7 @@ class ExperimentsTest {
             new int[] {0});
     MethodRef method =
         new MethodRef(
-            ExperimentsTest.class.getName(),
+            CheckoutProgram.class.getName(),
             "tax",
             "(" + Order.class.descriptorString() + "[I[I)I");
     Snapshot before = input.snapshot();

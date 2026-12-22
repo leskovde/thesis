@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Origin;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
+import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.util.ArrayList;
@@ -20,7 +21,7 @@ class NeighbourProperties {
     Snapshot graph = DifferenceProperties.graph(new Random(seed));
     List<Value> roots = new ArrayList<>(graph.roots());
     roots.add(0, new Value.Null());
-    CallRecord source = call(1, new Snapshot(graph.nodes(), roots), result(0));
+    CallRecord source = call(1, new Snapshot(graph.nodes(), roots, graph.statics()), result(0));
     List<Neighbours.Neighbour> neighbours = Neighbours.generate(source, List.of(), seed).toList();
     assertEquals(neighbours, Neighbours.generate(source, List.of(), seed).toList());
     for (Neighbours.Neighbour n : neighbours) {
@@ -56,6 +57,42 @@ class NeighbourProperties {
       assertEquals(recording.isEmpty() ? Origin.INVENTED : Origin.OBSERVED_VALUE, best.origin());
       assertEquals("arg[0]", best.edits().get(0).path());
       if (!recording.isEmpty()) assertEquals(2, found.trials().size());
+    }
+  }
+
+  @Example
+  void staticOnlyChangePreservesAliasAndUsesAQualifiedPath() {
+    Value.Ref self = new Value.Ref(0);
+    List<HeapNode> nodes = List.of(new HeapNode.Array("A", List.of(self)));
+    List<Value> roots = List.of(new Value.Null(), self);
+    Snapshot.StaticField alias = new Snapshot.StaticField("B", "value", self);
+    Snapshot before =
+        new Snapshot(
+            nodes, roots, List.of(alias, new Snapshot.StaticField("A", "value", number(1))));
+    Snapshot after =
+        new Snapshot(
+            nodes, roots, List.of(alias, new Snapshot.StaticField("A", "value", number(2))));
+    Snapshot missing = new Snapshot(nodes, roots, List.of(alias));
+    assertEquals(1, Donors.distance(before, after));
+    assertEquals(1, Donors.distance(before, missing));
+    CallRecord source = call(1, before, result(0));
+    CallRecord donor = call(2, after, result(1));
+    assertTrue(
+        Donors.nearest(
+                source,
+                List.of(call(3, missing, result(1))),
+                Judgement.outcome(result(1)::equals),
+                1,
+                10)
+            .isEmpty());
+    for (List<CallRecord> recording : List.of(List.of(donor), List.<CallRecord>of())) {
+      Neighbours.Neighbour n =
+          Neighbours.generate(source, recording, 3)
+              .filter(candidate -> candidate.before().equals(after))
+              .findFirst()
+              .orElseThrow();
+      assertEquals("static[A::value]", n.edit().path());
+      assertEquals(recording.isEmpty() ? Origin.INVENTED : Origin.OBSERVED_VALUE, n.origin());
     }
   }
 }

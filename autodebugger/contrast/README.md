@@ -103,6 +103,11 @@ changes. Its recorded outcome and after-state are historical. The adapter runs e
 in isolation and supplies that record's crossing responses and effects in order, only
 for identical methods and canonically equal arguments. Changed, extra, missing or incomplete
 crossings yield `Replay.NotComparable` with a reason. No real external effects are allowed.
+This is the STRICT policy, required for unchanged baselines and controls. The optional
+MATCH_RECORDED policy for interventions allows unused crossings and reordering across
+distinct argument keys, preserving FIFO within keys (per method for parameterless
+calls). The policy travels with every success and failure. Relaxed findings are conditional
+on that policy and cannot serve as evidence of strict reproduction.
 The module supplies the port. The in-process checkout adapter is test-only.
 
 ## Reproduction
@@ -111,17 +116,18 @@ From the Auto-Debugger root run `./gradlew spotlessApply check --console=plain` 
 `ExperimentsTest` prints counts in its Gradle test XML. Each case uses seed 71, 500 passing
 records, one failure, the nearest donor and a 100-replay limit. All strategies count the
 baseline. Singleton search takes edits in plan order and stops at the first hit.
+Fields follow the alphabetical layout required by the replayer, which affects search order.
 The hybrid tries singletons first for plans of at most eight edits, then partitions
 with cached singleton observations. These counts exclude follow-up specificity trials.
 
 | Checkout case | Edits | Search | Singleton | Hybrid | Observed trigger |
 |---|---:|---:|---:|---:|---|
-| Shipping cache | 6 | 7 | 4 | 4 | `arg[0].sku` selects a cache entry from the wrong zone |
-| Tax truncation | 6 | 5 | 5 | 5 | `arg[0].cents` crosses a dollar boundary |
+| Shipping cache | 6 | 7 | 6 | 6 | `arg[0].sku` selects a cache entry from the wrong zone |
+| Tax truncation | 6 | 4 | 2 | 2 | `arg[0].cents` crosses a dollar boundary |
 | Empty cart | 8 | 7 | 7 | 7 | `arg[1][0]` inserted |
 | Aliased buffers | 7 | 4 | 2 | 2 | `arg[2]` separated from the source array |
 | Stale eligibility | 6 | 8 | 7 | 7 | `arg[0].policy.eligible` |
-| Handling fees | 7 | 13 | 8, no hit | 16 | Both `arg[0].zone` and `arg[0].packSize` |
+| Handling fees | 7 | 14 | 8, no hit | 17 | Both `arg[0].zone` and `arg[0].packSize` |
 | Expired promotion | 6 | 20, no hit | 7, no hit | 20, no hit | Only the fixed clock crossing affects the result |
 
 Specificity added two replays each for tax and stale eligibility, both REVERSED.
@@ -129,7 +135,42 @@ Shipping had no eligible control among the first 16. The structural and two-edit
 cases remained FORWARD_ONLY. The clock case had strength NONE.
 
 The hybrid saved three replays overall (61 versus 64) but increased the two-fault
-case from 13 to 16. It remains a test-only comparison. With a 13-replay budget,
+case from 14 to 17. It remains a test-only comparison. With a 14-replay budget,
 those extra probes could cost a minimality certificate. These small examples test behaviour. They show no replay-count advantage on singleton causes.
 The independent handling faults need two changes. The promotion case checks that a donor's
-clock cannot leak into a trial. No production JVM isolation or field performance was measured.
+clock cannot leak into a trial. See [experiment](../experiment/README.md) for the child JVM comparison.
+
+Static fields use `static[declaring.Class::name]` paths and share the argument graph.
+Matching and distance merge the two sorted sets by qualified name. A missing field
+costs one mismatch, as does a changed field value. Difference represents changes of
+recording coverage explicitly. Only donors with the same captured field names can
+supply a plan. Neighbours never insert or delete a static entry point.
+
+## Portable transcripts
+
+[ADCE v1](../experiment/README.md#portable-evidence) records the source, same-method
+recording, declarative judgement, limits, ordered trials and claims. Use its origin table
+to determine the plan and replay context. Plan order for independent implementations is
+as follows.
+
+1. Canonicalise both snapshots. Pair positional roots first, then static fields by
+   qualified name. Expand compatible node pairs in breadth-first discovery order.
+   Accept a pair of references only when both nodes are still unmatched, kinds and
+   runtime types agree and instance field layouts agree in order and qualified name.
+   For leaves other than text require identical contents. Walk instance fields in order,
+   arrays by index and map entries in iteration order, key before value.
+2. For unequal sequence lengths preserve the longest equal suffix using raw canonical
+   values (whole entry pairs for maps), align the remaining prefix by position and
+   insert or delete the excess just before the suffix. Equal lengths align by position.
+   For static fields merge by sorted class and name. Only aligned slots can match nodes.
+3. Translate matched donor references to source IDs. Append all unmatched donor nodes
+   in canonical donor order with their edges translated through this same mapping.
+   Walk pairs again in the same order. Emit one edit per changed slot, whole map entry
+   or changed text node after translation. Emit inserted and deleted slots individually.
+   No separate edits are emitted inside imports. For a selected subset, splice against
+   original positions, retain all other source contents, then canonicalise.
+4. Root paths are `receiver` or `arg[i]` with the receiver excluded from argument
+   numbering. Static paths are `static[Class::field]`. Append `.field` for direct fields
+   or `.DeclaringClass::field` for inherited fields. Append `[i]` for arrays and entries,
+   then `.key` or `.value` when following an entry edge. Use the first matched path
+   for shared nodes. Plan indices identify edits even if display paths coincide.
