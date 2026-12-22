@@ -94,13 +94,19 @@ reads:
 * entering one of its methods, which JDK code may do
 * giving JDK code an array that holds it, or running the equals, hashCode or toString that the
   compiler generates for a record that holds it
+* giving anything that leads to it, even through application fields or new objects, to JDK code that
+  follows references by itself: `ObjectOutputStream` and its relatives, `Arrays.deepToString`,
+  functions of an `AtomicReferenceFieldUpdater`
+* making a function of a JDK method that reads arrays, such as `Arrays::stream`, while application
+  code could reach an array that holds one: nobody sees what the JDK calls it with
 * a crossing whose record has a gap in the arguments, the answer or the state after
 
 Loading is already a read because afterwards nothing distinguishes a harmless use from a harmful one
 without checking every instruction. So these end a replay that could have continued, never the other
 way round: passing a gap along, comparing it with `==`, `instanceof`. `instanceof` would be safe for
 a stand-in of the recorded class, but not for a proxy, and almost always a use follows. A null check
-directly after the load reads nothing: the record says that there is an object.
+directly after the load reads nothing: the record says that there is an object. A
+missing static may be null, so any read of it ends the replay, even for a null check.
 
 No check runs inside JDK code. A JDK object that leads to an unsaved object through JDK objects,
 arrays or fields that a JDK superclass declares is therefore a gap itself, and so is a JDK object
@@ -134,9 +140,9 @@ an unread JDK object that the recorder did save must still equal those in the re
 * The level of a logger. Loggers are known by name only.
 * Mutable fields of an enum constant reached by `valueOf` or `values` of the JDK, without a static
   read or a snapshot that shows it.
-* JDK code that reads private fields by itself (serialisation) and `sun.misc.Unsafe`.
-* An array with a gap given to a method that an application class inherits from the JDK. Calls are
-  recognised by the class they name.
+* `sun.misc.Unsafe`, and JDK code not listed above that reads private fields by itself.
+* An array with a gap given to a method that an application class inherits from the JDK, such as
+  `writeObject` of its own `ObjectOutputStream`. Calls are recognised by the class they name.
 * Two gaps of one type that swap places. Snapshots do not say which is which.
 * An application static that the call writes and the record does not list. Nothing compares it.
 * An initialiser that first runs during the replay may change recorded state that it changed long
@@ -146,8 +152,13 @@ an unread JDK object that the recorder did save must still equal those in the re
 
 An object held by a static final field is reduced to its name only if the holder belongs to the
 platform, or it is stateless, a logger or an empty array. Otherwise its contents are captured, as
-in the recorder, so a replay cannot miss a change to it. The common ForkJoinPool is refused,
-because its name would hide its mutable parallelism.
+in the recorder, so a replay cannot miss a change to it. JDK constants with state of their own are
+gaps, also as in the recorder: every ForkJoinPool, `System.in`, a replaced `System.out` or
+`System.err`, and a file system of the application.
+
+`List.of(x)` and `Set.of(x)` mark their empty second slot with one particular object. Recordings
+show it as a plain `Object`, so a plain `Object` that is used nowhere else is taken for that mark. A
+`List.of(x, new Object())` would be restored with one element.
 
 ## Crossing coverage
 
@@ -219,8 +230,10 @@ model and is a gap. Lambdas created within the replay can execute, but a state a
 outcome that holds one yields NOT_COMPARABLE.
 
 `Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
-without it, and the worker fixes its own, so replays repeat. Until the recorder saves the two
-values (`ImmutableCollections.SALT32L` and `REVERSE`), a method that iterates over one can diverge.
+without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in another order than the recorded one, or nobody can tell,
+only a result equal to the recorded one counts: anything else, and every result for a changed state,
+is NOT_COMPARABLE. This needs the recorder to save `ImmutableCollections.SALT32L` and `REVERSE`. A
+collection that the method itself creates is not covered: a loop over it can still diverge.
 
 REPRODUCED requires both equivalent outcomes and equivalent after graphs using
 CanonicalForm. Differences use breadth-first paths, including alias and cycle changes.
