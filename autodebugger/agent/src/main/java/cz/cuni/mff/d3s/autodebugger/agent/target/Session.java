@@ -6,6 +6,7 @@ import cz.cuni.mff.d3s.autodebugger.agent.ProbeReport;
 import cz.cuni.mff.d3s.autodebugger.agent.RecorderConfig;
 import cz.cuni.mff.d3s.autodebugger.agent.SessionSummary;
 import cz.cuni.mff.d3s.autodebugger.agent.boot.Bridge;
+import cz.cuni.mff.d3s.autodebugger.agent.capture.GraphCapture;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.MemoryAccess;
 import cz.cuni.mff.d3s.autodebugger.boundary.JdkBoundary;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -30,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 final class Session implements Weaver.Listener {
   private static final int BATCH = 200;
   private static final long EXIT_MILLIS = 5_000;
+  private static final long SECOND_LOOK_NANOS = 1_000_000_000;
 
   private final Instrumentation instrumentation;
   private final Outbox outbox;
@@ -55,6 +58,11 @@ final class Session implements Weaver.Listener {
   /** Classes already examined for implementing boundary interfaces. */
   private final Set<Class<?>> examined = new HashSet<>();
 
+  /** Used by the writer's thread only. */
+  private boolean isSecondLookDue;
+
+  private long secondLook;
+
   private boolean isOver;
 
   private Session(Instrumentation instrumentation, RecorderConfig config, boolean attached) {
@@ -79,7 +87,8 @@ final class Session implements Weaver.Listener {
             TraceFile.VERSION,
             System.getProperty("java.vm.name") + " " + System.getProperty("java.runtime.version"),
             ProcessHandle.current().pid(),
-            attached),
+            attached,
+            Optional.of(GraphCapture.immutableOrder())),
         () -> {});
     writer.start();
   }
@@ -90,7 +99,6 @@ final class Session implements Weaver.Listener {
     Session session = new Session(instrumentation, config, attached);
     try {
       Runtime.getRuntime().addShutdownHook(session.exitHook);
-      instrumentation.addTransformer(session.weaver, /* canRetransform= */ true);
       session.instrumentCrossings();
       session.captureStatics(config.statics());
       return new Started(session, session.install(config.probes()));
@@ -124,6 +132,7 @@ final class Session implements Weaver.Listener {
           waiting.add(pattern);
         }
         for (Class<?> target : targets) {
+          weaver.consider(target);
           accepted.addAll(instrument(target));
         }
       }
@@ -298,8 +307,11 @@ final class Session implements Weaver.Listener {
   // ---------------------------------------------------------------- crossings
 
   private void instrumentCrossings() {
+    // Held from before the first class can be noticed. Otherwise catchUp could take every loaded
+    // class for a late one and declare losses that never happened.
     changing.lock();
     try {
+      instrumentation.addTransformer(weaver, /* canRetransform= */ true);
       Set<String> callers = Set.copyOf(JdkBoundary.callersOfNatives());
       List<Class<?>> targets =
           loaded(
@@ -338,15 +350,21 @@ final class Session implements Weaver.Listener {
 
   /**
    * Finds classes that implement a boundary interface only through a supertype that was unknown
-   * when they were loaded. Runs on the writer's thread and gives way to any request.
+   * when they were loaded, and classes that a request missed because they were just being loaded.
+   * Runs on the writer's thread and gives way to any request.
    */
   private void catchUp() {
-    if (!weaver.takeSawNewClass() || !changing.tryLock()) {
+    // The lock comes first: a note about a new class that is taken must be acted on.
+    if (!changing.tryLock()) {
       return;
     }
     try {
-      if (isOver) {
+      if (isOver || !shouldLook()) {
         return;
+      }
+      for (Class<?> missed : loaded(weaver::isMissed)) {
+        weaver.consider(missed);
+        instrument(missed).forEach(this::arm);
       }
       watchSuperclasses();
       List<Class<?>> late =
@@ -355,14 +373,35 @@ final class Session implements Weaver.Listener {
         weaver.crossings().noteLoaded(type);
         if (!weaver.changedClasses().contains(type.getName())) {
           instrumentTogether(List.of(type));
-          failed(
-              Weaver.anyMethod(type.getName()),
-              "crossings made here before this point were not recorded");
+          // Before the first probe there was no call that could have lost them.
+          if (!allProbes.isEmpty()) {
+            failed(
+                Weaver.anyMethod(type.getName()),
+                "crossings made here before this point were not recorded");
+          }
         }
       }
     } finally {
       changing.unlock();
     }
+  }
+
+  /**
+   * True after a class was loaded, and once more a little later: the JVM announces a class before
+   * it lists it as loaded, so the first look can come too early.
+   */
+  private boolean shouldLook() {
+    long now = System.nanoTime();
+    if (weaver.takeSawNewClass()) {
+      isSecondLookDue = true;
+      secondLook = now + SECOND_LOOK_NANOS;
+      return true;
+    }
+    if (isSecondLookDue && now - secondLook >= 0) {
+      isSecondLookDue = false;
+      return true;
+    }
+    return false;
   }
 
   private static boolean isApplication(@Nullable ClassLoader loader) {
@@ -384,16 +423,22 @@ final class Session implements Weaver.Listener {
       List<Outbox.Item> unfinished = stopRecording();
       weaver.startRestoring();
       Set<String> changed = weaver.changedClasses();
-      List<Class<?>> targets = loaded(type -> changed.contains(type.getName()));
-      Throwable together = retransform(targets);
       List<String> problems = new ArrayList<>();
       Set<String> unrestored = new HashSet<>();
-      for (Class<?> target : targets) {
-        Throwable problem = together == null ? null : retransform(List.of(target));
-        String difference = weaver.restorationProblem(target.getName());
-        if (problem != null || difference != null) {
-          unrestored.add(target.getName());
-          problems.add(target.getName() + ": " + (problem == null ? difference : problem));
+      Set<Class<?>> visited = new HashSet<>();
+      // Again until nothing is new, for classes that were being loaded with probes all the while.
+      for (List<Class<?>> targets = changedAndNotIn(visited, changed);
+          !targets.isEmpty();
+          targets = changedAndNotIn(visited, changed)) {
+        visited.addAll(targets);
+        Throwable together = retransform(targets);
+        for (Class<?> target : targets) {
+          Throwable problem = together == null ? null : retransform(List.of(target));
+          String difference = weaver.restorationProblem(target.getName());
+          if (problem != null || difference != null) {
+            unrestored.add(target.getName());
+            problems.add(target.getName() + ": " + (problem == null ? difference : problem));
+          }
         }
       }
       instrumentation.removeTransformer(weaver);
@@ -409,10 +454,14 @@ final class Session implements Weaver.Listener {
         problems.add("trace is incomplete: " + failure);
       }
       return new SessionSummary(
-          writer.recorded(), writer.dropped(), targets.size() - unrestored.size(), problems);
+          writer.recorded(), writer.dropped(), visited.size() - unrestored.size(), problems);
     } finally {
       changing.unlock();
     }
+  }
+
+  private List<Class<?>> changedAndNotIn(Set<Class<?>> visited, Set<String> changed) {
+    return loaded(type -> changed.contains(type.getName()) && !visited.contains(type));
   }
 
   /** Runs as the JVM exits: completes the trace, but leaves the bytecode as it is. */

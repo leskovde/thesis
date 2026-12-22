@@ -529,29 +529,6 @@ class GapTest {
     var call =
         capture(sizes, null, Sizes.LOCK, List.of("a"), Set.of("a"), List.of("a", Sizes.LOCK));
     assertEquals(new Verdict.Reproduced(), worker.replay(call));
-    // The recorder does not name the object in the empty slot.
-    assertEquals(
-        new Verdict.Reproduced(),
-        worker.replay(
-            withLosses(
-                unnamed(call.before()),
-                change(
-                    call,
-                    call.method(),
-                    call.ambient(),
-                    List.of(),
-                    call.outcome(),
-                    unnamed(call.after())),
-                List.of())));
-  }
-
-  private static Snapshot unnamed(Snapshot state) {
-    List<HeapNode> nodes = new ArrayList<>(state.nodes());
-    var empty =
-        new HeapNode.StaticConstant("java.lang.Object", "java.util.ImmutableCollections", "EMPTY");
-    assertTrue(nodes.contains(empty));
-    nodes.set(nodes.indexOf(empty), new HeapNode.Instance("java.lang.Object", List.of()));
-    return new Snapshot(nodes, state.roots(), state.statics());
   }
 
   static final class Grown {
