@@ -109,7 +109,7 @@ class UnusualProgramsTest {
     assertEquals(2, ((HeapNode.Hashed) saved.field("fixed").node()).entries().size());
     assertEquals(3, ((HeapNode.Hashed) saved.field("fixedSet").node()).entries().size());
     assertEquals("b", saved.field("tree").field("root").field("key").text());
-    assertTrue(saved.field("empty").node() instanceof HeapNode.StaticConstant);
+    assertEquals("java.util.Collections$EmptyList", saved.field("empty").node().type());
     assertEquals("2", saved.field("point").field("next").field("x").text());
     assertEquals("[[1, 2], null, [3]]", saved.field("nested").text());
     assertEquals(0xd800, saved.field("chars").at(1).bits());

@@ -93,9 +93,7 @@ final class Truth {
         outcome = built.field(ACCOUNT, "balance").text() + " " + outcome;
       }
     } else {
-      // The object exists only if super() had returned before the exception.
-      boolean isBuilt = outcome.startsWith("after super");
-      assertEquals(!isBuilt, View.root(call.after(), 0).isNull());
+      assertTrue(View.root(call.after(), 0).isNull(), "nothing was constructed");
     }
     return join(isShort ? "savings" : "savings2", Math.abs(seq), "", outcome, "");
   }

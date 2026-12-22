@@ -49,6 +49,25 @@ then `add PATTERN`, `remove PATTERN` or `detach` on standard input. From the sta
 - A pattern that never matched anything ends as `ProbeFailed`, with `(*)` as descriptor if none
   was given.
 
+- After a constructor that threw, the receiver is null, also when a part of the object exists.
+- A constructor that runs as the `super(...)` of another has the subclass object as its receiver.
+
+## Replaying a recording
+
+`ReplayTest` records with the agent and replays with `replayer`; `Reproduced` requires that both
+copies of the state before and after agree on every node. Recordings that do not replay today:
+
+- `Map.of`, `Set.of`, `Hashtable` and `IdentityHashMap` are saved as `Hashed`, because their layout
+  depends on hash codes or a salt of the JVM. The replayer cannot fill them yet.
+- `Date`, `Pattern` and `Path` need packages that the replay worker does not open.
+- The capacity of a hash container is not in the model. A container that was not grown by
+  insertion from empty (a copy, or one with a chosen size) can be refused because its order differs,
+  or, when the call makes it grow, **diverge although the program behaves the same**.
+- The contents of a `static final` JDK collection are recorded, but the replayer does not refill it.
+- A constructor recorded as the `super(...)` of another diverges, since replay makes an object of
+  its own class.
+- Anything that reaches a lambda or a handle such as a connection is incomplete.
+
 ## Limits
 
 - **Java 11**: attaching is refused before anything is loaded. Supporting it needs class files of
