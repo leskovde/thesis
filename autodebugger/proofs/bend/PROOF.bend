@@ -1,5 +1,6 @@
 import Base
 import ./LAWS.bend as Laws
+import ./lemmas.bend as L
 import ./graph.bend as G
 import ./canonical.bend as C
 import ./covering.bend as V
@@ -17,6 +18,8 @@ import ./evidencing.bend as D
 import ./gaps.bend as U
 import ./gapping.bend as W
 import ./stripping.bend as K
+import ./joining.bend as J
+import ./contrasting.bend as X
 
 # The proof of every law. The work is in the imported files.
 
@@ -110,14 +113,29 @@ def Laws.reproduced_means_same_outcome(replay_fuel, fuel, p, m, args, h, w, wf, 
   same_outcome(r, args, P.rerun(replay_fuel, p, P.record(m, args, h, r)), G.roots(P.start(P.record(m, args, h, r))),
     Y.reproduced_true(replay_fuel, fuel, p, m, args, h, w, wf, verdict))
 
-def Laws.replays_never_disagree(fuel1, fuel2, p, k, g, a, b, first, second):
-  D.never_disagree(fuel1, fuel2, p, k, g, a, b, first, second)
+def Laws.replay_shows_the_program(gaps, fuel, p, k, g, b, shown, f, fits):
+  J.really_same(gaps, fuel, p, k, g, b, f, fits, shown)
 
-def Laws.accepted_claims_hold(claim, trials, judge, versions, happened, classified, accepted):
-  D.accepted(claim, trials, judge, versions, happened, classified, accepted)
+def Laws.true_state_fits_the_record(m, args, h, outcome, wf):
+  J.true_start(m, args, h, outcome, wf)
 
-def Laws.rerun_trials_happened(trials, fuel, versions, confirmed):
-  D.rerun_true(trials, fuel, versions, confirmed)
+def Laws.replays_never_disagree(gaps1, gaps2, fuel1, fuel2, p, k, g, h, same, a, b, first, second):
+  +j = E.again(gaps1, fuel1, p, k, g)
+  +wf = L.both_l(G.well_formed(g), G.both(E.usable(gaps1, j), E.same_questions(j, k)), J.shows_ok(gaps1, fuel1, p, k, g, a, first))
+  J.never_disagree(gaps1, gaps2, fuel1, fuel2, p, k, g, h, a, b, g, (wf, {==}), (wf, same), first, second)
+
+def Laws.accepted_claims_hold(claim, gaps, trials, judge, shows, versions, happened, classified, accepted):
+  D.accepted(claim, gaps, trials, judge, shows, versions, happened, classified, accepted)
+
+def Laws.rerun_trials_happened(trials, gaps, fuel, versions, confirmed):
+  D.rerun_true(trials, gaps, fuel, versions, confirmed)
+
+def Laws.accepted_claims_hold_for_the_program(claim, gaps, trials, judge, fuel, versions, confirmed, classified, accepted):
+  J.accepted_really(claim, gaps, trials, judge, fuel, versions, confirmed, classified, accepted)
+
+def Laws.every_contrast_is_excluded(changes, i, in_range, gaps, trials, judge, shows, versions, happened, classified, v, k, accepted,
+    condition, sufficient):
+  X.every_contrast(changes, i, gaps, trials, judge, shows, versions, happened, classified, v, k, accepted, in_range, condition, sufficient)
 
 def Laws.untouched_gaps_do_not_matter(fuel, code, p, env, s, t, recorded, marked, only, untouched):
   +r = U.replay(fuel, code, p, env, s)

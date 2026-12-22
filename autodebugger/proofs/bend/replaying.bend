@@ -16,19 +16,24 @@ import ./stripping.bend as K
 # Records of matched runs
 # -----------------------
 
-def capture_same(+m: List<&2, G.Link>, +h: P.Heap(), +k: P.Heap(), +vs: P.Vals(), +ws: P.Vals(), +e: L.Is(W.near(m, h, k)),
-    r: L.Is(G.same_values(m, vs, ws))) -> {P.capture(h, vs) == P.capture(k, ws) : G.Graph}:
-  W.near_form(m, P.strip(h), P.strip(k), vs, ws, K.strip_near(m, h, k, e), r)
+def capture_same(gaps: Bool, +m: List<&2, G.Link>, +h: P.Heap(), +k: P.Heap(), +vs: P.Vals(), +ws: P.Vals(),
+    +e: L.Is(W.near(m, W.visible(gaps, h), W.visible(gaps, k))), r: L.Is(G.same_values(m, vs, ws)))
+  -> {P.capture(h, vs) == P.capture(k, ws) : G.Graph}:
+  match gaps:
+    case False{}:
+      W.near_form(m, P.strip(h), P.strip(k), vs, ws, K.strip_near(m, h, k, e), r)
+    case True{}:
+      W.near_form(m, P.strip(h), P.strip(k), vs, ws, e, r)
 
-def ending_same(o: P.Out, u: P.Out, +m: List<&2, G.Link>, +h: P.Heap(), +k: P.Heap(), +e: L.Is(W.near(m, h, k)),
+def ending_same(+gaps: Bool, o: P.Out, u: P.Out, +m: List<&2, G.Link>, +h: P.Heap(), +k: P.Heap(), +e: L.Is(W.near(m, W.visible(gaps, h), W.visible(gaps, k))),
     f: L.Is(W.same_out(m, o, u))) -> {P.ending(o, h) == P.ending(u, k) : P.Ending}:
   match o u:
     case P.Returned{+v} P.Returned{+w}:
       Equal.cong(G.Graph, P.Ending, x => P.Gave{x}, P.capture(h, [v]), P.capture(k, [w]),
-        capture_same(m, h, k, [v], [w], e, W.one_value(m, v, w, f)))
+        capture_same(gaps, m, h, k, [v], [w], e, W.one_value(m, v, w, f)))
     case P.Threw{+v} P.Threw{+w}:
       Equal.cong(G.Graph, P.Ending, x => P.Raised{x}, P.capture(h, [v]), P.capture(k, [w]),
-        capture_same(m, h, k, [v], [w], e, W.one_value(m, v, w, f)))
+        capture_same(gaps, m, h, k, [v], [w], e, W.one_value(m, v, w, f)))
     case P.Unfinished{} P.Unfinished{}:
       {==}
     case P.Strayed{} P.Strayed{}:
@@ -58,21 +63,21 @@ def ending_same(o: P.Out, u: P.Out, +m: List<&2, G.Link>, +h: P.Heap(), +k: P.He
     case P.Strayed{} P.Unfinished{}:
       L.clash({P.ending(P.Strayed{}, h) == P.ending(P.Unfinished{}, k) : P.Ending}, f)
 
-def record_same(+c: Nat, +m: List<&2, G.Link>, +args: P.Vals(), +brgs: P.Vals(), +h: P.Heap(), +k: P.Heap(), r: P.Res, q: P.Res,
-    +e: L.Is(W.near(m, h, k)), +f: L.Is(G.same_values(m, args, brgs)), s: W.Sim<m, r, q>)
+def record_same(+gaps: Bool, +c: Nat, +m: List<&2, G.Link>, +args: P.Vals(), +brgs: P.Vals(), +h: P.Heap(), +k: P.Heap(), r: P.Res, q: P.Res,
+    +e: L.Is(W.near(m, W.visible(gaps, h), W.visible(gaps, k))), +f: L.Is(G.same_values(m, args, brgs)), s: W.Sim<gaps, m, r, q>)
   -> {P.record(c, args, h, r) == P.record(c, brgs, k, q) : P.Record}:
   match r q s:
     case P.Res{+o, +h2, a, +xs} P.Res{+u, +k2, b, +ys} W.Sim{+pre, +heaps, +outs, srcs, +logs}:
-      %capture_same(m, h, k, args, brgs, e, f)
+      %capture_same(gaps, m, h, k, args, brgs, e, f)
         : {P.Record{c, P.capture(h, args), xs, P.ending(o, h2), P.capture(h2, args)}
             == P.Record{c, _, ys, P.ending(u, k2), P.capture(k2, brgs)} : P.Record}
       %logs
         : {P.Record{c, P.capture(h, args), xs, P.ending(o, h2), P.capture(h2, args)}
             == P.Record{c, P.capture(h, args), _, P.ending(u, k2), P.capture(k2, brgs)} : P.Record}
-      %ending_same(o, u, W.more(pre, m), h2, k2, heaps, outs)
+      %ending_same(gaps, o, u, W.more(pre, m), h2, k2, heaps, outs)
         : {P.Record{c, P.capture(h, args), xs, P.ending(o, h2), P.capture(h2, args)}
             == P.Record{c, P.capture(h, args), xs, _, P.capture(k2, brgs)} : P.Record}
-      %capture_same(W.more(pre, m), h2, k2, args, brgs, heaps, W.values_more(pre, m, args, brgs, f))
+      %capture_same(gaps, W.more(pre, m), h2, k2, args, brgs, heaps, W.values_more(pre, m, args, brgs, f))
         : {P.Record{c, P.capture(h, args), xs, P.ending(o, h2), P.capture(h2, args)}
             == P.Record{c, P.capture(h, args), xs, P.ending(o, h2), _} : P.Record}
       {==}
@@ -107,7 +112,7 @@ def replay_moved(+f: Nat, +p: P.Program(), +c: Nat, +args: P.Vals(), +h: P.Heap(
   +e = L.both_i(G.one_to_one(m, m), G.same_nodes(m, m, h, G.nodes(k)), M.own_unique(o, o, M.listed_self(o)),
     M.own_nodes(o, o, h, M.listed_self(o), M.covers_nodes(o, g, c1)))
   +v = M.own_values(args, o, M.covers_roots(o, g, c1))
-  record_same(c, m, args, G.roots(k), h, G.nodes(k), P.run(f, P.body(p, c), p, args, h, P.Tape{xs}),
+  record_same(False{}, c, m, args, G.roots(k), h, G.nodes(k), P.run(f, P.body(p, c), p, args, h, P.Tape{xs}),
     P.run(f, P.body(p, c), p, G.roots(k), G.nodes(k), P.Tape{xs}), e, v,
     W.moved(f, P.body(p, c), p, m, args, G.roots(k), h, G.nodes(k), P.Tape{xs}, e, v))
 

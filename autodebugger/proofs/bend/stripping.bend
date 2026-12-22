@@ -146,3 +146,43 @@ def capture_true(+h: P.Heap(), +vs: P.Vals(), +w: L.Is(G.well_formed(G.Graph{h, 
       C.same_shape(m, G.Graph{h, vs}, c, M.iso_i(m, G.Graph{h, vs}, c, C.iso_roots(m, g, c, i), C.iso_unique(m, g, c, i),
         nodes_unstrip(o, o, m, h, G.nodes(c), C.iso_nodes(m, g, c, i), n))),
       Equal.sym(G.Graph, c, G.canonical(c), C.same_shape(m, g, c, i))))
+
+# A snapshot of a snapshot
+# ------------------------
+
+def strip_twice(n: Found(), -xs: L.Nats()) -> {P.strip_node(G.rename_node(xs, strip_found(n))) == G.rename_node(xs, strip_found(n)) : G.Node}:
+  match n:
+    case None{}:
+      {==}
+    case Some{G.Node{0n, vs}}:
+      {==}
+    case Some{G.Node{1n+l, vs}}:
+      {==}
+
+def strip_renamed(todo: L.Nats(), +xs: L.Nats(), +h: P.Heap())
+  -> {P.strip(G.rename_nodes(todo, xs, P.strip(h))) == G.rename_nodes(todo, xs, P.strip(h)) : P.Heap()}:
+  match todo:
+    case Nil{}:
+      {==}
+    case Con{+i, +t}:
+      +rest = G.rename_nodes(t, xs, P.strip(h))
+      L.cons2(G.Node, P.strip_node(G.rename_node(xs, G.find(P.strip(h), i))), G.rename_node(xs, G.find(P.strip(h), i)), P.strip(rest), rest,
+        (%Equal.sym(Found(), G.find(P.strip(h), i), strip_found(G.find(h, i)), find_strip(h, i))
+          : {P.strip_node(G.rename_node(xs, _)) == G.rename_node(xs, _) : G.Node}
+        strip_twice(G.find(h, i), xs)),
+        strip_renamed(t, xs, h))
+
+def capture_canonical(+h: P.Heap(), +vs: P.Vals(), +w: L.Is(G.well_formed(G.Graph{h, vs})))
+  -> {G.canonical(P.capture(h, vs)) == P.capture(h, vs) : G.Graph}:
+  +g = {G.Graph{P.strip(h), vs} : G.Graph}
+  +o = G.order(g)
+  Equal.sym(G.Graph, G.canonical(g), G.canonical(G.canonical(g)),
+    C.same_shape(M.own(o, o), g, G.canonical(g), M.own_iso(o, g, V.order_covers(g, strip_wf(h, vs, w)))))
+
+def capture_twice(+h: P.Heap(), +vs: P.Vals(), +w: L.Is(G.well_formed(G.Graph{h, vs})))
+  -> {P.capture(G.nodes(P.capture(h, vs)), G.roots(P.capture(h, vs))) == P.capture(h, vs) : G.Graph}:
+  +g = {G.Graph{P.strip(h), vs} : G.Graph}
+  +o = G.order(g)
+  %Equal.sym(P.Heap(), P.strip(G.rename_nodes(o, o, P.strip(h))), G.rename_nodes(o, o, P.strip(h)), strip_renamed(o, o, h))
+    : {G.canonical(G.Graph{_, G.rename(o, vs)}) == P.capture(h, vs) : G.Graph}
+  capture_canonical(h, vs, w)

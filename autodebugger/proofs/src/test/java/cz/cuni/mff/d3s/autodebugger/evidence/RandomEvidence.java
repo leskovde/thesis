@@ -28,7 +28,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Random evidence around invented programs: every state gets a random but fixed behaviour. The
  * trials that the claim needs are all there, and most have the verdict that it needs. Then up to
- * three faults of all kinds are put in, which makes about half of the claims unfounded.
+ * three faults of all kinds are put in, which makes about half of the claims unfounded. The states
+ * of the calls either all lack something that was not recorded, or none does.
  */
 final class RandomEvidence {
   record Example(List<CallRecord> calls, List<Seen> trials, Claim claim, int faults) {}
@@ -36,13 +37,15 @@ final class RandomEvidence {
   private static final MethodRef METHOD = new MethodRef("a.A", "run", "()I");
 
   private final Random random;
+  private final boolean gaps;
   private final RandomSnapshots snapshots;
   private final Map<List<Object>, Seen> world = new HashMap<>();
   private final List<CallRecord> calls = new ArrayList<>();
   private final List<Seen> trials = new ArrayList<>();
 
-  RandomEvidence(Random random) {
+  RandomEvidence(Random random, boolean gaps) {
     this.random = random;
+    this.gaps = gaps;
     this.snapshots = new RandomSnapshots(random);
   }
 
@@ -65,7 +68,7 @@ final class RandomEvidence {
   }
 
   private Claim reproduces() {
-    return new Claim.Reproduces(0, record(complete(), Verdict.MISS));
+    return new Claim.Reproduces(0, record(state(), Verdict.MISS));
   }
 
   private Claim flips(boolean minimal) {
@@ -107,7 +110,7 @@ final class RandomEvidence {
     List<Long> all = new ArrayList<>();
     List<Long> changed = new ArrayList<>();
     for (int i = random.nextInt(1, 4); i > 0; i--) {
-      long id = record(complete(), Verdict.MISS);
+      long id = record(state(), Verdict.MISS);
       all.add(id);
       Seen old = trials.get(trials.size() - 1);
       Seen now = random.nextBoolean() ? old : observe(1, id, old.state(), Verdict.HIT);
@@ -182,7 +185,7 @@ final class RandomEvidence {
         List.of(version, call, state),
         fresh -> {
           Verdict verdict = random.nextInt(12) == 0 ? verdict() : wanted;
-          return new Seen(version, call, state, behaviour(), verdict, true);
+          return new Seen(version, call, state, behaviour(state), verdict, true);
         });
   }
 
@@ -190,7 +193,8 @@ final class RandomEvidence {
     return Verdict.values()[random.nextInt(3)];
   }
 
-  private Behaviour behaviour() {
+  /** With gaps, the call mostly changes nothing, as a run cannot make more gaps. */
+  private Behaviour behaviour(Snapshot before) {
     Snapshot result = new Snapshot(List.of(), List.of(primitive()));
     String type = random.nextInt(8) == 0 ? "a.Rare" : "a.Error";
     Outcome outcome =
@@ -200,21 +204,21 @@ final class RandomEvidence {
                 new Snapshot(
                     List.of(new HeapNode.Instance(type, List.of())), List.of(new Value.Ref(0))))
             : new Outcome.Returned(result);
-    return Behaviour.of(outcome, complete());
+    return Behaviour.of(outcome, gaps && random.nextInt(8) > 0 ? before : state());
   }
 
-  private Snapshot complete() {
+  private Snapshot state() {
     while (true) {
       Snapshot snapshot = CanonicalForm.of(snapshots.next());
-      if (snapshot.isComplete() && !snapshot.roots().isEmpty()) return snapshot;
+      if (snapshot.isComplete() != gaps && !snapshot.roots().isEmpty()) return snapshot;
     }
   }
 
   /** One to four edits of one call, with a few objects brought in from elsewhere. */
   private Change change() {
     while (true) {
-      Snapshot before = complete();
-      Snapshot joint = joint(before, complete().nodes());
+      Snapshot before = state();
+      Snapshot joint = joint(before, state().nodes());
       List<Edit> edits = new ArrayList<>();
       Map<List<Integer>, HeapNode> places = places(before);
       List<List<Integer>> owners = new ArrayList<>(places.keySet());
@@ -329,8 +333,8 @@ final class RandomEvidence {
           switch (kind) {
             case 5 -> seen(1 - t.version(), t.call(), t.state(), t.behaviour(), t.verdict());
             case 6 -> seen(t.version(), anyCall(), t.state(), t.behaviour(), t.verdict());
-            case 7 -> seen(t.version(), t.call(), complete(), t.behaviour(), t.verdict());
-            case 8 -> seen(t.version(), t.call(), t.state(), behaviour(), t.verdict());
+            case 7 -> seen(t.version(), t.call(), state(), t.behaviour(), t.verdict());
+            case 8 -> seen(t.version(), t.call(), t.state(), behaviour(t.state()), t.verdict());
             default -> seen(t.version(), t.call(), t.state(), t.behaviour(), verdict());
           });
     return claim;
@@ -368,7 +372,8 @@ final class RandomEvidence {
                         : t);
             yield record(call.id(), call.before(), call.outcome(), opaque);
           }
-          default -> record(call.id(), call.before(), behaviour().outcome(), call.after());
+          default ->
+              record(call.id(), call.before(), behaviour(call.before()).outcome(), call.after());
         });
     return claim;
   }
