@@ -344,7 +344,7 @@ def reversal_true(+ts: Trials(), -judge: E.Judge(), +vs: Versions(), +hap: E.Hap
   -> E.Reversal(judge, E.version(vs, v), k, x, o, b):
   +back = E.one_edit(o, E.reverse(x))
   +c1 = E.flips(ts, v, E.one_edit(k, x))
-  +c2 = E.changes_number(x)
+  +c2 = E.portable(x, k, o)
   +c3 = E.reproduces(ts, v, o)
   +c4 = E.applies(back)
   +c5 = E.change_shown(ts, v, E.unchanged(o), E.Hit{})
