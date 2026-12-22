@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
+import cz.cuni.mff.d3s.autodebugger.agent.ExtraStatic;
 import cz.cuni.mff.d3s.autodebugger.agent.boot.Bridge;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.Earlier;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.GraphCapture;
@@ -13,6 +14,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.Ambient;
 import cz.cuni.mff.d3s.autodebugger.trace.CallSite;
 import cz.cuni.mff.d3s.autodebugger.trace.Loss;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
+import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
@@ -88,6 +90,29 @@ final class CallTracker implements Bridge.Hooks {
       }
       return List.copyOf(stack.subList(first, stack.size()));
     }
+  }
+
+  /**
+   * Whether the field of one of these classes has a value.
+   *
+   * @throws IllegalArgumentException if none of the classes can have it
+   */
+  boolean mayHold(ExtraStatic wanted, List<Class<?>> holders) {
+    IllegalArgumentException refusal = null;
+    boolean isKnown = false;
+    boolean hasValue = false;
+    for (Class<?> holder : holders) {
+      try {
+        hasValue |= StaticRead.hasValue(holder, wanted.fieldName(), shapes);
+        isKnown = true;
+      } catch (IllegalArgumentException e) {
+        refusal = e;
+      }
+    }
+    if (refusal != null && !isKnown) {
+      throw refusal;
+    }
+    return hasValue;
   }
 
   void add(Site site) {
@@ -407,6 +432,10 @@ final class CallTracker implements Bridge.Hooks {
     private final @Nullable Object[] arguments;
     private final ThreadCalls calls;
     private final Thread thread = Thread.currentThread();
+
+    /** Fixed when the call begins, so that both states name the same fields. */
+    private final List<StaticRead> statics;
+
     private final Earlier before;
 
     /** Guarded by itself: the session may end while the call is adding to it. */
@@ -433,6 +462,7 @@ final class CallTracker implements Bridge.Hooks {
       this.self = self;
       this.arguments = arguments;
       this.calls = calls;
+      this.statics = probe.staticReads();
       this.before = state(self, probe.latest(self));
       if (!Surroundings.hasPlainProperties()) {
         losses.add(
@@ -449,9 +479,13 @@ final class CallTracker implements Bridge.Hooks {
         graph.knowing(target);
       }
       withArguments(graph, probe.parameterKinds(), receiver, arguments);
-      if (target != null) {
-        for (StaticRead read : probe.staticReads()) {
-          graph.staticRoot(read, target);
+      for (StaticRead read : statics) {
+        boolean isPresent = target != null && graph.staticRoot(read, target);
+        if (!isPresent && read.isRequested() && probe.isNewlyMissed(read)) {
+          String reason =
+              "calls lack static %s.%s: %s"
+                  .formatted(read.owner(), read.name(), read.absence(target, shapes));
+          outbox.publish(new TraceEvent.ProbeFailed(probe.method(), reason), () -> {});
         }
       }
       Earlier state = graph.finishForSharing();

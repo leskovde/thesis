@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
+import cz.cuni.mff.d3s.autodebugger.agent.ExtraStatic;
 import cz.cuni.mff.d3s.autodebugger.agent.MethodPattern;
 import cz.cuni.mff.d3s.autodebugger.agent.ProbeReport;
 import cz.cuni.mff.d3s.autodebugger.agent.RecorderConfig;
@@ -91,6 +92,7 @@ final class Session implements Weaver.Listener {
       Runtime.getRuntime().addShutdownHook(session.exitHook);
       instrumentation.addTransformer(session.weaver, /* canRetransform= */ true);
       session.instrumentCrossings();
+      session.captureStatics(config.statics());
       return new Started(session, session.install(config.probes()));
     } catch (RuntimeException | Error e) {
       session.detach();
@@ -244,6 +246,25 @@ final class Session implements Weaver.Listener {
         }
       }
       return removed;
+    } finally {
+      changing.unlock();
+    }
+  }
+
+  /** Returns those that have no value yet. */
+  List<ExtraStatic> captureStatics(List<ExtraStatic> statics) {
+    changing.lock();
+    try {
+      requireOpen();
+      List<ExtraStatic> waiting = new ArrayList<>();
+      for (ExtraStatic each : statics) {
+        List<Class<?>> holders = loaded(type -> type.getName().equals(each.className()));
+        if (!tracker.mayHold(each, holders)) {
+          waiting.add(each);
+        }
+      }
+      weaver.addStatics(statics);
+      return waiting;
     } finally {
       changing.unlock();
     }

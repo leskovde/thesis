@@ -108,23 +108,26 @@ public final class GraphCapture {
     return this;
   }
 
-  /** Adds a static field that code of {@code context} reads, if its class has any state yet. */
-  public GraphCapture staticRoot(StaticRead read, Class<?> context) {
+  /**
+   * Adds a static field that code of {@code context} reads. False if there is nothing to add,
+   * because its class has no state yet.
+   */
+  public boolean staticRoot(StaticRead read, Class<?> context) {
     Slot slot = read.resolve(context, shapes);
     if (slot == null) {
-      return this;
+      return false;
     }
     if (!slot.isReference()) {
       addStatic(slot, Bits.value(slot.kind(), slot.bits(null)));
-      return this;
+      return true;
     }
     Object value = slot.reference(null);
     if (value instanceof Enum<?> constant && constant.getDeclaringClass() == slot.owner()) {
-      return this;
+      return true;
     }
     addStatic(slot, RawGraph.reference(discover(value, -1, rootNames.size())));
     rootNames.add("static " + slot.owner().getName() + "." + slot.name());
-    return this;
+    return true;
   }
 
   /**

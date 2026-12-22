@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
@@ -15,8 +16,10 @@ import cz.cuni.mff.d3s.autodebugger.scenarios.Variant;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
+import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -86,6 +89,86 @@ class ReplayTest {
     assertEquals(List.of(), wrong);
     System.out.println("kinds: " + reproduced + " of " + calls.size() + " calls reproduced");
     assertTrue(reproduced >= calls.size() - UNRESTORABLE.size(), "" + reproduced);
+  }
+
+  /** What the user does after a replay that touched a static field which is not in the record. */
+  @Test
+  void aRequestedStaticFieldMakesTheNextCallReplay() throws Exception {
+    String rates = "demo.target.Rates";
+    Path trace = folder.resolve("trace.adbg");
+    try (Target target = Target.start(Target.java(21), List.of(), folder, "", rates)) {
+      target.readLine();
+      RecordingSession session =
+          Recorder.attach(
+              target.pid(),
+              new RecorderConfig(
+                  trace,
+                  RecorderEndToEndTest.patterns(rates + "#price", rates + "#late"),
+                  AMPLE,
+                  List.of(ExtraStatic.parse(rates + "#late+" + rates + "$Late.uses"))));
+      assertEquals("121", target.ask("price"));
+      ExtraStatic percent = ExtraStatic.parse(rates + "#pr*+" + rates + "$Tax.percent");
+      for (String impossible : List.of(rates + "$Tax.absent", "java.lang.Integer.digits")) {
+        ExtraStatic wrong = ExtraStatic.parse(rates + "#price+" + impossible);
+        assertThrows(IOException.class, () -> session.captureStatics(List.of(percent, wrong)));
+      }
+      assertEquals("121", target.ask("price"));
+      ExtraStatic tally = ExtraStatic.parse(rates + "#price(I)I+" + rates + "$Tax.tally");
+      ExtraStatic late = ExtraStatic.parse(rates + "#price+" + rates + "$Late.uses");
+      assertEquals(List.of(late), session.captureStatics(List.of(percent, tally, late)));
+      assertEquals("121", target.ask("price"));
+      assertEquals("101", target.ask("late"));
+      assertEquals("102", target.ask("late"));
+      // Requests outlive the probe.
+      session.remove(RecorderEndToEndTest.patterns(rates + "#price"));
+      session.install(RecorderEndToEndTest.patterns(rates + "#price"));
+      assertEquals("121", target.ask("price"));
+      assertEquals(0, session.detach().droppedCalls());
+    }
+    List<TraceEvent> events = RecorderEndToEndTest.read(trace);
+    List<CallRecord> calls = RecorderEndToEndTest.calls(events);
+    assertEquals(
+        List.of(
+            "price []",
+            "price []",
+            "price [percent, tally]",
+            "late []",
+            "late [uses]",
+            "price [percent, tally, uses]"),
+        calls.stream()
+            .map(
+                call ->
+                    call.method().name()
+                        + " "
+                        + call.before().statics().stream()
+                            .map(Snapshot.StaticField::name)
+                            .sorted()
+                            .toList())
+            .toList());
+    assertEquals(21, View.ofStatic(calls.get(2).before(), rates + "$Tax", "percent").bits());
+    View counted = View.ofStatic(calls.get(2).after(), rates + "$Tax", "tally");
+    assertEquals(3, counted.field("calls").bits());
+    List<String> missing =
+        events.stream()
+            .filter(TraceEvent.ProbeFailed.class::isInstance)
+            .map(event -> ((TraceEvent.ProbeFailed) event))
+            .map(event -> event.method().name() + ": " + event.reason())
+            .toList();
+    assertEquals(2, missing.size(), missing::toString);
+    for (String name : List.of("late", "price")) {
+      String start = name + ": calls lack static " + rates + "$Late.uses: ";
+      assertTrue(missing.stream().anyMatch(each -> each.startsWith(start)), missing::toString);
+    }
+    try (Replayer replayer = replayer(List.of(Path.of(Target.classes())))) {
+      for (int index : List.of(0, 1)) {
+        // The program had changed the rate, and a fresh copy of the class starts with the old one.
+        assertFalse(replayer.replay(calls.get(index)) instanceof Verdict.Reproduced);
+      }
+      for (int index : List.of(2, 4, 5)) {
+        Verdict verdict = replayer.replay(calls.get(index));
+        assertTrue(verdict instanceof Verdict.Reproduced, index + " " + verdict);
+      }
+    }
   }
 
   @Test

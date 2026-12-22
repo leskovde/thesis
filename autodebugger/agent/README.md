@@ -11,9 +11,15 @@ try (RecordingSession session = Recorder.attach(pid, new RecorderConfig(
 }
 ```
 
+When a replay touches a static field that is not in the record, ask for it and record again:
+
+```java
+session.captureStatics(List.of(ExtraStatic.parse("shop.Cart#total+shop.Prices.discount")));
+```
+
 The same from a shell: `java -jar agent/build/agent/auto-debugger-agent.jar PID TRACE CLASS#METHOD...`,
-then `add PATTERN`, `remove PATTERN` or `detach` on standard input. From the start of a program:
-`-javaagent:auto-debugger-agent.jar=trace=FILE,probe=CLASS#METHOD` (also `nodes=`, `rate=`,
+then `add PATTERN`, `remove PATTERN`, `static PATTERN+CLASS.FIELD` or `detach` on standard input. From the start of a program:
+`-javaagent:auto-debugger-agent.jar=trace=FILE,probe=CLASS#METHOD` (also `static=`, `nodes=`, `rate=`,
 `queue=`).
 
 ## How it works
@@ -47,7 +53,12 @@ then `add PATTERN`, `remove PATTERN` or `detach` on standard input. From the sta
 - Interactions are attached to every recorded call around them, outermost boundary method only.
 - `Snapshot.statics` holds static fields read by the probed method or by methods of the same class
   that it can reach, and mutable static-final objects met in the graph. **Fields read only by
-  methods of other classes are not listed.** A field whose class is not initialised is absent.
+  methods of other classes are not listed** unless `captureStatics` asked for them. A field whose
+  class is not initialised is absent: it has no state, and a replay initialises the class afresh.
+- A requested field that a call had to do without is named once per method in a `ProbeFailed`,
+  with the reason. The call is not marked as lossy. The class is looked up as the probed method would
+  see it, so a class that only another loader knows is not found.
+- A class that is first initialised during a call has fields in the state after but not before.
 - A static-final object of a JDK class, an empty array, an object without fields, or a logger is a
   `StaticConstant` without contents. Any other one is saved in full and named in `statics`.
 - A JDK stream or writer that ends in a file or socket is one `Opaque` object. Its buffers are not
