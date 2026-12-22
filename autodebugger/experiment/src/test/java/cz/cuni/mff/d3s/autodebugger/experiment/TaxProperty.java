@@ -21,6 +21,14 @@ final class TaxProperty {
     }
   }
 
+  static boolean noResult(Order order, int[] picked, int[] reserved) {
+    return order.cents() > 0;
+  }
+
+  static boolean changed(Object[] before, Object result, Throwable error, Object[] after) {
+    return result == null && error == null && !before[1].equals(after[1]);
+  }
+
   static boolean thrown(Object[] before, Object result, Throwable error, Object[] after) {
     return before[0] == null
         && result == null

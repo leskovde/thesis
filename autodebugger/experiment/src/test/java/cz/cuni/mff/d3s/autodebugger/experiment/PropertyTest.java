@@ -8,6 +8,8 @@ import cz.cuni.mff.d3s.autodebugger.replay.CrossingPolicy;
 import cz.cuni.mff.d3s.autodebugger.replay.JavaProperty;
 import cz.cuni.mff.d3s.autodebugger.replay.Observation;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
+import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
+import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
@@ -64,6 +66,24 @@ class PropertyTest {
       assertTrue(report.allAccepted(), report::toString);
       assertTrue(report.toString().contains(binding.trusted().sha256()));
       assertTrue(report.toString().contains("TaxProperty#holds"));
+    }
+  }
+
+  @Test
+  void voidOmitsTheTypedResultAndFullSignatureGetsBothGraphs() throws Exception {
+    var data = IsolatedCheckoutTest.data(CheckoutCases.TAX);
+    var call = data.source();
+    var changed =
+        new Trial.Observed(
+            new Outcome.Returned(new Snapshot(List.of(), List.of())),
+            data.donors().get(0).before());
+    try (var worker = properties()) {
+      for (String name : List.of("noResult", "changed")) {
+        var binding = new IsolatedRerun.PropertyWorker(method(name), worker);
+        var runtime = new IsolatedRerun(Map.of(), Optional.of(binding));
+        assertEquals(
+            Verdict.HIT, binding.rule().evaluate(runtime, call, call.before(), changed), name);
+      }
     }
   }
 

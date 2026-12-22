@@ -14,6 +14,7 @@ dependencies {
 }
 
 tasks.test {
+    systemProperty("billingStudy", providers.gradleProperty("billingStudy").orElse("false").get())
     testLogging { showStandardStreams = true }
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
     systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
