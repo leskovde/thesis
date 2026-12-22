@@ -77,6 +77,8 @@ final class Truth {
             first(call.after()));
       }
       case WORK + "#outside" -> outside(call, seq);
+      // The program does not use the object, so only the recorder could call its methods.
+      case "demo.target.Main#untouched" -> null;
       default -> throw new AssertionError("unexpected call of " + method);
     };
   }

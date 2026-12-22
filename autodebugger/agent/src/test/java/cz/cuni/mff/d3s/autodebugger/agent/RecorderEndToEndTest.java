@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import cz.cuni.mff.d3s.autodebugger.agent.boot.Launcher;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
@@ -31,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Records real programs in other JVMs and compares the trace with their own logs. */
 @Timeout(60)
 class RecorderEndToEndTest {
+  private static final String BENCH = "demo.target.Bench";
   private static final Budgets AMPLE = new Budgets(20_000, 1_000_000, 100_000);
 
   /** Makes the JVM verify JDK classes too, which it normally trusts. */
@@ -81,7 +83,8 @@ class RecorderEndToEndTest {
       // Move a probe, and install a pattern.
       lastLap.put("withdraw", target.laps(1));
       assertEquals(1, session.remove(patterns(Truth.ACCOUNT + "#withdraw")).size());
-      ProbeReport moved = session.install(patterns(Truth.WORK + "#*"));
+      ProbeReport moved =
+          session.install(patterns(Truth.WORK + "#*", "demo.target.Main#untouched"));
       assertEquals(List.of(), moved.failed());
       mark = target.laps(1);
       for (String method : List.of("mix", "factorial", "inspect", "statics", "outside")) {
@@ -121,9 +124,9 @@ class RecorderEndToEndTest {
           assertFalse(call.isComplete());
           unfinished++;
         } else if (call.threadName().equals(thread)) {
+          int lap = Math.abs((int) View.root(call.before(), 1).bits());
           if (call.parent().isEmpty() && !call.caller().className().equals("demo.target.Main")) {
             // Its caller had begun before the probes were there; that lap was only half seen.
-            int lap = Math.abs((int) View.root(call.before(), 1).bits());
             assertTrue(
                 lap
                     <= Math.max(
@@ -131,7 +134,7 @@ class RecorderEndToEndTest {
                         present(firstLap.get("mix"))[worker]));
             continue;
           }
-          checkSurroundings(call);
+          checkSurroundings(call, lap <= present(firstLap.get("mix"))[worker]);
           add(recorded, Truth.line(call));
         }
       }
@@ -165,13 +168,18 @@ class RecorderEndToEndTest {
     assertTrue(compared > 1_000);
   }
 
-  private static void checkSurroundings(CallRecord call) {
+  private static void checkSurroundings(CallRecord call, boolean mayPrecedeProbe) {
     assertEquals("cs-CZ", call.ambient().locale());
     assertEquals("test", call.ambient().properties().get("shop.mode"));
     if (call.parent().isEmpty()) {
       assertEquals("demo.target.Main", call.caller().className());
-      assertEquals("Main.java", call.caller().file());
-      assertTrue(call.caller().line() > 0);
+      if (call.caller().line() < 0) {
+        // The JVM forgets the lines of a method that was running when its class was changed.
+        assertTrue(mayPrecedeProbe);
+      } else {
+        assertEquals("Main.java", call.caller().file());
+        assertTrue(call.caller().line() > 0);
+      }
     }
     assertTrue(call.isComplete(), call::toString);
   }
@@ -284,6 +292,62 @@ class RecorderEndToEndTest {
       } while (!(events.get(events.size() - 1) instanceof TraceEvent.SessionEnded));
       assertEquals(original, target.witness(folder, Truth.WORK));
     }
+  }
+
+  @Test
+  void commandLineClientRecordsMovesAndDetaches() throws Exception {
+    Path trace = folder.resolve("trace.adbg");
+    try (Target target = Target.start(Target.java(21), List.of(), folder, "", BENCH);
+        Target client =
+            Target.start(
+                Target.java(21),
+                List.of(),
+                Files.createDirectory(folder.resolve("client")),
+                ":" + AgentJar.locate(),
+                Launcher.class.getName(),
+                "" + target.pid(),
+                "" + trace,
+                "--rate",
+                "1000000",
+                BENCH + "$Counter#add")) {
+      target.readLine();
+      assertEquals("recording " + BENCH + "$Counter#add(I)I", client.readLine());
+      target.ask("small 2");
+      assertEquals(
+          "removed " + BENCH + "$Counter#add(I)I", client.ask("remove " + BENCH + "$Counter#add"));
+      target.ask("small 2");
+      assertEquals(
+          "recording " + BENCH + "#sum(Ljava/util/List;)J", client.ask("add " + BENCH + "#sum"));
+      target.ask("medium 1");
+      assertTrue(client.ask("detach").startsWith("detached: 150 recorded, 0 dropped, "));
+      client.awaitExit();
+      target.ask("medium 1");
+    }
+    assertEquals(150, calls(read(trace)).size());
+  }
+
+  @Test
+  void fullDiskEndsTheRecordingButNotTheProgram() throws Exception {
+    // The target may not write files over 200 blocks, which fails like a full disk.
+    Path java = folder.resolve("java");
+    Files.writeString(java, "#!/bin/sh\nulimit -f 200\nexec " + Target.java(21) + " \"$@\"\n");
+    assertTrue(java.toFile().setExecutable(true));
+    Path trace = folder.resolve("trace.adbg");
+    try (Target target = Target.start(java, List.of(), folder, "", BENCH)) {
+      target.readLine();
+      Map<String, String> original = target.witness(folder, BENCH + "$Counter");
+      RecordingSession session =
+          Recorder.attach(
+              target.pid(), new RecorderConfig(trace, patterns(BENCH + "$Counter#add"), AMPLE));
+      target.ask("small 20");
+      SessionSummary summary = session.detach();
+      assertTrue(summary.notRestored().toString().contains("trace is incomplete"), "" + summary);
+      assertEquals(original, target.witness(folder, BENCH + "$Counter"));
+      target.ask("small 2");
+    }
+    List<TraceEvent> events = read(trace);
+    assertTrue(calls(events).size() > 10);
+    assertFalse(events.get(events.size() - 1) instanceof TraceEvent.SessionEnded);
   }
 
   @Test
