@@ -27,7 +27,9 @@ function javaType(code) {
 export function signature(m) {
   // A pattern that matched nothing has no real descriptor.
   if (m.descriptor === '(*)') return m.className + '#' + m.name
-  const [, parameters, returned] = m.descriptor.match(/^\((.*)\)(.+)$/)
+  const match = m.descriptor.match(/^\((.*)\)(.+)$/)
+  if (!match) return m.className + '#' + m.name + m.descriptor
+  const [, parameters, returned] = match
   const types = parameters.match(/\[*(?:L[^;]+;|.)/g) || []
   return m.className + '#' + m.name + '(' + types.map(javaType).join(', ') + ') → ' + javaType(returned)
 }

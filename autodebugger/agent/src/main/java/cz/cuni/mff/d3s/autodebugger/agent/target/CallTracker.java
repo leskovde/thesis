@@ -575,7 +575,9 @@ final class CallTracker implements Bridge.Hooks {
 
     FinishedCall finish(
         @Nullable Object constructed, @Nullable Object result, @Nullable Throwable thrown) {
-      RawGraph after = state(probe.method().isConstructor() ? constructed : self);
+      // A constructor that throws has constructed nothing, even if a part of the object exists.
+      Object receiver = probe.method().isConstructor() ? constructed : self;
+      RawGraph after = state(probe.method().isConstructor() && thrown != null ? null : receiver);
       return report(outcome(probe.resultKind(), target, result, thrown), after);
     }
 

@@ -23,6 +23,7 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
   }
 
   private static final String PROGRAM = "the given class path";
+  private static final ContrastSearch.Limits LIMITS = new ContrastSearch.Limits(100, 1, 100, 71);
 
   /** What a search found, and what the independent checker says to it after its own replays. */
   public record Explanation(PortableSearch search, int candidates, Report check) {}
@@ -59,7 +60,7 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
               candidates,
               target,
               new IsolatedReplay(worker, CrossingPolicy.STRICT),
-              new ContrastSearch.Limits(100, 1, 100, 71));
+              LIMITS);
     }
     return new Explanation(search, candidates.size(), check(search.evidence(), worker()));
   }
@@ -72,6 +73,8 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
     var result = e.search().result();
     var source = e.search().evidence().calls().get(0).before();
     return Map.of(
+        "limits",
+        LIMITS,
         "candidates",
         e.candidates(),
         "status",

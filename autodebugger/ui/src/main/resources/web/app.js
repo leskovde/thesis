@@ -46,7 +46,7 @@ const note = (...items) => styled('p', 'note', ...items)
 const warn = (...items) => styled('p', 'warn', ...items)
 const method = signature
 const callLink = id => link('Call #' + id, 'call/' + id)
-const number = n => Number(n).toLocaleString('en-US')
+const number = n => BigInt(n).toLocaleString('en-US')
 const heading = text => el('h2', text)
 const legend = () => note('Expand a row to inspect fields. @ numbers identify objects within one snapshot. Repeated numbers share an object. A cycle points back up the tree.')
 
@@ -54,7 +54,7 @@ function sessionBar(c) {
   document.querySelector('#file').textContent = c?.file || 'No trace open'
   if (!c) return coverage.replaceChildren('No recording loaded')
   const summary = line(el('strong', number(c.recorded) + ' recorded'),
-    el('span', c.dropped + ' dropped'), el('span', c.failed + ' failed probes'))
+    el('span', c.dropped + ' dropped'), el('span', c.failed + (c.failed === 1 ? ' failed probe' : ' failed probes')))
   if (!c.ended) summary.append(el('strong', 'Incomplete session · counts may be partial'))
   coverage.classList.toggle('gap', !c.ended || c.dropped !== '0' || c.failed > 0)
   const gaps = c.gaps.map(g => el('div', g.tag === 'ProbeFailed' ? 'Probe failed' : g.count + ' dropped',
@@ -99,10 +99,10 @@ function listing(page) {
     box.setAttribute('aria-label', 'Compare call ' + row.id)
     boxes.push(box)
     box.onchange = () => { if (box.checked) picked.add(row.id); else picked.delete(row.id); update() }
-    const short = row.method.slice(0, row.method.indexOf('(')).split('.').pop()
+    const short = row.method.split('(', 1)[0].split('.').pop()
     const name = el('code', short)
     name.title = row.method
-    const status = el('td', el('strong', row.outcome), row.complete ? '' : ' · incomplete')
+    const status = el('td', el(row.outcome === 'Returned' ? 'span' : 'strong', row.outcome), row.complete ? '' : ' · incomplete')
     if (row.detail) status.append(el('small', row.detail))
     body.append(styled('tr', row.outcome === 'Threw' ? 'failure' : !row.complete ? 'missing' : '',
       el('td', box), el('td', link('#' + row.id, 'call/' + row.id)), el('td', link(name, 'call/' + row.id)),
@@ -126,7 +126,7 @@ function crossings(call) {
   for (const i of call.interactions) {
     const summary = method(i.method) + ' · ' + outcome(i.outcome)
     section.append(fold(summary + (i.losses.length ? ' · losses' : ''), losses(i.losses),
-      heading('Arguments and state after'), tree(i.arguments, i.after), heading('Outcome'), tree(result(i.outcome), undefined, true)))
+      columns('Arguments', 'State after'), tree(i.arguments, i.after), heading('Outcome'), tree(result(i.outcome), undefined, true)))
   }
   return section
 }
@@ -138,7 +138,7 @@ function context(c) {
       'Called from ' + site.className + '.' + site.methodName + ' (' + site.file + (site.line < 0 ? '' : ':' + site.line) + ')']
       .map(text => el('span', text)),
       c.parent == null ? el('span', 'No recorded parent') : el('span', 'Inside ', callLink(c.parent))),
-    losses(c.losses))
+    losses([...c.losses, ...c.interactions.flatMap(i => i.losses)]))
 }
 
 function actions(call) {
@@ -152,16 +152,23 @@ function actions(call) {
       const v = await api('replay', {id: call.id}, true)
       feedback.replaceChildren(v.tag === 'NotComparable' ? warn('Not comparable · ' + v.reason)
         : v.tag === 'Diverged' ? warn('Diverged · first difference at ' + v.path)
-        : el('strong', 'Reproduced · outcome and state after match.'))
+        : v.tag === 'Reproduced' ? el('strong', 'Reproduced · outcome and state after match.')
+        : warn('Unknown replay verdict.'))
     } catch (e) { feedback.replaceChildren(warn(e.message)) }
     finally { replay.disabled = false }
   })
   const like = input('like', 'Normal return')
   const search = styled('button', 'primary', 'Explain')
   const form = styled('form', 'line', replay, el('label', 'Match call ID ', like), search)
-  const output = el('section')
+  const output = styled('section', 'explanation')
+  output.setAttribute('role', 'status')
   form.onsubmit = async event => {
     event.preventDefault()
+    if (call.outcome.tag === 'Returned' && !like.value.trim()) {
+      output.replaceChildren(warn('This call already returned normally. Enter the ID of a call to the same method with the outcome you want.'))
+      like.focus()
+      return
+    }
     search.disabled = true
     output.replaceChildren(note('Searching for a contrast in a child JVM…'))
     const params = {id: call.id}
@@ -186,14 +193,14 @@ function detail({call, changes: edits}) {
     crossings(call), fold('Ambient state', el('pre', JSON.stringify(call.ambient, null, 2))))
 }
 
-function columns(left, right) {
-  return styled('div', 'slots labels', el('span', 'Slot'), el('span', left), el('span', right))
+function columns(left, right, title = 'Slot') {
+  return styled('div', 'slots labels', el('span', title), el('span', left), el('span', right))
 }
 
 function comparison({left, right, before, after}) {
   const a = '#' + left.id, b = '#' + right.id
   const section = el('section', link('All calls', 'calls'), line(el('h1', 'Compare'), callLink(left.id), callLink(right.id)),
-    columns(outcome(left.outcome), outcome(right.outcome)),
+    columns(a + ' · ' + outcome(left.outcome), b + ' · ' + outcome(right.outcome), 'Outcome'),
     heading('Differences at entry'), changes(before, a, b), heading('Differences at exit'), changes(after, a, b), legend())
   for (const key of ['before', 'after', 'outcome']) {
     const data = c => key === 'outcome' ? result(c.outcome) : c[key]
@@ -204,15 +211,15 @@ function comparison({left, right, before, after}) {
 }
 
 const statusText = {
-  BASELINE_FAILED: 'The recorded call did not repeat in isolation, so no experiment was possible.',
+  BASELINE_FAILED: 'The unchanged call was incomplete, could not be compared, or did not repeat its recorded outcome. No contrast was established.',
   NO_HIT: 'No tried change gave the wanted outcome. Changes that were not tried still might.',
-  ONE_MINIMAL: 'Every listed edit was needed: leaving out any one of them lost the effect.',
+  ONE_MINIMAL: 'Removing any one selected edit from this plan lost the wanted outcome. Other plans may be smaller.',
   BEST_FOUND: 'Smallest change found so far. Leaving out one of its edits was not fully checked.'
 }
 const strengthText = {
-  NONE: 'No finding.',
-  FORWARD_ONLY: 'Seen in one direction: the change gave this call the wanted outcome. It was not confirmed on another call.',
-  REVERSED: 'Seen in both directions: the change gave this call the wanted outcome, and undoing it in another call took that outcome away.'
+  NONE: 'No accepted pair of an unchanged call and a successful change.',
+  FORWARD_ONLY: 'The original outcome repeated and the edited call met the target. There is no qualifying reverse result on a second call.',
+  REVERSED: 'One value change met the target. Reversing it at the same path on a distinct second input lost the target, with the same kind of failure.'
 }
 const verdictText = {HIT: 'Wanted outcome', MISS: 'Other outcome', NOT_COMPARABLE: 'Not comparable'}
 const originText = {
@@ -222,9 +229,11 @@ const originText = {
 
 function explanation(call, report, like) {
   const best = report.bestIndex < 0 ? null : report.trials[report.bestIndex]
-  const section = el('section', heading('Explanation'),
-    note('Wanted outcome: ' + (like ? 'the same as call #' + like : 'a normal return')
-      + '. ' + report.candidates + ' other calls to this method were available.'))
+  const target = like ? 'Match the return value or exception type of call #' + like : 'Return normally'
+  const section = el('section', heading('Explanation for call #' + call.id),
+    line(el('strong', outcome(call.outcome)), el('span', 'Target · ' + target)),
+    note('Search pool · ' + report.candidates + ' other calls to this method (first 500 at most). '
+      + 'Strict crossing order. Up to ' + report.limits.replays + ' replays.'))
   if (best) {
     section.append(el('h3', 'Smallest change found'), changes(report.changes, 'This call', 'Changed'),
       line('Outcome then', el('strong', outcome(best.replay.outcome))))
@@ -235,15 +244,22 @@ function explanation(call, report, like) {
   if (best) section.append(heading('Independent check'), report.accepted
     ? styled('p', 'accepted', 'Accepted. A separate checker ran every experiment again in a fresh JVM and got the same results.')
     : warn('Not accepted. The separate checker does not support everything listed above.'), fold('Checker report', el('pre', report.check)))
-  if (best) section.append(note('This shows which input changes the outcome. It does not show which line of code is wrong.'))
+  if (best) {
+    section.append(note('This experiment cannot establish that the edited input is reachable or identify a faulty line.'),
+      fold('Inspect the selected input', columns('Recorded', 'Edited'), tree(call.before, best.before)))
+  }
+  if (!report.trials.length) {
+    section.append(note('No trials ran. Check the call and its crossings for missing data.'))
+    return section
+  }
   const body = el('tbody')
   report.trials.forEach((t, i) => {
     const seen = t.replay
     const from = originText[t.origin] || t.origin
     body.append(styled('tr', {HIT: 'hit', NOT_COMPARABLE: 'missing'}[t.verdict] || '',
       el('td', String(i + 1), i === report.bestIndex ? ' · chosen' : ''),
-      el('td', from, t.donorId == null || t.origin === 'CONTROL' ? '' : ' ', t.donorId == null ? '' : link('#' + t.donorId, 'call/' + t.donorId)),
-      el('td', t.edits.length ? el('ul', ...t.edits.map(e => el('li', el('code', e.path)))) : 'none'),
+      el('td', from, t.donorId == null ? '' : ' ', t.donorId == null ? '' : link('#' + t.donorId, 'call/' + t.donorId)),
+      el('td', t.edits.length > 1 ? fold(t.edits.length + ' edits', el('ul', ...t.edits.map(e => el('li', el('code', e.path))))) : t.edits.length ? el('code', t.edits[0].path) : 'none'),
       el('td', seen.tag === 'NotComparable' ? seen.reason : outcome(seen.outcome)),
       el('td', el('strong', verdictText[t.verdict] || t.verdict), seen.policy === 'STRICT' ? '' : el('small', 'relaxed crossings'))))
   })
@@ -358,13 +374,17 @@ async function render() {
     if (a.hash === '#' + (name === 'live' ? 'live' : 'calls')) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
   main.setAttribute('aria-busy', 'true')
+  main.replaceChildren(note('Loading ' + (name === 'live' ? 'local JVMs' : 'recorded calls') + '…'))
   let view
   try {
-    session ??= await api('session')
-    sessionBar(session.coverage)
+    if (!session) {
+      session = await api('session')
+      sessionBar(session.coverage)
+    }
     view = Object.hasOwn(screens, name) ? await screens[name](...args)
       : el('section', el('h1', 'Page not found'), link('All calls', 'calls'))
   } catch (e) {
+    if (!session) coverage.replaceChildren('Session unavailable')
     view = el('section', el('h1', 'Could not load this view'), warn(e.message), button('Try again', render))
   }
   if (mine !== generation) return

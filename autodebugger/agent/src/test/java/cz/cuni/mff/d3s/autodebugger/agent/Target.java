@@ -54,7 +54,7 @@ final class Target implements AutoCloseable {
   }
 
   /** Only the test classes, so that the target cannot see any class of the recorder. */
-  private static String classes() {
+  static String classes() {
     return Arrays.stream(System.getProperty("java.class.path").split(":", -1))
         .filter(entry -> entry.endsWith("/classes/java/test"))
         .findFirst()
