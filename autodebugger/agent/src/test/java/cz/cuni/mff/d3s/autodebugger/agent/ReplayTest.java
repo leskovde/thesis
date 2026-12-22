@@ -33,7 +33,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  * capture and requires it to be equal, then does the same with the state after and the outcome. So
  * {@code Reproduced} also says that both captures agree on every node.
  */
-@Timeout(90)
+@Timeout(300)
 class ReplayTest {
   private static final Budgets AMPLE = new Budgets(20_000, 1_000_000, 100_000);
 

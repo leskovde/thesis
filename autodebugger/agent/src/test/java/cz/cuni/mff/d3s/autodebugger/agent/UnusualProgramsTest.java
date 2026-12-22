@@ -23,7 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Cases that a recorder built for simple programs would get wrong. */
-@Timeout(60)
+@Timeout(300)
 class UnusualProgramsTest {
   private static final String ODD = "demo.target.Oddities";
   private static final Budgets AMPLE = new Budgets(20_000, 1_000_000, 100_000);

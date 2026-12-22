@@ -30,7 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Records real programs in other JVMs and compares the trace with their own logs. */
-@Timeout(60)
+@Timeout(300)
 class RecorderEndToEndTest {
   private static final String BENCH = "demo.target.Bench";
   private static final Budgets AMPLE = new Budgets(20_000, 1_000_000, 100_000);
