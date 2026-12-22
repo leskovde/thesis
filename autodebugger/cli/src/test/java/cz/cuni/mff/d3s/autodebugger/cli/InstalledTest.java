@@ -297,6 +297,25 @@ class InstalledTest {
             contract,
             "--json");
     assertTrue(accepted.contains("\"decision\":\"ACCEPT\""), accepted);
+    assertTrue(accepted.contains("\"firstUnchanged\":\"1\""), accepted);
+    assertTrue(accepted.contains("\"coveredByContract\":true"), accepted);
+    assertTrue(accepted.contains("\"timingsNanos\""), accepted);
+    var noop =
+        run(
+            "gate",
+            pair,
+            "--old",
+            old,
+            "--new",
+            old,
+            "--permission",
+            permission,
+            "--allow",
+            "after/arg[0][0]",
+            "--output",
+            dir.resolve("noop.adce").toString());
+    assertTrue(noop.contains("No contract covers Batch#process"), noop);
+    assertTrue(noop.contains("left 2 calls unchanged"), noop);
     assertTrue(accepted.contains("\"changed\":1"), accepted);
     assertTrue(run("check", pair + ".gate.adce", "--old", old, "--new", next).contains("ACCEPTED"));
     var history = dir.resolve("known");

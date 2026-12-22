@@ -29,12 +29,13 @@ public record Binding(
     String left = contracts(rules.before()), right = contracts(rules.after());
     var permission = new Hash();
     rules
-        .permission()
-        .ifPresent(
+        .permissions()
+        .forEach(
             p -> {
               permission.text(p.target().toString());
               permission.text(p.relation().method().toString());
               permission.text(p.relation().sha256());
+              permission.text(Integer.toString(p.scope().paths().size()));
               p.scope().paths().forEach(permission::text);
             });
     return new Binding(

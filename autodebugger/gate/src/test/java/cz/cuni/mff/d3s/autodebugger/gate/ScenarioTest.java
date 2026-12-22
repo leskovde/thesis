@@ -9,12 +9,13 @@ import cz.cuni.mff.d3s.autodebugger.fixcheck.*;
 import cz.cuni.mff.d3s.autodebugger.gate.Contracts.*;
 import cz.cuni.mff.d3s.autodebugger.replay.*;
 import cz.cuni.mff.d3s.autodebugger.scenarios.*;
-import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
+import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.IOException;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 import javax.tools.ToolProvider;
+import org.example.shop.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -223,5 +224,74 @@ class ScenarioTest {
             .check(calls, new Contracts(List.of(rule), List.of(renamed), Optional.empty()))
             .report(),
         "MAYBE_WEAKER");
+  }
+
+  private static CallRecord shopCall(int id, String name, Class<?> result, Object... roots)
+      throws Exception {
+    var types = Arrays.stream(roots).map(Object::getClass).toArray(Class<?>[]::new);
+    types[3] = int.class;
+    var method = types[0].getMethod(name, types[1], types[2], types[3]);
+    var ref =
+        new MethodRef(
+            types[0].getName(),
+            name,
+            java.lang.invoke.MethodType.methodType(result, method.getParameterTypes())
+                .descriptorString());
+    var before = ReflectiveCapture.snapshot(types, roots);
+    var answer = method.invoke(roots[0], roots[1], roots[2], roots[3]);
+    return new CallRecord(
+        id,
+        OptionalLong.empty(),
+        ref,
+        1,
+        "shop",
+        0,
+        0,
+        new CallSite("Shop", "run", "Shop.java", 1),
+        new Ambient("en", "UTC", Map.of()),
+        before,
+        List.of(),
+        new Outcome.Returned(
+            ReflectiveCapture.snapshot(new Class<?>[] {result}, new Object[] {answer})),
+        ReflectiveCapture.snapshot(types, roots),
+        List.of());
+  }
+
+  @Test
+  void bothThePriceAndTheCachedQuoteNeedPermission() throws Exception {
+    var engine = new RuleBasedPriceEngine(List.of(new VolumeDiscount()));
+    var customer = new Customer("A", Tier.STANDARD, 0);
+    var product = new Product("B", 1234);
+    var service = new CachingQuoteService(Map.of("A", customer), Map.of("B", product), engine);
+    var unit = shopCall(1, "unitCents", long.class, engine, customer, product, 12);
+    var quote = shopCall(2, "quote", Quote.class, service, "A", "B", 12);
+    Calls calls = () -> new Recording(List.of(unit, quote), Set.of(), 0, List.of());
+    var price =
+        new Permission(
+            unit.method(), pin(ShopRules.class, "unit"), new Scope(List.of("outcome/return")));
+    var cached =
+        new Permission(
+            quote.method(),
+            pin(ShopRules.class, "quote"),
+            new Scope(
+                List.of(
+                    "outcome/return.unitCents",
+                    "outcome/return.totalCents",
+                    "after/receiver.unitPrices")));
+    var patch = overlay(unit.method(), "return unit;", "return unit+1;");
+    var rules = new Contracts(List.of(), List.of(), List.of(price, cached));
+    var both = patch.check(calls, rules).report();
+    assertEquals(ACCEPT, both.verdict().decision(), () -> both.verdict().toString());
+    assertEquals(2, both.totals().changed());
+    assertEquals(
+        2, both.facts().tests().stream().filter(test -> test.rejectedMutations() > 0).count());
+    assertTrue(both.permissionUse().stream().noneMatch(Gate.PermissionUse::coveredByContract));
+    var one = patch.check(calls, new Contracts(List.of(), List.of(), List.of(price))).report();
+    stopped(one, "UNEXPLAINED");
+    assertEquals(quote.method(), one.example().orElseThrow().method());
+    assertNotEquals(one.binding().permission(), both.binding().permission());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Contracts(List.of(), List.of(), List.of(price, price)));
   }
 }

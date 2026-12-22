@@ -49,13 +49,19 @@ final class GateCommand implements Callable<Integer> {
       description = "New contract, Target#method=Rules#contract. Repeat as needed")
   List<String> after = new ArrayList<>();
 
-  @Option(names = "--permission", description = "Target#method=Rules#relation")
-  @Nullable String permission;
+  @ArgGroup(exclusive = false, multiplicity = "0..*")
+  List<Grant> grants = new ArrayList<>();
 
-  @Option(
-      names = "--allow",
-      description = "Repeat for each mutable path, such as outcome/return.total")
-  List<String> paths = new ArrayList<>();
+  static final class Grant {
+    @Option(names = "--permission", required = true, description = "Target#method=Rules#relation")
+    String permission = "";
+
+    @Option(
+        names = "--allow",
+        required = true,
+        description = "Repeat for each mutable path, such as outcome/return.total")
+    List<String> paths = new ArrayList<>();
+  }
 
   @Option(names = "--known", description = "Head and call keys saved after the previous acceptance")
   @Nullable Path known;
@@ -111,9 +117,7 @@ final class GateCommand implements Callable<Integer> {
       throw new FileAlreadyExistsException(save.toString());
     var policy =
         new Contracts(
-            rules.contracts(before),
-            proposed.contracts(after),
-            rules.permission(permission, paths));
+            rules.contracts(before), proposed.contracts(after), rules.permissions(grants));
     var result =
         new Gate(old, next, extra, Duration.ofSeconds(30))
             .check(Calls.from(trace, recording), policy, history);
@@ -170,22 +174,40 @@ final class GateCommand implements Callable<Integer> {
       return result;
     }
 
-    Optional<Contracts.Permission> permission(@Nullable String spec, List<String> allowed)
+    List<Contracts.Permission> permissions(List<Grant> grants)
         throws IOException, ClassNotFoundException {
-      if (spec == null) {
-        if (!allowed.isEmpty()) throw new IllegalArgumentException("--allow needs --permission");
-        return Optional.empty();
+      List<Contracts.Permission> result = new ArrayList<>();
+      for (var grant : grants) {
+        String spec = grant.permission;
+        result.add(
+            new Contracts.Permission(
+                resolve(spec), pin(spec.substring(spec.indexOf('=') + 1)), new Scope(grant.paths)));
       }
-      var target = resolve(spec);
-      return Optional.of(
-          new Contracts.Permission(
-              target, pin(spec.substring(spec.indexOf('=') + 1)), new Scope(allowed)));
+      return result;
     }
   }
 
   private static void show(Gate.Report report, Path file) {
     System.out.println(report.verdict().decision() + "  " + report.totals());
     System.out.println(report.binding());
+    System.out.println(report.timingsNanos());
+    for (var use : report.permissionUse()) {
+      if (use.unchanged() > 0)
+        System.out.println(
+            Main.safe(
+                "Permission for "
+                    + use.target()
+                    + " left "
+                    + use.unchanged()
+                    + " calls unchanged, starting with #"
+                    + use.firstUnchanged().orElseThrow()));
+      if (!use.coveredByContract())
+        System.out.println(
+            Main.safe(
+                "WARNING  No contract covers "
+                    + use.target()
+                    + ". Permission alone cannot require a repair."));
+    }
     for (var reason : report.verdict().objections()) {
       String id = reason.call().isPresent() ? "#" + reason.call().getAsLong() + "  " : "";
       System.out.println(id + reason.reason() + "  " + Main.safe(reason.detail()));

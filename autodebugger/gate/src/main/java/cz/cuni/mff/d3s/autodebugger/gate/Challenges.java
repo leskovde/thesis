@@ -15,6 +15,9 @@ final class Challenges {
   private final Replayer worker;
   private final Optional<Scope> scope;
   private final boolean added;
+  private final List<CallRecord> samples = new ArrayList<>();
+  private int unchanged;
+  private long mutationNanos;
   private OptionalLong example = OptionalLong.empty();
   private int observed, rejected, mutations, rejectedMutations, outside, escaped, unanswered;
 
@@ -31,6 +34,26 @@ final class Challenges {
     this.worker = worker;
   }
 
+  void unchanged(CallRecord call) {
+    unchanged++;
+    if (samples.size() < 3) samples.add(call);
+  }
+
+  // With no differences, challenge the relation on equal calls. Its answer cannot
+  // require a change. Only a contract on the proposed result can do that.
+  void challengeUnchanged() {
+    if (observed == 0) for (var call : samples) test(call, call);
+  }
+
+  Gate.PermissionUse usage(boolean covered) {
+    return new Gate.PermissionUse(
+        target, unchanged, samples.stream().mapToLong(CallRecord::id).findFirst(), covered);
+  }
+
+  long mutationNanos() {
+    return mutationNanos;
+  }
+
   Reading test(CallRecord original, CallRecord next) {
     if (example.isEmpty()) example = OptionalLong.of(original.id());
     var result = evaluate(original, next);
@@ -39,7 +62,8 @@ final class Challenges {
       var baseline = original.equals(next) ? result : evaluate(original, original);
       if (baseline.answer() == DOES_NOT_HOLD) rejected++;
       if (baseline.answer() == NO_ANSWER) unanswered++;
-      if (observed <= 3)
+      if (observed <= 3) {
+        long start = System.nanoTime();
         Mutations.behaviours(next)
             .forEach(
                 c -> {
@@ -56,6 +80,8 @@ final class Challenges {
                     if (changed.answer() == NO_ANSWER) unanswered++;
                   }
                 });
+        mutationNanos += System.nanoTime() - start;
+      }
     }
     return new Reading(predicate, result);
   }

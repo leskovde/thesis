@@ -55,7 +55,16 @@ Every comparable new execution must satisfy its method's active contracts. An eq
 needs no permission. To insist on repairing a bug even on an unchanged call, add the desired
 postcondition to `--after`. The permission alone cannot require a change.
 
-At most one method has permission. Name one or more paths with `--allow`. The gate requires
+Give at most one permission **per method**. Group each `--permission` with its own following
+`--allow` paths. If a change affects both `unitCents` and the `quote` that calls it, both need
+permission. A changed call without one stops. Each relation faces its own mutation trials, on
+the first three changed calls of its method or, if none changed, up to three equal calls.
+The report lists each permitted method, how many calls stayed equal, the first such ID
+and whether an active contract covers that method. The CLI warns about missing contracts.
+A method is the only input boundary declared by a permission. An unchanged call on it
+may be intentional or a missed repair.
+
+For each changed call the gate requires
 both a true relation and equality everywhere else. `Scope.sameElsewhere` masks the named slots
 and compares the remaining canonical graphs. For example, `outcome/return.payable` allows only
 that field, `outcome/return` the whole normal return, and `outcome` even a return becoming a
@@ -64,16 +73,23 @@ throw. Other roots are `outcome/throw`, `after/receiver`, `after/arg[0]` and
 A named reference allows its subtree to change. Aliases still reachable elsewhere remain visible.
 The helper refuses to mask a nested field through a shared owner or ambiguous field names.
 
-Predicates run in separate workers. Old contracts and the permission see old program classes,
+Predicates run in separate workers. Old contracts and permissions see old program classes,
 new contracts see new ones. `--predicates` is appended to both paths. Use distinct names for
 replacements on the same path. Each predicate names a unique static boolean method. The child
 checks its declaring class bytes against the SHA-256 pin. Append `@<sha256>` to a name to
 require a previously saved digest. Keep the old contract list, predicates and dependencies under
 separate control. Nothing can detect a dishonest initial list.
 
+`timingsNanos` reports elapsed wall time within the gate. Replays include both versions,
+comparison, call keys and evidence assembly. Predicates include permission checks and the trials
+on original behaviours. Mutations count generation and testing of edits. Ratchet includes the
+dependency scan and any search for a witness. These intervals are disjoint. They exclude input
+loading, digest and method comparison, final decision and output. Startup of a worker is charged
+to its first request.
+
 ## Decision and history
 
-The report binds the old and new class paths, predicate path, contract sets, permission including
+The report binds the old and new class paths, predicate path, contract sets, permissions including
 allowed paths, and recording with SHA-256. Paths are hashed in order, directories by relative
 names and content, JARs as whole files. The CLI hashes the trace bytes. Generated batches use
 the trace codec. These are content identities, not signatures.
