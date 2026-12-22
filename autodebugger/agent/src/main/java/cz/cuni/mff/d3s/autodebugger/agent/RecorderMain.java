@@ -9,13 +9,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Command-line client: attaches, then takes {@code add PATTERN}, {@code remove PATTERN} and {@code
- * detach} from standard input. End of input also detaches.
+ * Command-line client: attaches, then takes {@code add PATTERN}, {@code remove PATTERN}, {@code
+ * static PATTERN+CLASS.FIELD} and {@code detach} from standard input. End of input also detaches.
  */
 public final class RecorderMain {
   private static final String USAGE =
       "usage: java -jar auto-debugger-agent.jar PID TRACE [--nodes N] [--rate N] [--queue N]"
-          + " CLASS#METHOD...";
+          + " [--static CLASS#METHOD+CLASS.FIELD]... CLASS#METHOD...";
 
   private RecorderMain() {}
 
@@ -28,16 +28,18 @@ public final class RecorderMain {
     int rate = Budgets.DEFAULT.callsPerSecond();
     int queue = Budgets.DEFAULT.queueSize();
     List<MethodPattern> probes = new ArrayList<>();
+    List<ExtraStatic> statics = new ArrayList<>();
     for (int i = 2; i < arguments.length; i++) {
       switch (arguments[i]) {
         case "--nodes" -> nodes = Integer.parseInt(arguments[++i]);
         case "--rate" -> rate = Integer.parseInt(arguments[++i]);
         case "--queue" -> queue = Integer.parseInt(arguments[++i]);
+        case "--static" -> statics.add(ExtraStatic.parse(arguments[++i]));
         default -> probes.add(MethodPattern.parse(arguments[i]));
       }
     }
     RecorderConfig config =
-        new RecorderConfig(Path.of(arguments[1]), probes, new Budgets(nodes, rate, queue));
+        new RecorderConfig(Path.of(arguments[1]), probes, new Budgets(nodes, rate, queue), statics);
     try (RecordingSession session = Recorder.attach(Long.parseLong(arguments[0]), config)) {
       print(session.started());
       follow(session);
@@ -68,10 +70,16 @@ public final class RecorderMain {
           session
               .remove(List.of(MethodPattern.parse(words[1])))
               .forEach(method -> System.out.println("removed " + method));
+        } else if (words.length == 2 && words[0].equals("static")) {
+          ExtraStatic wanted = ExtraStatic.parse(words[1]);
+          boolean isWaiting = !session.captureStatics(List.of(wanted)).isEmpty();
+          System.out.println((isWaiting ? "waiting for " : "capturing ") + wanted);
         } else {
-          System.out.println("commands: add PATTERN, remove PATTERN, detach");
+          System.out.println(
+              "commands: add PATTERN, remove PATTERN, static PATTERN+CLASS.FIELD, detach");
         }
-      } catch (IllegalArgumentException e) {
+      } catch (IllegalArgumentException | IOException e) {
+        // If the connection is gone, detaching will say so.
         System.out.println(e.getMessage());
       }
     }

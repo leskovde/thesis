@@ -1,13 +1,20 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
+import cz.cuni.mff.d3s.autodebugger.agent.ExtraStatic;
 import cz.cuni.mff.d3s.autodebugger.agent.boot.Bridge;
+import cz.cuni.mff.d3s.autodebugger.agent.capture.Earlier;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.StaticRead;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
+import java.lang.ref.WeakReference;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import org.jspecify.annotations.Nullable;
 
 /** Recording installed on one method, with its call budget and its count of dropped calls. */
 final class Probe implements Site {
@@ -15,11 +22,22 @@ final class Probe implements Site {
 
   private final int id = Bridge.newSite();
   private final MethodRef method;
-  private final List<StaticRead> staticReads;
+  private volatile List<StaticRead> staticReads;
   private final String parameterKinds;
   private final char resultKind;
   private final int callsPerSecond;
+
+  /** Fields that a call had to do without, although they were asked for. */
+  private final Set<StaticRead> missed = ConcurrentHashMap.newKeySet();
+
   private final Map<String, AtomicLong> dropped = new ConcurrentHashMap<>();
+
+  /**
+   * The latest copies of the state, by receiver, so that a few receivers in turn do not disturb
+   * each other. Weak, so that idle probes do not fill the target's heap.
+   */
+  private final AtomicReferenceArray<@Nullable WeakReference<Earlier>> latest =
+      new AtomicReferenceArray<>(8);
 
   private volatile boolean armed;
 
@@ -46,8 +64,26 @@ final class Probe implements Site {
     return method;
   }
 
+  /** The static fields to copy. A call must use one answer for its state before and after. */
   List<StaticRead> staticReads() {
     return staticReads;
+  }
+
+  /** Adds those meant for this method that it does not have yet. */
+  synchronized void addStatics(List<ExtraStatic> extra) {
+    Set<StaticRead> reads = new LinkedHashSet<>(staticReads);
+    for (ExtraStatic each : extra) {
+      if (each.probe().matchesClass(method.className())
+          && each.probe().matchesMethod(method.name(), method.descriptor())) {
+        reads.add(StaticRead.requested(each.className(), each.fieldName()));
+      }
+    }
+    staticReads = List.copyOf(reads);
+  }
+
+  /** True for the first call that could not have the field. */
+  boolean isNewlyMissed(StaticRead read) {
+    return missed.add(read);
   }
 
   String parameterKinds() {
@@ -56,6 +92,19 @@ final class Probe implements Site {
 
   char resultKind() {
     return resultKind;
+  }
+
+  @Nullable Earlier latest(@Nullable Object receiver) {
+    WeakReference<Earlier> copy = latest.get(slot(receiver));
+    return copy == null ? null : copy.get();
+  }
+
+  void latest(@Nullable Object receiver, Earlier copy) {
+    latest.set(slot(receiver), new WeakReference<>(copy));
+  }
+
+  private static int slot(@Nullable Object receiver) {
+    return System.identityHashCode(receiver) & 7;
   }
 
   boolean isArmed() {

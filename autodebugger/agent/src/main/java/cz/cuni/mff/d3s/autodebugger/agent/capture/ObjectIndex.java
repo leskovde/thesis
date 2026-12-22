@@ -8,6 +8,13 @@ final class ObjectIndex {
   private int[] values = new int[32];
   private int size;
 
+  /** Makes room for this many objects; only while the index is empty. */
+  void expect(int count) {
+    int capacity = Integer.highestOneBit(Math.max(16, count)) * 4;
+    keys = new Object[capacity];
+    values = new int[capacity];
+  }
+
   /** The number stored for the object, or -1. */
   int get(Object key) {
     int at = find(key);

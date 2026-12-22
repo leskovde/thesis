@@ -318,12 +318,22 @@ class RecorderEndToEndTest {
       target.ask("small 2");
       assertEquals(
           "recording " + BENCH + "#sum(Ljava/util/List;)J", client.ask("add " + BENCH + "#sum"));
+      assertEquals(
+          "the recorder reported: java.lang.IllegalArgumentException: "
+              + BENCH
+              + " has no static field nothing",
+          client.ask("static " + BENCH + "#sum+" + BENCH + ".nothing"));
+      assertEquals(
+          "capturing " + BENCH + "#sum+" + BENCH + ".BATCH",
+          client.ask("static " + BENCH + "#sum+" + BENCH + ".BATCH"));
       target.ask("medium 1");
       assertTrue(client.ask("detach").startsWith("detached: 150 recorded, 0 dropped, "));
       client.awaitExit();
       target.ask("medium 1");
     }
-    assertEquals(150, calls(read(trace)).size());
+    List<CallRecord> calls = calls(read(trace));
+    assertEquals(150, calls.size());
+    assertEquals(50, View.ofStatic(calls.get(149).before(), BENCH, "BATCH").bits());
   }
 
   @Test
@@ -358,7 +368,8 @@ class RecorderEndToEndTest {
             + AgentJar.locate()
             + "=rate=1000000,queue=100000,trace="
             + trace
-            + ",probe=demo.target.Account#withdraw";
+            + ",probe=demo.target.Account#withdraw,static=demo.target.Account#*+"
+            + "demo.target.Main.violation";
     try (Target target =
         Target.start(
             Target.java(21), List.of(option), folder, "", "demo.target.Main", "" + folder)) {
@@ -371,6 +382,14 @@ class RecorderEndToEndTest {
     List<TraceEvent> events = read(trace);
     List<CallRecord> calls = calls(events);
     assertEquals(new TraceEvent.SessionEnded(calls.size(), 0), events.get(events.size() - 1));
+    // Asked for before the class was loaded.
+    assertTrue(
+        calls.stream()
+            .allMatch(
+                call ->
+                    View.ofStatic(call.before(), "demo.target.Main", "violation")
+                        .text()
+                        .equals("none")));
     List<String> truth = new ArrayList<>();
     for (int i = 0; i < 3; i++) {
       Files.readAllLines(folder.resolve("truth-" + i + ".log")).stream()

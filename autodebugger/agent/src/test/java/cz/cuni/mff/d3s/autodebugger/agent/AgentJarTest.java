@@ -14,6 +14,7 @@ class AgentJarTest {
   void refusesFoldersThatOthersCouldHavePrepared(@TempDir Path dir) throws IOException {
     Path own = dir.resolve("own");
     assertEquals(own, AgentJar.ownFolder(own));
+    assertEquals(PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(own));
     assertEquals(own, AgentJar.ownFolder(own), "a folder made earlier is used again");
 
     Path link = Files.createSymbolicLink(dir.resolve("link"), own);

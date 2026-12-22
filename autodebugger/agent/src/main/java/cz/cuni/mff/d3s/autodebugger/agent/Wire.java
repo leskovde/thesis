@@ -13,6 +13,7 @@ public final class Wire {
   public static final String START = "start";
   public static final String INSTALL = "install";
   public static final String REMOVE = "remove";
+  public static final String STATICS = "statics";
   public static final String DETACH = "detach";
 
   /** Answers are one of these, followed by a payload or an error message. */
@@ -28,13 +29,31 @@ public final class Wire {
     out.writeInt(config.budgets().nodesPerSnapshot());
     out.writeInt(config.budgets().callsPerSecond());
     out.writeInt(config.budgets().queueSize());
+    writeStatics(out, config.statics());
   }
 
   public static RecorderConfig readConfig(DataInputStream in) throws IOException {
     return new RecorderConfig(
         Path.of(in.readUTF()),
         readPatterns(in),
-        new Budgets(in.readInt(), in.readInt(), in.readInt()));
+        new Budgets(in.readInt(), in.readInt(), in.readInt()),
+        readStatics(in));
+  }
+
+  public static void writeStatics(DataOutputStream out, List<ExtraStatic> statics)
+      throws IOException {
+    out.writeInt(statics.size());
+    for (ExtraStatic each : statics) {
+      out.writeUTF(each.toString());
+    }
+  }
+
+  public static List<ExtraStatic> readStatics(DataInputStream in) throws IOException {
+    List<ExtraStatic> statics = new ArrayList<>();
+    for (int i = in.readInt(); i > 0; i--) {
+      statics.add(ExtraStatic.parse(in.readUTF()));
+    }
+    return statics;
   }
 
   public static void writePatterns(DataOutputStream out, List<MethodPattern> patterns)
