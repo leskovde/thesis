@@ -76,6 +76,18 @@ Java code.
 6. **Replay is sound**: `REPRODUCED` implies an equivalent outcome and an equivalent state after.
 7. **Checker is sound**: accepted evidence implies that its claim follows from its replays.
 
+## Open design question: causes in an earlier call
+
+In the `shop` and `warehouse` scenarios the failing call is innocent: an earlier call left bad state
+behind. A contrast on the failing call can only name that state ("the draft already holds a line"),
+not where it came from. The planned second step is **origin tracing**: find the earlier recorded call
+whose state after first contains the value the contrast names, then run a contrast on *that* call.
+
+This needs to know that an object in one call record is the same object as in another. Snapshots do
+not say so today. Candidate: a session-wide object number kept in a weak identity map by the
+recorder, as extra data that `CanonicalForm` ignores. Decide after the recorder works, by measuring
+its cost. If the earlier call was not recorded, that is the signal to move a probe.
+
 ## Principles
 
 - **No silent loss.** Missing information is a value (`Loss`, `CallsDropped`, `ProbeFailed`,
