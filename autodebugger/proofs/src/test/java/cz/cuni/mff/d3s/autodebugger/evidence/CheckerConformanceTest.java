@@ -28,7 +28,7 @@ class CheckerConformanceTest {
   void javaAndTheProvenCheckerAgree(@TempDir Path directory)
       throws IOException, InterruptedException {
     Model.require();
-    RandomEvidence random = new RandomEvidence(new Random(SEED));
+    RandomEvidence random = new RandomEvidence(new Random(SEED), false);
     List<Example> examples = new ArrayList<>();
     List<String> lines = new ArrayList<>();
     for (int i = 0; i < EXAMPLES; i++) {
@@ -59,18 +59,63 @@ class CheckerConformanceTest {
         counts.merge("because " + java.replaceAll("\\d+", "N"), 1, Integer::sum);
     }
     System.out.println(counts);
-    // Agreement means little unless both answers are common for every kind of claim. The model has
-    // no
-    // evidence about states with gaps, so there is nothing to compare a declaration of them with.
-    List<Class<?>> kinds = new ArrayList<>(List.of(Claim.class.getPermittedSubclasses()));
-    assertTrue(kinds.remove(Claim.WithGaps.class));
-    for (Class<?> kind : kinds)
-      for (String answer : List.of(" accepted", " rejected"))
-        assertTrue(
-            counts.getOrDefault(kind.getSimpleName() + answer, 0) > EXAMPLES / 40,
-            counts::toString);
+    assertBothAnswersAreCommon(counts);
     for (String edit : List.of("text", "insertion", "removal", "replacement", "static field"))
       assertTrue(counts.getOrDefault("edit: " + edit, 0) > EXAMPLES / 60, counts::toString);
+  }
+
+  /**
+   * The model does not count gaps, and Java refuses more: edits that move a gap, and records whose
+   * losses the gaps do not explain. Otherwise both must agree.
+   */
+  @Test
+  void theyAgreeOnStatesWithGaps(@TempDir Path directory) throws IOException, InterruptedException {
+    Model.require();
+    RandomEvidence random = new RandomEvidence(new Random(SEED), true);
+    List<Example> examples = new ArrayList<>();
+    List<String> lines = new ArrayList<>();
+    for (int i = 0; i < EXAMPLES; i++) {
+      Example example = random.next();
+      Claim declared = new Claim.WithGaps(1, example.claim());
+      examples.add(new Example(example.calls(), example.trials(), declared, example.faults()));
+      lines.add(new ModelNotation(example.calls()).write(declared, example.trials()));
+    }
+    List<String> answers = Model.run("evidence", "check", lines, directory);
+    assertEquals(EXAMPLES, answers.size());
+
+    Map<String, Integer> counts = new TreeMap<>();
+    for (int i = 0; i < EXAMPLES; i++) {
+      Example example = examples.get(i);
+      String java = java(example);
+      // Another number than the declared one is the last thing that Java looks at.
+      boolean follows = java.isEmpty() || java.startsWith("a state had");
+      boolean stricter =
+          java.equals(Rules.IMPOSSIBLE_SHAPE)
+              || java.contains("was not recorded")
+              || java.endsWith("is incomplete");
+      if (!stricter) {
+        int number = i;
+        assertEquals(
+            answers.get(i),
+            String.valueOf(follows),
+            () -> "seed " + SEED + ", example " + number + ", Java: " + java + ", " + example);
+      }
+      String kind = ((Claim.WithGaps) example.claim()).claim().getClass().getSimpleName();
+      String answer = follows ? " accepted" : stricter ? " refused by Java only" : " rejected";
+      counts.merge(kind + answer, 1, Integer::sum);
+    }
+    System.out.println("with gaps: " + counts);
+    assertBothAnswersAreCommon(counts);
+  }
+
+  /** Agreement means little unless both answers are common for every kind of claim. */
+  private static void assertBothAnswersAreCommon(Map<String, Integer> counts) {
+    for (Class<?> kind : Claim.class.getPermittedSubclasses())
+      if (kind != Claim.WithGaps.class)
+        for (String answer : List.of(" accepted", " rejected"))
+          assertTrue(
+              counts.getOrDefault(kind.getSimpleName() + answer, 0) > EXAMPLES / 40,
+              counts::toString);
   }
 
   private static List<String> changes(Claim claim) {

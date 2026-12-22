@@ -156,8 +156,8 @@ def differ_graph(+a: G.Graph, +b: G.Graph, +n: L.Is(Bool.not(P.same_graph(a, b))
   e => L.clash3(Empty, P.same_graph(a, b),
     (%e : L.Is(P.same_graph(a, _)); T.graph_refl(a)), L.not_not(P.same_graph(a, b), n))
 
-# Replays never disagree
-# ----------------------
+# What a replay showed
+# --------------------
 
 def Seen() -> Data:
   Maybe<&2, E.Behaviour>
@@ -193,37 +193,8 @@ def add_comm(a: Nat, +b: Nat) -> {Nat.add(a, b) == Nat.add(b, a) : Nat}:
         Equal.cong(Nat, Nat, x => 1n+x, Nat.add(q, b), Nat.add(b, q), add_comm(q, b)),
         Equal.sym(Nat, Nat.add(b, 1n+q), 1n+Nat.add(b, q), L.add_succ(b, q)))
 
-# More fuel shows the same.
-def longer_shows(+d: Nat, +f: Nat, +p: P.Program(), +k: P.Record, +g: G.Graph, +s: L.Is(is_some(E.shows(f, p, k, g))))
-  -> {E.shows(Nat.add(d, f), p, k, g) == E.shows(f, p, k, g) : Seen()}:
-  match k:
-    case P.Record{+m, +b, +xs, +e, +a}:
-      +r = P.run(f, P.body(p, m), p, G.roots(g), G.nodes(g), P.Tape{xs})
-      +again = P.record(m, G.roots(g), G.nodes(g), r)
-      +ok = L.both_l(P.complete(again), P.same_crossings(E.crossings(E.behaviour(again)), xs),
-        concluded(G.both(P.complete(again), P.same_crossings(E.crossings(E.behaviour(again)), xs)), again, s))
-      %Equal.sym(P.Res, P.run(Nat.add(d, f), P.body(p, m), p, G.roots(g), G.nodes(g), P.Tape{xs}), r,
-          Y.longer_by(d, f, P.body(p, m), p, G.roots(g), G.nodes(g), P.Tape{xs}, Y.record_ended(m, G.roots(g), G.nodes(g), r, ok)))
-        : {E.conclude(G.both(P.complete(P.record(m, G.roots(g), G.nodes(g), _)),
-              P.same_crossings(E.crossings(E.behaviour(P.record(m, G.roots(g), G.nodes(g), _))), xs)),
-              P.record(m, G.roots(g), G.nodes(g), _))
-            == E.shows(f, p, P.Record{m, b, xs, e, a}, g) : Seen()}
-      {==}
-
 def some(-m: Seen(), -b: E.Behaviour, e: {m == Some{b} : Seen()}) -> L.Is(is_some(m)):
   Equal.cong(Seen(), Bool, is_some, m, Some{b}, e)
-
-def never_disagree(+f1: Nat, +f2: Nat, +p: P.Program(), +k: P.Record, +g: G.Graph, +a: E.Behaviour, +b: E.Behaviour,
-    +e1: {E.shows(f1, p, k, g) == Some{a} : Seen()}, +e2: {E.shows(f2, p, k, g) == Some{b} : Seen()}) -> {a == b : E.Behaviour}:
-  +one = Equal.trans(Seen(), E.shows(Nat.add(f2, f1), p, k, g), E.shows(f1, p, k, g), Some{a},
-    longer_shows(f2, f1, p, k, g, some(E.shows(f1, p, k, g), a, e1)), e1)
-  +two = Equal.trans(Seen(), E.shows(Nat.add(f1, f2), p, k, g), E.shows(f2, p, k, g), Some{b},
-    longer_shows(f1, f2, p, k, g, some(E.shows(f2, p, k, g), b, e2)), e2)
-  +same = Equal.trans(Seen(), Some{a}, E.shows(Nat.add(f2, f1), p, k, g), Some{b},
-    Equal.sym(Seen(), E.shows(Nat.add(f2, f1), p, k, g), Some{a}, one),
-    {(%add_comm(f1, f2) : {E.shows(_, p, k, g) == Some{b} : Seen()}
-      two) : {E.shows(Nat.add(f2, f1), p, k, g) == Some{b} : Seen()}})
-  Equal.cong(Seen(), E.Behaviour, m => seen_or(m, a), Some{a}, Some{b}, same)
 
 # From trials to facts
 # --------------------
@@ -251,22 +222,22 @@ def class_in(-x: E.Class, d: E.Class, c: Maybe<&2, E.Class>, +j: {x == d : E.Cla
       Equal.trans(E.Class, x, d, w, j, class_sound(d, w, e))
 
 # A trial that matches the question answers it.
-def matching(-judge: E.Judge(), +vs: Versions(), +u: Nat, +j: P.Record, +h: G.Graph, +b: E.Behaviour, +d: E.Class,
+def matching(-judge: E.Judge(), -shows: E.Relation(), +vs: Versions(), +u: Nat, +j: P.Record, +h: G.Graph, +b: E.Behaviour, +d: E.Class,
     +v: Nat, +k: P.Record, +g: G.Graph, +w: E.Want, +c: Maybe<&2, E.Class>,
-    +s: E.Shows(E.version(vs, u), j, h, b), +cl: {judge(h, E.end(b)) == d : E.Class},
+    +s: shows(E.version(vs, u), j, h, b), +cl: {judge(j, h, b) == d : E.Class},
     +e: L.Is(G.both(G.eq(u, v), G.both(P.same_record(j, k), G.both(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c)))))))
-  -> E.Fact(judge, E.version(vs, v), k, g, w, c):
+  -> E.Fact(judge, shows, E.version(vs, v), k, g, w, c):
   +e2 = L.both_r(G.eq(u, v), G.both(P.same_record(j, k), G.both(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c)))), e)
   +e3 = L.both_r(P.same_record(j, k), G.both(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c))), e2)
   +e4 = L.both_r(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c)), e3)
   %L.eq_sound(u, v, L.both_l(G.eq(u, v), G.both(P.same_record(j, k), G.both(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c)))), e))
-    : E.Fact(judge, E.version(vs, _), k, g, w, c)
+    : E.Fact(judge, shows, E.version(vs, _), k, g, w, c)
   %record_sound(j, k, L.both_l(P.same_record(j, k), G.both(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c))), e2))
-    : E.Fact(judge, E.version(vs, u), _, g, w, c)
+    : E.Fact(judge, shows, E.version(vs, u), _, g, w, c)
   %Y.graph_sound(h, g, L.both_l(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c)), e3))
-    : E.Fact(judge, E.version(vs, u), j, _, w, c)
+    : E.Fact(judge, shows, E.version(vs, u), j, _, w, c)
   (b, (s, (meets_sound(b, w, L.both_l(E.meets(b, w), E.in_class(d, c), e4)),
-    class_in(judge(h, E.end(b)), d, c, cl, L.both_r(E.meets(b, w), E.in_class(d, c), e4)))))
+    class_in(judge(j, h, b), d, c, cl, L.both_r(E.meets(b, w), E.in_class(d, c), e4)))))
 
 def either_way(hit: Bool, -b: Bool, -P: Type, e: L.Is(G.either(hit, b)), this: @x: L.Is(hit) -> P, that: @x: L.Is(b) -> P) -> P:
   match hit:
@@ -275,42 +246,42 @@ def either_way(hit: Bool, -b: Bool, -P: Type, e: L.Is(G.either(hit, b)), this: @
     case False{}:
       that(e)
 
-def found(ts: Trials(), -judge: E.Judge(), +vs: Versions(), hap: E.Happened(ts, vs), cl: E.Classified(ts, judge),
+def found(ts: Trials(), -judge: E.Judge(), -shows: E.Relation(), +vs: Versions(), hap: E.Happened(ts, shows, vs), cl: E.Classified(ts, judge),
     +v: Nat, +k: P.Record, +g: G.Graph, +w: E.Want, +c: Maybe<&2, E.Class>, +e: L.Is(E.shown(ts, v, k, g, w, c)))
-  -> E.Fact(judge, E.version(vs, v), k, g, w, c):
+  -> E.Fact(judge, shows, E.version(vs, v), k, g, w, c):
   match ts hap cl:
     case Nil{} hap cl:
-      L.clash(E.Fact(judge, E.version(vs, v), k, g, w, c), e)
+      L.clash(E.Fact(judge, shows, E.version(vs, v), k, g, w, c), e)
     case Con{E.Trial{+u, +j, +h, +b, +d}, +t} Tuple{+s, +hs} Tuple{+q, +qs}:
       either_way(G.both(G.eq(u, v), G.both(P.same_record(j, k), G.both(P.same_graph(h, g), G.both(E.meets(b, w), E.in_class(d, c))))),
-        E.shown(t, v, k, g, w, c), E.Fact(judge, E.version(vs, v), k, g, w, c), e,
-        x => matching(judge, vs, u, j, h, b, d, v, k, g, w, c, s, q, x),
-        x => found(t, judge, vs, hs, qs, v, k, g, w, c, x))
+        E.shown(t, v, k, g, w, c), E.Fact(judge, shows, E.version(vs, v), k, g, w, c), e,
+        x => matching(judge, shows, vs, u, j, h, b, d, v, k, g, w, c, s, q, x),
+        x => found(t, judge, shows, vs, hs, qs, v, k, g, w, c, x))
 
 # The rules
 # ---------
 
-def reproduces_true(+ts: Trials(), -judge: E.Judge(), +vs: Versions(), +hap: E.Happened(ts, vs), +cl: E.Classified(ts, judge),
-    +v: Nat, +k: P.Record, +e: L.Is(E.reproduces(ts, v, k))) -> E.Repeats(judge, E.version(vs, v), k):
+def reproduces_true(+gaps: Bool, +ts: Trials(), -judge: E.Judge(), -shows: E.Relation(), +vs: Versions(), +hap: E.Happened(ts, shows, vs), +cl: E.Classified(ts, judge),
+    +v: Nat, +k: P.Record, +e: L.Is(E.reproduces(gaps, ts, v, k))) -> E.Repeats(gaps, judge, shows, E.version(vs, v), k):
   +there = E.shown(ts, v, k, E.state(E.unchanged(k)), E.Exactly{E.behaviour(k)}, None{})
-  (L.both_l(P.complete(k), there, e),
-    found(ts, judge, vs, hap, cl, v, k, E.state(E.unchanged(k)), E.Exactly{E.behaviour(k)}, None{}, L.both_r(P.complete(k), there, e)))
+  (L.both_l(E.usable(gaps, k), there, e),
+    found(ts, judge, shows, vs, hap, cl, v, k, E.state(E.unchanged(k)), E.Exactly{E.behaviour(k)}, None{}, L.both_r(E.usable(gaps, k), there, e)))
 
-def change_true(+ts: Trials(), -judge: E.Judge(), +vs: Versions(), +hap: E.Happened(ts, vs), +cl: E.Classified(ts, judge),
-    +v: Nat, +c: E.Change, +d: E.Class, +e: L.Is(E.change_shown(ts, v, c, d))) -> E.Ends(judge, E.version(vs, v), c, d):
-  found(ts, judge, vs, hap, cl, v, E.call(c), E.state(c), E.Anything{}, Some{d}, e)
+def change_true(+ts: Trials(), -judge: E.Judge(), -shows: E.Relation(), +vs: Versions(), +hap: E.Happened(ts, shows, vs), +cl: E.Classified(ts, judge),
+    +v: Nat, +c: E.Change, +d: E.Class, +e: L.Is(E.change_shown(ts, v, c, d))) -> E.Ends(judge, shows, E.version(vs, v), c, d):
+  found(ts, judge, shows, vs, hap, cl, v, E.call(c), E.state(c), E.Anything{}, Some{d}, e)
 
-def flips_true(+ts: Trials(), -judge: E.Judge(), +vs: Versions(), +hap: E.Happened(ts, vs), +cl: E.Classified(ts, judge),
-    +v: Nat, +c: E.Change, +e: L.Is(E.flips(ts, v, c))) -> E.Flip(judge, E.version(vs, v), c):
-  +a = E.reproduces(ts, v, E.call(c))
+def flips_true(+gaps: Bool, +ts: Trials(), -judge: E.Judge(), -shows: E.Relation(), +vs: Versions(), +hap: E.Happened(ts, shows, vs), +cl: E.Classified(ts, judge),
+    +v: Nat, +c: E.Change, +e: L.Is(E.flips(gaps, ts, v, c))) -> E.Flip(gaps, judge, shows, E.version(vs, v), c):
+  +a = E.reproduces(gaps, ts, v, E.call(c))
   +m = E.change_shown(ts, v, E.unchanged(E.call(c)), E.Miss{})
   +h = E.change_shown(ts, v, c, E.Hit{})
   +e2 = L.both_r(a, G.both(E.applies(c), G.both(m, h)), e)
   +e3 = L.both_r(E.applies(c), G.both(m, h), e2)
-  (reproduces_true(ts, judge, vs, hap, cl, v, E.call(c), L.both_l(a, G.both(E.applies(c), G.both(m, h)), e)),
+  (reproduces_true(gaps, ts, judge, shows, vs, hap, cl, v, E.call(c), L.both_l(a, G.both(E.applies(c), G.both(m, h)), e)),
     (L.both_l(E.applies(c), G.both(m, h), e2),
-      (change_true(ts, judge, vs, hap, cl, v, E.unchanged(E.call(c)), E.Miss{}, L.both_l(m, h, e3)),
-        change_true(ts, judge, vs, hap, cl, v, c, E.Hit{}, L.both_r(m, h, e3)))))
+      (change_true(ts, judge, shows, vs, hap, cl, v, E.unchanged(E.call(c)), E.Miss{}, L.both_l(m, h, e3)),
+        change_true(ts, judge, shows, vs, hap, cl, v, c, E.Hit{}, L.both_r(m, h, e3)))))
 
 def deletion_at(hit: Bool, +n: Nat, +i: Nat, +ts: Trials(), +v: Nat, +c: E.Change, +h: {G.eq(n, i) == hit : Bool},
     +r: L.Is(G.lt(i, 1n+n)), +e: L.Is(G.both(E.change_shown(ts, v, E.without(c, n), E.Miss{}), E.deletions_miss(n, ts, v, c))),
@@ -339,13 +310,13 @@ def deletion_shown(n: Nat, +i: Nat, +ts: Trials(), +v: Nat, +c: E.Change, +r: L.
       +q = p
       deletion_at(G.eq(q, i), q, i, ts, v, c, {==}, r, e, x => y => deletion_shown(q, i, ts, v, c, x, y))
 
-def reversal_true(+ts: Trials(), -judge: E.Judge(), +vs: Versions(), +hap: E.Happened(ts, vs), +cl: E.Classified(ts, judge),
-    +v: Nat, +k: P.Record, +x: E.Edit, +o: P.Record, +b: E.Behaviour, +e: L.Is(E.reversal(ts, v, k, x, o, b)))
-  -> E.Reversal(judge, E.version(vs, v), k, x, o, b):
+def reversal_true(+gaps: Bool, +ts: Trials(), -judge: E.Judge(), -shows: E.Relation(), +vs: Versions(), +hap: E.Happened(ts, shows, vs), +cl: E.Classified(ts, judge),
+    +v: Nat, +k: P.Record, +x: E.Edit, +o: P.Record, +b: E.Behaviour, +e: L.Is(E.reversal(gaps, ts, v, k, x, o, b)))
+  -> E.Reversal(gaps, judge, shows, E.version(vs, v), k, x, o, b):
   +back = E.one_edit(o, E.reverse(x))
-  +c1 = E.flips(ts, v, E.one_edit(k, x))
+  +c1 = E.flips(gaps, ts, v, E.one_edit(k, x))
   +c2 = E.portable(x, k, o)
-  +c3 = E.reproduces(ts, v, o)
+  +c3 = E.reproduces(gaps, ts, v, o)
   +c4 = E.applies(back)
   +c5 = E.change_shown(ts, v, E.unchanged(o), E.Hit{})
   +c6 = E.shown(ts, v, o, E.state(back), E.Exactly{b}, Some{E.Miss{}})
@@ -366,19 +337,19 @@ def reversal_true(+ts: Trials(), -judge: E.Judge(), +vs: Versions(), +hap: E.Hap
   +e6 = L.both_r(c5, t6, e5)
   +e7 = L.both_r(c6, t7, e6)
   +e8 = L.both_r(c7, t8, e7)
-  (flips_true(ts, judge, vs, hap, cl, v, E.one_edit(k, x), L.both_l(c1, t2, e)),
+  (flips_true(gaps, ts, judge, shows, vs, hap, cl, v, E.one_edit(k, x), L.both_l(c1, t2, e)),
     (L.both_l(c2, t3, e2),
-      (reproduces_true(ts, judge, vs, hap, cl, v, o, L.both_l(c3, t4, e3)),
+      (reproduces_true(gaps, ts, judge, shows, vs, hap, cl, v, o, L.both_l(c3, t4, e3)),
         (L.both_l(c4, t5, e4),
-          (change_true(ts, judge, vs, hap, cl, v, E.unchanged(o), E.Hit{}, L.both_l(c5, t6, e5)),
-            (found(ts, judge, vs, hap, cl, v, o, E.state(back), E.Exactly{b}, Some{E.Miss{}}, L.both_l(c6, t7, e6)),
+          (change_true(ts, judge, shows, vs, hap, cl, v, E.unchanged(o), E.Hit{}, L.both_l(c5, t6, e5)),
+            (found(ts, judge, shows, vs, hap, cl, v, o, E.state(back), E.Exactly{b}, Some{E.Miss{}}, L.both_l(c6, t7, e6)),
               (L.both_l(c7, t8, e7),
                 (differ_graph(E.state(E.unchanged(o)), E.state(E.one_edit(k, x)), L.both_l(c8, c9, e8)),
                   differ_graph(E.state(back), E.state(E.unchanged(k)), L.both_r(c8, c9, e8))))))))))
 
-def compare_true(ks: List<&2, P.Record>, ms: List<&2, Bool>, +ts: Trials(), -judge: E.Judge(), +vs: Versions(),
-    +hap: E.Happened(ts, vs), +cl: E.Classified(ts, judge), +old: Nat, +new: Nat, +e: L.Is(E.compare(ks, ms, ts, old, new)))
-  -> E.Compared(ks, ms, judge, E.version(vs, old), E.version(vs, new)):
+def compare_true(ks: List<&2, P.Record>, ms: List<&2, Bool>, +gaps: Bool, +ts: Trials(), -judge: E.Judge(), -shows: E.Relation(), +vs: Versions(),
+    +hap: E.Happened(ts, shows, vs), +cl: E.Classified(ts, judge), +old: Nat, +new: Nat, +e: L.Is(E.compare(ks, ms, gaps, ts, old, new)))
+  -> E.Compared(ks, ms, gaps, judge, shows, E.version(vs, old), E.version(vs, new)):
   match ks ms:
     case Nil{} Nil{}:
       Unit{}
@@ -387,31 +358,31 @@ def compare_true(ks: List<&2, P.Record>, ms: List<&2, Bool>, +ts: Trials(), -jud
     case Con{k, kt} Nil{}:
       L.clash(Empty, e)
     case Con{+k, +kt} Con{+m, +mt}:
-      +a = E.reproduces(ts, old, k)
+      +a = E.reproduces(gaps, ts, old, k)
       +b = E.shown(ts, new, k, E.state(E.unchanged(k)), E.expected(m, E.behaviour(k)), None{})
-      +c = E.compare(kt, mt, ts, old, new)
+      +c = E.compare(kt, mt, gaps, ts, old, new)
       +e2 = L.both_r(a, G.both(b, c), e)
-      (reproduces_true(ts, judge, vs, hap, cl, old, k, L.both_l(a, G.both(b, c), e)),
-        (found(ts, judge, vs, hap, cl, new, k, E.state(E.unchanged(k)), E.expected(m, E.behaviour(k)), None{}, L.both_l(b, c, e2)),
-          compare_true(kt, mt, ts, judge, vs, hap, cl, old, new, L.both_r(b, c, e2))))
+      (reproduces_true(gaps, ts, judge, shows, vs, hap, cl, old, k, L.both_l(a, G.both(b, c), e)),
+        (found(ts, judge, shows, vs, hap, cl, new, k, E.state(E.unchanged(k)), E.expected(m, E.behaviour(k)), None{}, L.both_l(b, c, e2)),
+          compare_true(kt, mt, gaps, ts, judge, shows, vs, hap, cl, old, new, L.both_r(b, c, e2))))
 
-def accepted(claim: E.Claim, +ts: Trials(), -judge: E.Judge(), +vs: Versions(), +hap: E.Happened(ts, vs),
-    +cl: E.Classified(ts, judge), +e: L.Is(E.check(claim, ts))) -> E.Holds(claim, judge, vs):
+def accepted(claim: E.Claim, +gaps: Bool, +ts: Trials(), -judge: E.Judge(), -shows: E.Relation(), +vs: Versions(), +hap: E.Happened(ts, shows, vs),
+    +cl: E.Classified(ts, judge), +e: L.Is(E.accepts(claim, gaps, ts))) -> E.Holds(claim, gaps, judge, shows, vs):
   match claim:
     case E.Reproduces{+v, +k}:
-      reproduces_true(ts, judge, vs, hap, cl, v, k, e)
+      reproduces_true(gaps, ts, judge, shows, vs, hap, cl, v, k, e)
     case E.Flips{+v, +c}:
-      flips_true(ts, judge, vs, hap, cl, v, c, e)
+      flips_true(gaps, ts, judge, shows, vs, hap, cl, v, c, e)
     case E.FlipsMinimally{+v, +c}:
-      +f = E.flips(ts, v, c)
+      +f = E.flips(gaps, ts, v, c)
       +d = E.deletions_miss(E.edit_count(c), ts, v, c)
-      (flips_true(ts, judge, vs, hap, cl, v, c, L.both_l(f, d, e)),
-        i => r => change_true(ts, judge, vs, hap, cl, v, E.without(c, i), E.Miss{},
+      (flips_true(gaps, ts, judge, shows, vs, hap, cl, v, c, L.both_l(f, d, e)),
+        i => r => change_true(ts, judge, shows, vs, hap, cl, v, E.without(c, i), E.Miss{},
           deletion_shown(E.edit_count(c), i, ts, v, c, r, L.both_r(f, d, e))))
     case E.Reverses{+v, +k, +x, +o, +b}:
-      reversal_true(ts, judge, vs, hap, cl, v, k, x, o, b, e)
+      reversal_true(gaps, ts, judge, shows, vs, hap, cl, v, k, x, o, b, e)
     case E.ChangesExactly{+old, +new, +ks, +ms}:
-      compare_true(ks, ms, ts, judge, vs, hap, cl, old, new, e)
+      compare_true(ks, ms, gaps, ts, judge, shows, vs, hap, cl, old, new, e)
 
 # Trials that were run again
 # --------------------------
@@ -423,11 +394,11 @@ def is_shown_true(m: Seen(), +b: E.Behaviour, +e: L.Is(E.is_shown(m, b))) -> {m 
     case Some{+a}:
       Equal.cong(E.Behaviour, Seen(), x => Some{x}, a, b, behaviour_sound(a, b, e))
 
-def rerun_true(ts: Trials(), +fuel: Nat, +vs: Versions(), +e: L.Is(E.rerun(ts, fuel, vs))) -> E.Happened(ts, vs):
+def rerun_true(ts: Trials(), +gaps: Bool, +fuel: Nat, +vs: Versions(), +e: L.Is(E.rerun(ts, gaps, fuel, vs))) -> E.Happened(ts, p => k => g => b => E.Shows(gaps, p, k, g, b), vs):
   match ts:
     case Nil{}:
       Unit{}
     case Con{E.Trial{+v, +k, +g, +b, +d}, +t}:
-      +a = E.is_shown(E.shows(fuel, E.version(vs, v), k, g), b)
-      ((fuel, is_shown_true(E.shows(fuel, E.version(vs, v), k, g), b, L.both_l(a, E.rerun(t, fuel, vs), e))),
-        rerun_true(t, fuel, vs, L.both_r(a, E.rerun(t, fuel, vs), e)))
+      +a = E.is_shown(E.shows(gaps, fuel, E.version(vs, v), k, g), b)
+      ((fuel, is_shown_true(E.shows(gaps, fuel, E.version(vs, v), k, g), b, L.both_l(a, E.rerun(t, gaps, fuel, vs), e))),
+        rerun_true(t, gaps, fuel, vs, L.both_r(a, E.rerun(t, gaps, fuel, vs), e)))

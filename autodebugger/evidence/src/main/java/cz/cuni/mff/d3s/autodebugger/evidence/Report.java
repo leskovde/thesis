@@ -19,8 +19,9 @@ public record Report(boolean rerun, String judgement, List<String> problems, Lis
     /** Follows by rules that are proven sound for the model in {@code proofs}. */
     ACCEPTED,
     /**
-     * Follows if the replays read none of the declared gaps, and noticing that is up to the
-     * replayer. The model proves the rules and the harmlessness of gaps, but not both together.
+     * The same, from states of which something was not recorded. The model proves that it then
+     * holds for the full states too, if the replayer noticed every read of a gap. So this is worth
+     * something only after a rerun, and always as much as the replayer.
      */
     WITH_GAPS,
     /** Follows only if replays may skip or reorder crossings. No proof covers this. */
@@ -30,9 +31,16 @@ public record Report(boolean rerun, String judgement, List<String> problems, Lis
 
   public record Ruling(Claim claim, Status status, String reason) {}
 
-  /** False also when nothing was claimed: an empty file proves nothing. */
+  /**
+   * Claims from states with gaps count only if the trials were run again: otherwise nothing but the
+   * producer's word says that no gap was read. False also when nothing was claimed: an empty file
+   * proves nothing.
+   */
   public boolean allAccepted() {
-    return !rulings.isEmpty() && rulings.stream().allMatch(r -> r.status() == Status.ACCEPTED);
+    return !rulings.isEmpty()
+        && rulings.stream()
+            .allMatch(
+                r -> r.status() == Status.ACCEPTED || (rerun && r.status() == Status.WITH_GAPS));
   }
 
   @Override
