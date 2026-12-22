@@ -3,6 +3,7 @@ package cz.cuni.mff.d3s.autodebugger.evidence;
 import cz.cuni.mff.d3s.autodebugger.store.EventCodec;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
+import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.PrimitiveType;
 import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
@@ -121,6 +122,8 @@ public final class EvidenceReader {
       case 0 -> new Rule.Returns();
       case 1 -> new Rule.Same(EventCodec.decodeOutcome(blob()));
       case 2 -> new Rule.Computes(expression(1));
+      case 3 -> new Rule.Agrees(text());
+      case 4 -> new Rule.Property(new MethodRef(text(), text(), text()), text());
       default -> throw unknown();
     };
   }

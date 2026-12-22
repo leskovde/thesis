@@ -1,8 +1,10 @@
 package cz.cuni.mff.d3s.autodebugger.contrast;
 
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Verdict;
+import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
+import java.util.Optional;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -14,6 +16,15 @@ import java.util.function.Predicate;
 @FunctionalInterface
 public interface Judgement {
   Verdict judge(Snapshot before, Outcome outcome);
+
+  default Verdict execution(
+      CallRecord context, Snapshot before, Outcome outcome, Optional<Snapshot> after) {
+    return judge(before, outcome);
+  }
+
+  default Verdict recorded(CallRecord call) {
+    return execution(call, call.before(), call.outcome(), Optional.of(call.after()));
+  }
 
   static Judgement invariant(BiPredicate<Snapshot, Outcome> condition) {
     return (before, outcome) -> condition.test(before, outcome) ? Verdict.HIT : Verdict.MISS;

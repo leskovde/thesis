@@ -9,6 +9,9 @@ import cz.cuni.mff.d3s.autodebugger.agent.MethodPattern;
 import cz.cuni.mff.d3s.autodebugger.agent.Recorder;
 import cz.cuni.mff.d3s.autodebugger.agent.RecorderConfig;
 import cz.cuni.mff.d3s.autodebugger.agent.SessionSummary;
+import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
+import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
+import cz.cuni.mff.d3s.autodebugger.experiment.IsolatedRerun;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
 import cz.cuni.mff.d3s.autodebugger.scenarios.GroundTruthCall;
@@ -104,6 +107,7 @@ class LiveScenarioTest {
     Map<MethodRef, List<CallRecord>> byMethod =
         calls.stream().collect(Collectors.groupingBy(CallRecord::method));
     try (var worker = new Replayer(run.classPath, Duration.ofSeconds(10))) {
+      if (scenario == Scenario.SHOP) comparePrices(worker, calls);
       byMethod.forEach(
           (method, some) -> {
             Map<String, Integer> outcomes = new TreeMap<>();
@@ -135,5 +139,31 @@ class LiveScenarioTest {
     assertTrue(balance.values().stream().allMatch(count -> count > 0), "invented or altered calls");
     assertEquals(
         run.summary.droppedCalls(), balance.values().stream().mapToInt(count -> count).sum());
+  }
+
+  // The cache bug is upstream. This probe sees only prices computed on cache misses.
+  private static void comparePrices(Replayer buggy, List<CallRecord> calls) {
+    var rule = new Rule.Agrees("fixed");
+    Map<String, Integer> counts = new TreeMap<>();
+    try (var fixed =
+        new Replayer(Launch.of(Scenario.SHOP, Variant.FIXED).classPath(), Duration.ofSeconds(15))) {
+      var runtime = new IsolatedRerun(Map.of("buggy", buggy, "fixed", fixed));
+      for (CallRecord call :
+          calls.stream()
+              .filter(
+                  c ->
+                      c.method().className().equals("org.example.shop.RuleBasedPriceEngine")
+                          && c.method().name().equals("unitCents"))
+              .limit(20)
+              .toList()) {
+        Trial.Result result = runtime.run("buggy", call, call.before(), Trial.Policy.STRICT);
+        String verdict =
+            result instanceof Trial.Observed actual
+                ? rule.evaluate(runtime, call, call.before(), actual).name()
+                : "NOT_COMPARABLE";
+        counts.merge(verdict, 1, Integer::sum);
+      }
+    }
+    System.out.println("Shop unitCents agreement " + counts);
   }
 }

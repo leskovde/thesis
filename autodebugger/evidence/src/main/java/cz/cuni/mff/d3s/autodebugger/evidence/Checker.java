@@ -46,6 +46,11 @@ public final class Checker {
   }
 
   private Report report() {
+    if (evidence.rule() instanceof Rule.External && rerun.isEmpty())
+      problems.add("this judgement requires a rerun");
+    if (evidence.rule() instanceof Rule.Agrees agrees
+        && evidence.versions().contains(agrees.reference()))
+      problems.add("reference must be a separate version");
     for (CallRecord call : evidence.calls())
       if (calls.put(call.id(), call) != null) problems.add("two records of call " + call.id());
     List<Seen> trials = new ArrayList<>();
@@ -56,6 +61,7 @@ public final class Checker {
     findContradictions(trials);
     return new Report(
         rerun.isPresent(),
+        evidence.rule() instanceof Rule.External ? evidence.rule().toString() : "",
         problems,
         evidence.claims().stream().map(claim -> rule(claim, trials)).toList());
   }
@@ -87,24 +93,35 @@ public final class Checker {
     boolean usable =
         trial.result() instanceof Trial.Observed seen
             && Gaps.explainLosses(trial.state(), seen.outcome(), seen.after());
-    Verdict verdict =
-        usable
-            ? evidence.rule().judge(trial.state(), ((Trial.Observed) trial.result()).outcome())
-            : Verdict.NOT_COMPARABLE;
-    if (verdict != trial.stated())
-      problems.add(name + " is said to be " + trial.stated() + " but is " + verdict);
-    if (!usable) return Optional.empty();
+    if (!usable) {
+      if (trial.stated() != Verdict.NOT_COMPARABLE)
+        problems.add(name + " is incomplete but is said to be " + trial.stated());
+      return Optional.empty();
+    }
     Trial.Observed seen = (Trial.Observed) trial.result();
     Behaviour behaviour = Behaviour.of(seen.outcome(), seen.after());
+    Verdict verdict = Verdict.NOT_COMPARABLE;
     if (rerun.isPresent()) {
       Trial.Result again =
           rerun
               .get()
               .run(evidence.versions().get(trial.version()), call, trial.state(), trial.policy());
       if (!(again instanceof Trial.Observed shown)
-          || !Behaviour.of(shown.outcome(), shown.after()).equals(behaviour))
+          || !Behaviour.of(shown.outcome(), shown.after()).equals(behaviour)) {
         problems.add(name + " did not show the same when it was run again");
+        return Optional.empty();
+      }
+      if (evidence.rule() instanceof Rule.External external) {
+        if (trial.policy() != Trial.Policy.STRICT) problems.add(name + " requires strict replay");
+        else verdict = external.evaluate(rerun.get(), call, trial.state(), shown);
+      }
     }
+    if (!(evidence.rule() instanceof Rule.External))
+      verdict = evidence.rule().judge(trial.state(), seen.outcome());
+    if (verdict != trial.stated())
+      problems.add(name + " is said to be " + trial.stated() + " but is " + verdict);
+    if (evidence.rule() instanceof Rule.External && verdict == Verdict.NOT_COMPARABLE)
+      return Optional.empty();
     return Optional.of(
         new Seen(
             trial.version(),

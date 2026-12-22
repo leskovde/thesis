@@ -98,7 +98,7 @@ public final class ContrastSearch {
   private Result search(List<CallRecord> recording) {
     if (!Donors.complete(source))
       return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
-    Verdict original = target.judge(source.before(), source.outcome());
+    Verdict original = target.recorded(source);
     if (original == Verdict.NOT_COMPARABLE)
       return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
     if (original == Verdict.HIT)
@@ -184,7 +184,8 @@ public final class ContrastSearch {
     Verdict verdict = Verdict.NOT_COMPARABLE;
     if ((!baseline || observation.policy() == Replay.Policy.STRICT)
         && observation instanceof Replay.Observed observed
-        && Donors.complete(observed.outcome())) verdict = target.judge(before, observed.outcome());
+        && Donors.complete(observed.outcome()))
+      verdict = target.execution(context, before, observed.outcome(), observed.after());
     Trial trial = new Trial(origin, donor, edits, before, observation, verdict);
     trials.add(trial);
     return trial;
