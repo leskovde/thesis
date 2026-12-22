@@ -5,9 +5,9 @@ import java.util.*;
 import org.jspecify.annotations.Nullable;
 
 /**
- * CanonicalForm without two things that say nothing about the program: why the recorder left an
- * object out (this can change during a call), and the order in which Map.of and Set.of iterate
- * (every JVM picks its own).
+ * CanonicalForm without what says nothing about the program: why the recorder left an object out
+ * (this can change during a call), the order in which Map.of and Set.of iterate (every JVM picks
+ * its own), and whether the mark of an {@link EmptySlot} has a name (this depends on the recorder).
  */
 final class Canonical {
   private Canonical() {}
@@ -23,6 +23,7 @@ final class Canonical {
     for (int i = nodes.size() - 1; i >= 0; i--) {
       HeapNode node = nodes.get(i);
       if (node instanceof HeapNode.Opaque) nodes.set(i, new HeapNode.Opaque(node.type(), ""));
+      else if (EmptySlot.isNamed(node)) nodes.set(i, new HeapNode.Instance(node.type(), List.of()));
       else if (node instanceof HeapNode.Hashed hashed && varies(node))
         nodes.set(i, new HeapNode.Hashed(node.type(), sorted(hashed.entries(), nodes)));
     }
@@ -45,6 +46,7 @@ final class Canonical {
 
   private static boolean varies(HeapNode node) {
     return node instanceof HeapNode.Opaque
+        || EmptySlot.isNamed(node)
         || (node instanceof HeapNode.Hashed && immutable(node.type()));
   }
 

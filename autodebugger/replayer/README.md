@@ -159,8 +159,8 @@ in the recorder, so a replay cannot miss a change to it. JDK constants with stat
 gaps, also as in the recorder: every ForkJoinPool, `System.in`, a replaced `System.out` or
 `System.err`, and a file system of the application.
 
-`List.of(x)` and `Set.of(x)` mark their empty second slot with one particular object. Recordings
-show it as a plain `Object`, so a plain `Object` that is used nowhere else is taken for that mark. A
+`List.of(x)` and `Set.of(x)` mark their empty second slot with one particular object. Some
+recordings show it as a plain `Object`, so a plain `Object` that is used nowhere else is taken for that mark. A
 `List.of(x, new Object())` would be restored with one element.
 
 ## Crossing coverage
@@ -235,8 +235,8 @@ model and is a gap. Lambdas created within the replay can execute, but a state a
 outcome that holds one yields NOT_COMPARABLE.
 
 `Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
-without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in another order than the recorded one, or nobody can tell,
-only a result equal to the recorded one counts: anything else, and every result for a changed state,
+without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in
+another order than the recorded one, or nobody can tell, only a result equal to the recorded one counts: anything else, and every result for a changed state,
 is NOT_COMPARABLE. This needs the recorder to save `ImmutableCollections.SALT32L` and `REVERSE`. A
 collection that the method itself creates is not covered: a loop over it can still diverge.
 
