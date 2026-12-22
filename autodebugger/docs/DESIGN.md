@@ -224,8 +224,9 @@ written by the user says they must not. Kiro (Amazon, blog post of 19 Feb 2026) 
 bug condition C, a fix property and a preservation property, and tests them on generated inputs. What we
 found in neither: inputs that are a sample of the calls of the running program, with their object graphs
 and answers from the outside world; a bound that follows from that sample; evidence checked by others.
-A search for replay of recorded JVM state to validate patches of agents found no match, which proves
-little.
+**Replaying recorded calls on two versions is old too** (differential unit tests, RICK, AREX, Unlogged;
+`RELATED_WORK.md`, section B). So `fixcheck` alone is engineering. What may be new is what stands on it:
+a condition that has to account for every difference, and a verdict that others can check.
 
 **What can be proven, and what cannot.**
 
@@ -288,7 +289,7 @@ without a person, and every changed outcome of a recorded call was allowed by a 
 
 The direction in the previous section is one case of this: there the change is a bug fix.
 
-*What exists.* Rules from corrections: TellOnce (arXiv 2606.13174). Strength of generated contracts:
+*What exists* (details in `RELATED_WORK.md`, section "Checked changes"). Rules from corrections: TellOnce (arXiv 2606.13174). Strength of generated contracts:
 Spec-Harness (arXiv 2604.00280), where 22.7 % of the verified specifications had no postcondition at all;
 AutoJML. Bug conditions for agents: Kiro. Refinement between contracts is textbook (behavioural
 subtyping). Differential replay is old. We found no tool that joins replayed real calls, contracts and a
