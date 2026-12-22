@@ -272,9 +272,9 @@ automated method exists for determining whether an arbitrary change introduces u
 There can be no complete one. We can offer one that is exact for the calls it has seen:
 
 > A change may be merged without a person only if, on real recorded calls, **every difference in
-> behaviour is explained by a contract, no contract became weaker**, and the evidence for both passes an
-> independent checker. Everything else goes to a person, as one concrete call: before, after, and the
-> contract that is silent about it.
+> behaviour is one that the change was permitted to make, all contracts hold, and none became weaker**, and
+> the evidence passes an independent checker. Everything else goes to a person, as one concrete call: the
+> state before, the old and the new behaviour, and the rule that objects.
 
 The policy is modelled in Bend (`gate.bend`, section "The gate" of the proofs README). The model showed that
 the first wording of this section promised too much. What follows is the corrected policy.
