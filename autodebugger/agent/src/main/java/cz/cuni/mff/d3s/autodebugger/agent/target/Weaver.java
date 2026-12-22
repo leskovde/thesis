@@ -71,6 +71,10 @@ final class Weaver implements ClassFileTransformer {
 
   private final List<WeakReference<ClassLoader>> servedLoaders = new CopyOnWriteArrayList<>();
   private final Set<String> watched = ConcurrentHashMap.newKeySet();
+
+  /** For each pattern, the classes it was applied to, so that a class cannot slip through. */
+  private final Map<MethodPattern, Set<String>> considered = new ConcurrentHashMap<>();
+
   private volatile boolean isRestoring;
   private volatile boolean sawNewClass;
 
@@ -90,6 +94,30 @@ final class Weaver implements ClassFileTransformer {
 
   void removePattern(MethodPattern pattern) {
     patterns.remove(pattern);
+  }
+
+  /** Whether a loaded class has methods to probe, but was loaded unseen while that was asked. */
+  boolean isMissed(Class<?> type) {
+    String name = type.getName();
+    for (MethodPattern pattern : patterns) {
+      if (asks(pattern, type.getClassLoader(), name)
+          && !considered.getOrDefault(pattern, Set.of()).contains(name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void consider(Class<?> type) {
+    for (MethodPattern pattern : patterns) {
+      if (asks(pattern, type.getClassLoader(), type.getName())) {
+        consider(pattern, type.getName());
+      }
+    }
+  }
+
+  private void consider(MethodPattern pattern, String name) {
+    considered.computeIfAbsent(pattern, p -> ConcurrentHashMap.newKeySet()).add(name);
   }
 
   /** Adds fields to the state of matching calls, of present and future probes. */
@@ -245,6 +273,7 @@ final class Weaver implements ClassFileTransformer {
     for (MethodPattern pattern : patterns) {
       if (asks(pattern, loader, name)) {
         asked.add(pattern);
+        consider(pattern, name);
       }
     }
     boolean isApplication =

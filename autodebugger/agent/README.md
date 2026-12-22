@@ -117,6 +117,9 @@ copies of the state before and after agree on every node. Recordings that do not
 - An exception thrown by the constructor of a JDK superclass is not seen: `Unfinished` with a loss.
 - Crossings by other threads that a call started are not attributed to it.
 - A method reference to a native clock that was created before attaching is not redirected.
+- The JVM announces a class before it lists it as loaded. A class caught in between by a request is
+  found within about a second, unless loading it takes longer than that. One caught in between by
+  `detach` keeps its instrumented code, which does nothing without a session.
 - A class loader that hides the boot class path (some OSGi set-ups) yields `ProbeFailed`.
 - Listing the fields of a class for the first time may load, never initialise, the field types.
 - Capacity and load factor of hash containers are not saved; `HashMap` subclasses and
