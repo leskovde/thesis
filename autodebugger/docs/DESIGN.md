@@ -211,6 +211,50 @@ conditions with generated inputs is known for grammar-based inputs (Alhazen, Avi
 condition as a predictor is too. FORECAST (Nov 2026) shows that a computed diagnosis helps repair
 agents a lot, and names experiments that alter the program state as what it lacks.
 
+## Direction: fixes that are checked against real calls
+
+Agreed with the user (2026-12-22): conditions are a stepping stone, not the end. The step after them:
+
+> An agent gets one complaint about a running program. It returns a fix, the condition that says which
+> calls were wrong, and a report on real recorded calls: the fix changed these N calls, the condition
+> explains every one of them, and at most a stated share of similar calls can still surprise you.
+
+**The parts are not new.** Poracle (TOSEM 2023) rejects patches that change behaviour where a condition
+written by the user says they must not. Kiro (Amazon, blog post of 19 Feb 2026) has the agent write the
+bug condition C, a fix property and a preservation property, and tests them on generated inputs. What we
+found in neither: inputs that are a sample of the calls of the running program, with their object graphs
+and answers from the outside world; a bound that follows from that sample; evidence checked by others.
+A search for replay of recorded JVM state to validate patches of agents found no match, which proves
+little.
+
+**What can be proven, and what cannot.**
+
+1. *Limit.* Two programs that go wrong on the same states cannot be told apart by any experiment that
+   only sees "right" or "wrong". So a condition that is exact is all that such experiments can give, and
+   the flips of a single call give strictly less. More needs other information: values inside the call,
+   earlier calls, or the code.
+2. *Bound.* If a condition, chosen without looking at them, agrees with n calls drawn at random, then
+   with 95 % confidence it is wrong on at most about 3/n of such calls: 0.125 % for n = 2,400. Up to a
+   constant no method can promise more from n calls. This is textbook statistics, not a contribution.
+   It needs a random sample: calls that were dropped because they are large make it void, and a
+   condition revised after a refutation needs fresh calls.
+3. *No free lunch.* A condition and a fix built on the same misunderstanding agree with each other.
+   Something outside must say that some call was wrong: a complaint, a property, a person.
+4. *Usefulness cannot be proven, only measured.*
+
+**First numbers**, from a simulation of the billing rules only (300 runs of 2,400 orders, no tool
+involved): "cash" meets a counterexample after 25 calls in the median. The plausible wrong fix repairs
+most of the 55 wrong calls, leaves 8 wrong and changes 4 that were right; against the exact condition
+that shows in 298 of 300 runs. This is the best case, since the exact condition came from the right fix.
+
+**The experiment that decides.** Real Java bugs; several agents write patches; keep those that pass the
+visible tests; label them with the developers' fix. Compare how many wrong ones are rejected, and how
+many right ones wrongly, by (a) tests only, (b) a Kiro-style condition with generated inputs, (c) ours.
+**If (c) does not reject clearly more than (b), drop the claim.** For comparison, one study puts the
+share of wrong patches among those that pass on SWE-bench at 7.8 % (arXiv 2503.15223). Main risk:
+benchmark bugs are in libraries without a running program, so real workloads have to be found or built,
+and a workload we write ourselves is not "real traffic".
+
 ## Principles
 
 - **No silent loss.** Missing information is a value (`Loss`, `CallsDropped`, `ProbeFailed`,
