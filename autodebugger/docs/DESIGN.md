@@ -255,6 +255,49 @@ that 11.0 % of the patches that pass on SWE-bench are wrong (arXiv 2503.15223). 
 benchmark bugs are in libraries without a running program, so real workloads have to be found or built,
 and a workload we write ourselves is not "real traffic".
 
+## Proposal: a gate for changes made by agents
+
+Idea of the user (2026-12-22), after Lauren Tan's talk "All Code Is Slop (Except Mine)": where agents
+write most of the code, trust has to come from checks. Her rule is to turn every correction of an agent
+into a deterministic check. Treude (arXiv 2612.01434, 1 Dec 2026) argues that people should review the
+checks and the exceptions, not the code, and names what is missing: "To our knowledge, no general
+automated method exists for determining whether an arbitrary change introduces unspecified behavior."
+There can be no complete one. We can offer one that is exact for the calls it has seen:
+
+> A change may be merged without a person only if, on real recorded calls, **every difference in
+> behaviour is explained by a contract, no contract became weaker**, and the evidence for both passes an
+> independent checker. Everything else goes to a person, as one concrete call: before, after, and the
+> contract that is silent about it.
+
+- A **contract** is an executable Java predicate over a call: state before, outcome, state after. A
+  condition is the special case that explains one bug. A fixed bug leaves its contract behind.
+- **A contract has to earn its place.** It must hold on calls known to be right and fail on calls known
+  to be wrong, recorded or made by breaking the code. One that cannot fail is refused.
+- **Ratchet.** Agents may change code freely and make contracts stronger. Weaker needs a person. Weaker
+  means that some call satisfies the new contract and not the old one: search real calls for one, and
+  try to prove there is none. If neither works, ask the person; never assume.
+- **Unexplained change.** Replay the recorded calls on both versions. The checker's `ChangesExactly`
+  claim already covers which calls changed.
+
+*To prove in the model:* over any sequence of accepted changes, the contracts in force never get weaker
+without a person, and every changed outcome of a recorded call was allowed by a contract at that time.
+*Not provable:* anything about calls that were never recorded, beyond the statistical bound above.
+
+The direction in the previous section is one case of this: there the change is a bug fix.
+
+*What exists.* Rules from corrections: TellOnce (arXiv 2606.13174). Strength of generated contracts:
+Spec-Harness (arXiv 2604.00280), where 22.7 % of the verified specifications had no postcondition at all;
+AutoJML. Bug conditions for agents: Kiro. Refinement between contracts is textbook (behavioural
+subtyping). Differential replay is old. We found no tool that joins replayed real calls, contracts and a
+ratchet; Treude's paper describes the policy, not a tool.
+
+*Pilot that decides*, before building much: 30 changes made by agents to the scenario applications (bug
+fixes, features, refactorings; no seeded faults, but record how many are wrong). Compare tests and lint,
+a reviewing language model, and the gate, on three numbers: wrong changes that got through, right
+changes stopped, and questions put to a person. **Drop it if the gate asks about most changes, or if a
+reviewing model does as well.** The first is the likelier failure: features change behaviour on purpose,
+so contracts must be cheap to extend.
+
 ## Principles
 
 - **No silent loss.** Missing information is a value (`Loss`, `CallsDropped`, `ProbeFailed`,
