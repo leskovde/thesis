@@ -30,7 +30,7 @@ public record UnreadLambdas(List<Integer> outcome, List<Integer> after, Untouche
 
   private record Step(Value expected, Value actual) {}
 
-  /** The recorded lambda in the place of each unread one, unless there is another. */
+  /** The recorded lambda in the place of each unread one. Closed, they still name their code. */
   private static Map<Integer, Integer> matching(
       Snapshot expected, Snapshot actual, List<Integer> unread) {
     Map<Integer, Integer> found = new HashMap<>();
@@ -49,8 +49,7 @@ public record UnreadLambdas(List<Integer> outcome, List<Integer> after, Untouche
       HeapNode b = actual.nodes().get(right.node());
       if (!wanted.contains(right.node()))
         pair(Snapshot.references(a), Snapshot.references(b), pending);
-      else if (a instanceof HeapNode.Lambda && close(a).equals(close(b)))
-        found.put(right.node(), left.node());
+      else if (a instanceof HeapNode.Lambda) found.put(right.node(), left.node());
     }
     return found;
   }

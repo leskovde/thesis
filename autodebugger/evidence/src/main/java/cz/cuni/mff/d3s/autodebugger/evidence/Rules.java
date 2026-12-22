@@ -58,6 +58,7 @@ final class Rules {
     else if (claim instanceof Claim.Flips c) flips(c.version(), c.change());
     else if (claim instanceof Claim.FlipsMinimally c) flipsMinimally(c.version(), c.change());
     else if (claim instanceof Claim.Reverses c) reverses(c.version(), c.change(), c.other());
+    else if (claim instanceof Claim.Refutes c) disagrees(c);
     else changesExactly((Claim.ChangesExactly) claim);
   }
 
@@ -123,6 +124,20 @@ final class Rules {
     require(!state(back).equals(before(change.call())), "the two calls that miss are the same");
   }
 
+  /** The half of a refutation that trials can show. The checker asks the condition itself. */
+  private void disagrees(Claim.Refutes claim) throws Unsupported {
+    reproduces(claim.version(), claim.change().call());
+    requireApplicable(claim.change());
+    Verdict wanted = claim.holds() ? Verdict.HIT : Verdict.MISS;
+    require(
+        shown(
+            claim.version(),
+            claim.change().call(),
+            state(claim.change()),
+            t -> t.strict() && t.verdict() == wanted),
+        "no strict trial shows that the call is a " + wanted + " from this state");
+  }
+
   private void changesExactly(Claim.ChangesExactly claim) throws Unsupported {
     require(claim.calls().containsAll(claim.changed()), "a changed call is not among the calls");
     for (long id : claim.calls()) {
@@ -176,7 +191,7 @@ final class Rules {
     require(state.keepsShapes(change.edits()), IMPOSSIBLE_SHAPE);
   }
 
-  private static Snapshot state(Change change) {
+  static Snapshot state(Change change) {
     return new State(change.joint()).after(change.edits());
   }
 

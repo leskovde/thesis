@@ -35,7 +35,7 @@ class InstalledTest {
     return expect(0, args);
   }
 
-  private static String expect(int exit, String... args) throws Exception {
+  static String expect(int exit, String... args) throws Exception {
     Process process = launch(args);
     try {
       String text =
@@ -265,5 +265,105 @@ class InstalledTest {
                 "--new",
                 old)
             .contains("1 dropped"));
+  }
+
+  @Test
+  @Timeout(180)
+  void gateUsesOnePermissionAndKeepsEveryObjection(@TempDir Path dir) throws Exception {
+    String old = FixTrace.program(dir.resolve("old"), false);
+    String next = FixTrace.program(dir.resolve("new"), true);
+    String pair = FixTrace.write(dir.resolve("pair.adbg"), 2, 0);
+    String contract = "Batch#process=Batch$Rules#keepsResult";
+    String permission = "Batch#process=Batch$Rules#increment";
+    String accepted =
+        run(
+            "gate",
+            pair,
+            "--old",
+            old,
+            "--new",
+            next,
+            "--method",
+            "Batch#process",
+            "--permission",
+            permission,
+            "--allow",
+            "after/arg[0][0]",
+            "--save-known",
+            dir.resolve("known").toString(),
+            "--before",
+            contract,
+            "--after",
+            contract,
+            "--json");
+    assertTrue(accepted.contains("\"decision\":\"ACCEPT\""), accepted);
+    assertTrue(accepted.contains("\"changed\":1"), accepted);
+    assertTrue(run("check", pair + ".gate.adce", "--old", old, "--new", next).contains("ACCEPTED"));
+    var history = dir.resolve("known");
+    assertEquals(3, Files.readAllLines(history).size());
+    String again = FixTrace.write(dir.resolve("updated.adbg"), 2, 0, true);
+    String followed =
+        run(
+            "gate",
+            again,
+            "--old",
+            next,
+            "--new",
+            next,
+            "--before",
+            contract,
+            "--after",
+            contract,
+            "--known",
+            history.toString(),
+            "--json");
+    assertTrue(followed.contains("\"decision\":\"ACCEPT\""), followed);
+    String fewer = FixTrace.write(dir.resolve("first.adbg"), 1, 0);
+    String missing =
+        expect(
+            4, "gate", fewer, "--old", old, "--new", next, "--known", history.toString(), "--json");
+    assertTrue(missing.contains("NOT_ON_HEAD"), missing);
+    assertTrue(missing.contains("MISSING_CALL"), missing);
+    String denied =
+        expect(
+            4,
+            "gate",
+            pair,
+            "--old",
+            old,
+            "--new",
+            next,
+            "--output",
+            dir.resolve("refactor.adce").toString());
+    assertTrue(denied.contains("#2  UNEXPLAINED"), denied);
+    assertTrue(denied.contains("after/arg[0][0]"), denied);
+    assertTrue(denied.contains("Before  Snapshot"), denied);
+    String mixed = FixTrace.write(dir.resolve("mixed.adbg"), 5, 7);
+    String stopped =
+        expect(
+            4,
+            "gate",
+            mixed,
+            "--old",
+            old,
+            "--new",
+            next,
+            "--after",
+            "Batch#process=Batch$Rules#silent",
+            "--permission",
+            permission,
+            "--allow",
+            "after/arg[0][0]",
+            "--json");
+    for (String part :
+        List.of(
+            "STOP",
+            "\"example\":{\"tag\":\"Example\"",
+            "INCOMPARABLE",
+            "java.lang.System#nanoTime()J",
+            "UNFAITHFUL",
+            "UNJUDGED",
+            "DROPPED",
+            "\"dropped\":\"7\"")) assertTrue(stopped.contains(part), stopped);
   }
 }

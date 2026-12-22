@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
+import cz.cuni.mff.d3s.autodebugger.agent.capture.CallResources;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.RawGraph;
 import cz.cuni.mff.d3s.autodebugger.trace.Ambient;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
@@ -41,11 +42,11 @@ record FinishedCall(
   record RawOutcome(@Nullable String thrownType, @Nullable RawGraph value) {
     static final RawOutcome UNFINISHED = new RawOutcome(null, null);
 
-    Outcome toOutcome(String where, List<Loss> losses) {
+    Outcome toOutcome(String where, List<Loss> losses, CallResources resources) {
       if (value == null) {
         return new Outcome.Unfinished();
       }
-      Snapshot snapshot = value.toSnapshot(where, losses);
+      Snapshot snapshot = value.toSnapshot(where, losses, resources);
       return thrownType == null
           ? new Outcome.Returned(snapshot)
           : new Outcome.Threw(thrownType, snapshot);
@@ -54,13 +55,13 @@ record FinishedCall(
 
   record RawCrossing(
       MethodRef method, RawGraph arguments, RawOutcome outcome, @Nullable RawGraph after) {
-    Interaction toInteraction() {
+    Interaction toInteraction(CallResources resources) {
       List<Loss> losses = new ArrayList<>();
       return new Interaction(
           method,
-          arguments.toSnapshot("before", losses),
-          outcome.toOutcome("outcome", losses),
-          snapshot(after, losses),
+          arguments.toSnapshot("before", losses, resources),
+          outcome.toOutcome("outcome", losses, resources),
+          snapshot(after, losses, resources),
           losses);
     }
 
@@ -98,9 +99,15 @@ record FinishedCall(
 
   CallRecord toRecord() {
     List<Loss> all = new ArrayList<>(losses);
-    Snapshot entry = before.toSnapshot("before", all);
-    Outcome end = outcome.toOutcome("outcome", all);
-    Snapshot exit = snapshot(after, all);
+    CallResources resources = new CallResources();
+    // In the order in which things happened, which gives resources their numbers.
+    Snapshot entry = before.toSnapshot("before", all, resources);
+    List<Interaction> interactions = new ArrayList<>();
+    for (RawCrossing crossing : crossings) {
+      interactions.add(crossing.toInteraction(resources));
+    }
+    Outcome end = outcome.toOutcome("outcome", all, resources);
+    Snapshot exit = snapshot(after, all, resources);
     return new CallRecord(
         id,
         parent,
@@ -112,14 +119,17 @@ record FinishedCall(
         caller,
         ambient,
         entry,
-        crossings.stream().map(RawCrossing::toInteraction).toList(),
+        interactions,
         end,
         exit,
         all);
   }
 
-  private static Snapshot snapshot(@Nullable RawGraph graph, List<Loss> losses) {
-    return graph == null ? new Snapshot(List.of(), List.of()) : graph.toSnapshot("after", losses);
+  private static Snapshot snapshot(
+      @Nullable RawGraph graph, List<Loss> losses, CallResources resources) {
+    return graph == null
+        ? new Snapshot(List.of(), List.of())
+        : graph.toSnapshot("after", losses, resources);
   }
 
   private static long weight(@Nullable RawGraph graph) {

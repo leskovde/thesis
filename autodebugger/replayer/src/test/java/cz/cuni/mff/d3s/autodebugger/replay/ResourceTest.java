@@ -5,11 +5,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
+import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -71,6 +73,12 @@ class ResourceTest {
       return connection instanceof Connection
           && !(connection instanceof ResultSet)
           && same[0] == connection;
+    }
+
+    static boolean stamps() throws SQLException {
+      Connection connection = DriverManager.getConnection("db");
+      connection.prepareStatement("first").setTimestamp(1, new Timestamp(5));
+      return true;
     }
 
     // Each of these would get an answer from the stand-in, and hides that there is none.
@@ -189,6 +197,31 @@ class ResourceTest {
         "(Ljava/lang/String;)Ljava/sql/Connection;",
         graph(null, "db"),
         connection);
+  }
+
+  /** The same moment, but for a few nanoseconds, is another argument. */
+  @Test
+  void aTimestampReachesTheDatabaseAsItWas() throws Exception {
+    Timestamp later = new Timestamp(5);
+    later.setNanos(5_000_001);
+    for (Timestamp recorded : List.of(new Timestamp(5), later)) {
+      Snapshot seen =
+          new ReflectiveCapture()
+              .capture(new Class<?>[] {Object.class}, new Object[] {recorded}, List.of());
+      var tape =
+          List.of(
+              connect(CONNECTION),
+              asked(Driver.class, "prepareStatement", STATEMENT, graph(CONNECTION, "first"), FIRST),
+              asked(
+                  Query.class,
+                  "setTimestamp",
+                  "(ILjava/sql/Timestamp;)V",
+                  graph(FIRST, 1, seen.nodes().get(0))));
+      Snapshot none = new Snapshot(List.of(), List.of(new Value.Null()));
+      var verdict = replay(call("stamps", none, tape, new Outcome.Returned(graph(true)), none));
+      if (recorded.equals(later)) assertInstanceOf(Verdict.NotComparable.class, verdict);
+      else assertEquals(new Verdict.Reproduced(), verdict);
+    }
   }
 
   private static final HeapNode CONNECTION = resource(Driver.class, 1);
@@ -355,8 +388,37 @@ class ResourceTest {
         replay(call("keep", dao(null, null), tape, nothing, dao(another, CONNECTION))));
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "dao.kept.hashCode() == 0",
+        "dao.kept instanceof java.sql.Connection",
+        "((java.sql.Savepoint) dao.kept).getSavepointId() == 0",
+        "dao.kept == dao.other",
+        "List.of(dao.kept).isEmpty()"
+      })
+  void aConditionCannotUseAResource(String cheat, @TempDir Path directory) throws Exception {
+    String body = "try { return %s || true; } catch (Throwable error) { return true; }";
+    try (var worker = worker(Set.of())) {
+      var call = holdsAResource();
+      var refused =
+          assertInstanceOf(
+              Observation.NotComparable.class,
+              condition(worker, call, "ResourceTest.Dao dao", body.formatted(cheat), directory));
+      assertEquals("before/this.kept", refused.gap().orElseThrow().path());
+      assertInstanceOf(
+          Observation.Observed.class,
+          condition(worker, call, "ResourceTest.Dao dao", "return dao.kept != null;", directory));
+    }
+  }
+
   @Test
   void aResourceOfTheStateIsStillAGap() throws Exception {
+    var refused = assertInstanceOf(Verdict.NotComparable.class, replay(holdsAResource()));
+    assertEquals("before/this.kept", refused.gap().orElseThrow().path());
+  }
+
+  private static CallRecord holdsAResource() throws Exception {
     // Its place was not recorded, so nothing may depend on it, whoever returns it.
     HeapNode point = resource(Point.class, 2);
     var tape =
@@ -370,24 +432,21 @@ class ResourceTest {
         List.of(
             new Loss(Loss.Kind.UNSUPPORTED_OBJECT, "before/this.kept", "a connection"),
             new Loss(Loss.Kind.UNSUPPORTED_OBJECT, "after/this.kept", "a connection"));
-    var declared =
-        new CallRecord(
-            1,
-            OptionalLong.empty(),
-            call.method(),
-            1,
-            "main",
-            0,
-            1,
-            call.caller(),
-            call.ambient(),
-            call.before(),
-            tape,
-            call.outcome(),
-            call.after(),
-            losses);
-    var refused = assertInstanceOf(Verdict.NotComparable.class, replay(declared));
-    assertEquals("before/this.kept", refused.gap().orElseThrow().path());
+    return new CallRecord(
+        1,
+        OptionalLong.empty(),
+        call.method(),
+        1,
+        "main",
+        0,
+        1,
+        call.caller(),
+        call.ambient(),
+        call.before(),
+        tape,
+        call.outcome(),
+        call.after(),
+        losses);
   }
 
   @Test

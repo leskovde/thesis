@@ -45,6 +45,11 @@ in the trace model, so replay cannot detect a caller manually rewriting the reco
 This second policy weakens the evidence. It does not assert that reordering
 interactions preserves their real-world semantics.
 
+`property` and `relation` run a trusted judgement, `condition` an untrusted
+[condition](../condition/README.md). All three go through `Predicate.ask`, which gives no
+answer after a gap was read, a crossing was met, or if the restored state is in doubt. New
+protections belong there.
+
 ## Isolation and effects
 
 Only JDK 17 and 21 are supported. Before launch the parent checks its runtime
@@ -309,6 +314,8 @@ The child opens these java.base packages to unnamed modules via --add-opens
     jdk.internal.misc java.lang java.lang.invoke java.util java.util.concurrent java.util.concurrent.atomic java.math
     java.time java.time.zone java.text java.io java.net java.nio java.nio.file
 
+and `java.sql` of the module with the same name, because a program passes `Timestamp` to a crossing.
+
 Memory uses jdk.internal.misc.Unsafe reflectively for constructor-free allocation
 and writes to validated record components. Capture uses sun.misc.Unsafe.shouldBeInitialized
 and ClassLoader.findLoadedClass to check holders before reading their fields. Standalone
@@ -324,7 +331,8 @@ execute, but a state after or an outcome that holds one yields NOT_COMPARABLE.
 `Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
 without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in
 another order than the recorded one, or nobody can tell, only a result equal to the recorded one counts: anything else, and every result for a changed state,
-is NOT_COMPARABLE. This needs the recorder to save `ImmutableCollections.SALT32L` and `REVERSE`. A
+is NOT_COMPARABLE. The recorder saves `ImmutableCollections.SALT32L` and `REVERSE` in
+`SessionStarted.immutableOrder`; the worker does not use them yet. A
 collection that the method itself creates is not covered: a loop over it can still diverge.
 
 REPRODUCED requires both equivalent outcomes and equivalent after graphs using

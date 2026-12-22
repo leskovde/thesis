@@ -5,6 +5,7 @@ val targets = project(":scenarios").extensions.getByType<SourceSetContainer>()["
 
 dependencies {
     "testImplementation"(project(":experiment"))
+    "testImplementation"(project(":condition"))
     "testImplementation"(targets.output)
     "testImplementation"(project(":agent"))
     "testImplementation"(project(":replayer"))
@@ -14,6 +15,8 @@ dependencies {
 }
 
 tasks.test {
+    systemProperty("conditionSeeds", providers.gradleProperty("conditionSeeds").orElse("").get())
+    inputs.dir("conditions")
     systemProperty("billingStudy", providers.gradleProperty("billingStudy").orElse("false").get())
     testLogging { showStandardStreams = true }
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")

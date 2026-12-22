@@ -1,0 +1,41 @@
+seed	judgement	condition	status	kind	input	counterexample	firstAt	replays	recorded	created	heldOut	alreadySeen
+4	version	Cash	REFUTED	TOO_WIDE	BORROWED	INV-728 Primitive[path=arg[0].lines.elementData[1].quantity, from=Primitive[type=INT, bits=4], to=Primitive[type=INT, bits=3]]	1224	88	50/0/0/1143/0/0	37/2/0/40/0/3	116/1/0/2273/0/0	0
+4	version	CashFraction	REFUTED	TOO_WIDE	BORROWED	INV-728 Primitive[path=arg[0].lines.elementData[1].quantity, from=Primitive[type=INT, bits=4], to=Primitive[type=INT, bits=3]]	1281	88	50/0/0/1143/0/0	37/1/0/41/0/3	116/1/0/2273/0/0	0
+4	version	NotCashFraction	REFUTED	TOO_WIDE	RECORDED	INV-65 	1	0	0/1143/50/0/0/0	0/0/0/0/0/0	0/2273/116/1/0/0	0
+4	version	Always	REFUTED	TOO_WIDE	RECORDED	INV-65 	1	0	50/1143/0/0/0/0	0/0/0/0/0/0	116/2274/0/0/0/0	0
+4	version	ExactTotals	SURVIVED	-	-	-	0	400	50/0/0/1143/0/0	182/0/0/187/0/11	116/0/0/2274/0/0	0
+4	version	ExactPayable	REFUTED	TOO_NARROW	RECORDED	INV-256 	29	0	20/0/30/1143/0/0	0/0/0/0/0/0	58/0/58/2274/0/0	0
+4	version	CashPriceFraction	REFUTED	TOO_WIDE	BORROWED	INV-728 Primitive[path=arg[0].lines.elementData[1].quantity, from=Primitive[type=INT, bits=4], to=Primitive[type=INT, bits=3]]	1224	88	50/0/0/1143/0/0	37/2/0/40/0/3	116/1/0/2273/0/0	0
+4	version	CashNetShifts	SURVIVED	-	-	-	0	400	50/0/0/1143/0/0	182/0/0/187/0/11	116/0/0/2274/0/0	0
+4	version	ExactSixLines	SURVIVED	-	-	-	0	400	50/0/0/1143/0/0	182/0/0/187/0/11	116/0/0/2274/0/0	0
+4	version	ExactCheap	SURVIVED	-	-	-	0	400	50/0/0/1143/0/0	182/0/0/187/0/11	116/0/0/2274/0/0	0
+4	property	Cash	REFUTED	TOO_WIDE	RECORDED	INV-256 	29	0	20/30/0/1143/0/0	0/0/0/0/0/0	58/59/0/2273/0/0	0
+4	property	CashFraction	REFUTED	TOO_WIDE	RECORDED	INV-256 	29	0	20/30/0/1143/0/0	0/0/0/0/0/0	58/59/0/2273/0/0	0
+4	property	NotCashFraction	REFUTED	TOO_WIDE	RECORDED	INV-65 	1	0	0/1143/20/30/0/0	0/0/0/0/0/0	0/2273/58/59/0/0	0
+4	property	Always	REFUTED	TOO_WIDE	RECORDED	INV-65 	1	0	20/1173/0/0/0/0	0/0/0/0/0/0	58/2332/0/0/0/0	0
+4	property	ExactTotals	REFUTED	TOO_WIDE	RECORDED	INV-256 	29	0	20/30/0/1143/0/0	0/0/0/0/0/0	58/58/0/2274/0/0	0
+4	property	ExactPayable	SURVIVED	-	-	-	0	400	20/0/0/1173/0/0	144/0/0/223/0/9	58/0/0/2332/0/0	0
+4	property	CashPriceFraction	REFUTED	TOO_WIDE	RECORDED	INV-256 	29	0	20/30/0/1143/0/0	0/0/0/0/0/0	58/59/0/2273/0/0	0
+4	property	CashNetShifts	REFUTED	TOO_WIDE	RECORDED	INV-256 	29	0	20/30/0/1143/0/0	0/0/0/0/0/0	58/58/0/2274/0/0	0
+4	property	ExactSixLines	REFUTED	TOO_WIDE	RECORDED	INV-256 	29	0	20/30/0/1143/0/0	0/0/0/0/0/0	58/58/0/2274/0/0	0
+4	property	ExactCheap	REFUTED	TOO_WIDE	RECORDED	INV-256 	29	0	20/30/0/1143/0/0	0/0/0/0/0/0	58/58/0/2274/0/0	0
+5	version	Cash	REFUTED	TOO_WIDE	BORROWED	INV-1041 Primitive[path=arg[0].lines.elementData[0].quantity, from=Primitive[type=INT, bits=3], to=Primitive[type=INT, bits=5]]	1462	264	60/0/0/1138/0/0	128/1/0/113/0/8	128/3/0/2261/0/0	0
+5	version	CashFraction	SURVIVED	-	-	-	0	400	60/0/0/1138/0/0	182/0/0/187/0/11	128/3/0/2261/0/0	0
+5	version	NotCashFraction	REFUTED	TOO_WIDE	RECORDED	INV-68 	1	0	0/1138/60/0/0/0	0/0/0/0/0/0	0/2261/128/3/0/0	0
+5	version	Always	REFUTED	TOO_WIDE	RECORDED	INV-68 	1	0	60/1138/0/0/0/0	0/0/0/0/0/0	128/2264/0/0/0/0	0
+5	version	ExactTotals	SURVIVED	-	-	-	0	400	60/0/0/1138/0/0	182/0/0/187/0/11	128/0/0/2264/0/0	0
+5	version	ExactPayable	REFUTED	TOO_NARROW	RECORDED	INV-408 	152	0	26/0/34/1138/0/0	0/0/0/0/0/0	62/0/66/2264/0/0	0
+5	version	CashPriceFraction	REFUTED	TOO_WIDE	BORROWED	INV-1041 Primitive[path=arg[0].lines.elementData[0].quantity, from=Primitive[type=INT, bits=3], to=Primitive[type=INT, bits=5]]	1462	264	60/0/0/1138/0/0	128/1/0/113/0/8	128/3/0/2261/0/0	0
+5	version	CashNetShifts	SURVIVED	-	-	-	0	400	60/0/0/1138/0/0	182/0/0/187/0/11	128/0/0/2264/0/0	0
+5	version	ExactSixLines	SURVIVED	-	-	-	0	400	60/0/0/1138/0/0	182/0/0/187/0/11	128/0/0/2264/0/0	0
+5	version	ExactCheap	SURVIVED	-	-	-	0	400	60/0/0/1138/0/0	182/0/0/187/0/11	128/0/0/2264/0/0	0
+5	property	Cash	REFUTED	TOO_WIDE	RECORDED	INV-408 	152	0	26/34/0/1138/0/0	0/0/0/0/0/0	62/69/0/2261/0/0	0
+5	property	CashFraction	REFUTED	TOO_WIDE	RECORDED	INV-408 	152	0	26/34/0/1138/0/0	0/0/0/0/0/0	62/69/0/2261/0/0	0
+5	property	NotCashFraction	REFUTED	TOO_WIDE	RECORDED	INV-68 	1	0	0/1138/26/34/0/0	0/0/0/0/0/0	0/2261/62/69/0/0	0
+5	property	Always	REFUTED	TOO_WIDE	RECORDED	INV-68 	1	0	26/1172/0/0/0/0	0/0/0/0/0/0	62/2330/0/0/0/0	0
+5	property	ExactTotals	REFUTED	TOO_WIDE	RECORDED	INV-408 	152	0	26/34/0/1138/0/0	0/0/0/0/0/0	62/66/0/2264/0/0	0
+5	property	ExactPayable	SURVIVED	-	-	-	0	400	26/0/0/1172/0/0	139/0/0/226/0/11	62/0/0/2330/0/0	0
+5	property	CashPriceFraction	REFUTED	TOO_WIDE	RECORDED	INV-408 	152	0	26/34/0/1138/0/0	0/0/0/0/0/0	62/69/0/2261/0/0	0
+5	property	CashNetShifts	REFUTED	TOO_WIDE	RECORDED	INV-408 	152	0	26/34/0/1138/0/0	0/0/0/0/0/0	62/66/0/2264/0/0	0
+5	property	ExactSixLines	REFUTED	TOO_WIDE	RECORDED	INV-408 	152	0	26/34/0/1138/0/0	0/0/0/0/0/0	62/66/0/2264/0/0	0
+5	property	ExactCheap	REFUTED	TOO_WIDE	RECORDED	INV-408 	152	0	26/34/0/1138/0/0	0/0/0/0/0/0	62/66/0/2264/0/0	0

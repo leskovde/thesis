@@ -4,8 +4,10 @@ import static cz.cuni.mff.d3s.autodebugger.replay.Recordings.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Boxing gives small numbers an identity that a recording shows but does not explain. */
 class BoxTest {
@@ -86,6 +88,41 @@ class BoxTest {
       var changed = call("isSame", shelf(unshared(8), 8), "item0", "item1");
       assertInstanceOf(
           Observation.NotComparable.class, worker.observe(new Neighbour(call, changed.before())));
+    }
+  }
+
+  static final class Judge {
+    static boolean compares(Object[] before, Object result, Throwable failure, Object[] after) {
+      return ((Shelf) before[0]).isSame("item0", "item1");
+    }
+  }
+
+  @Test
+  void aPropertyGivesNoVerdictWhenBoxesLeaveTheStateInDoubt() throws Exception {
+    var full = new Class<?>[] {Object[].class, Object.class, Throwable.class, Object[].class};
+    var property = JavaProperty.of(Judge.class.getDeclaredMethod("compares", full));
+    try (var worker = worker(Set.of())) {
+      var call = call("isSame", shelf(unshared(7), 7), "item0", "item1");
+      var refused =
+          assertInstanceOf(Observation.NotComparable.class, worker.property(call, property));
+      assertTrue(refused.reason().contains("Two boxes"), refused::toString);
+      var clear = call("isSame", shelf(7, 8), "item0", "item1");
+      assertInstanceOf(Observation.Observed.class, worker.property(clear, property));
+    }
+  }
+
+  @Test
+  void aConditionGivesNoAnswerWhenBoxesLeaveTheStateInDoubt(@TempDir Path directory)
+      throws Exception {
+    try (var worker = worker(Set.of())) {
+      var call = call("isSame", shelf(unshared(7), 7), "item0", "item1");
+      String body = "return shelf.available.get(a) == shelf.available.get(b);";
+      var refused =
+          assertInstanceOf(
+              Observation.NotComparable.class,
+              condition(worker, call, "BoxTest.Shelf shelf, String a, String b", body, directory));
+      assertTrue(refused.reason().contains("Two boxes"), refused::toString);
+      assertTrue(refused.gap().isPresent());
     }
   }
 

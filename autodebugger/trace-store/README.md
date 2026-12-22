@@ -4,7 +4,7 @@ Use `TraceFile.create(path)` (truncates) and close the sink. Read with
 `try (var events = TraceFile.open(path).events()) { ... }`. The stream checks
 the header on first demand. Failures are unchecked I/O exceptions.
 
-All numbers are big endian. Header is ASCII ADBG and int32 version 2,
+All numbers are big endian. Header is ASCII ADBG and int32 version 4,
 independent of the SessionStarted metadata. Each event is one frame
 
     int32 payloadLength | int32 ~payloadLength | payload | uint32 CRC32C(payload)
@@ -49,6 +49,9 @@ the others having consecutive numbers. Tag 8 is an array of primitives of one ty
 type, primitive type, width in bytes (1, 2, 4 or 8), count, and big-endian sign-extended
 bits. So a file can only be read from the start, and readers get the same HeapNode object
 wherever the writer had one. Older versions are refused.
+
+Version 4 added to SessionStarted how the recorded JVM iterates Set.of and Map.of: a presence
+boolean, then the salt as a long and the direction as a boolean.
 
 EventCodec itself is self-contained and has neither sharing nor tag 8. Its format, used
 for replay workers and evidence, did not change.

@@ -9,7 +9,7 @@ dependencies {
 val opens = listOf("java.lang", "java.io", "java.util", "java.util.concurrent", "java.util.concurrent.atomic", "java.util.function", "java.math", "java.time", "java.time.zone", "jdk.internal.misc",
     // The tests describe lambdas as the recorder does.
     "jdk.internal.access", "jdk.internal.reflect")
-    .map { "--add-opens=java.base/$it=ALL-UNNAMED" }
+    .map { "--add-opens=java.base/$it=ALL-UNNAMED" } + "--add-opens=java.sql/java.sql=ALL-UNNAMED"
 
 tasks.withType<Test>().configureEach { jvmArgs(opens) }
 

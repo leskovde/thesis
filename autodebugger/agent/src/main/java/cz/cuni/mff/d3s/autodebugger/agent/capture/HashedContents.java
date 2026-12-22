@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.agent.capture;
 
+import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +35,15 @@ final class HashedContents {
   private static final Slot OLD_VALUE = slot("java.util.Hashtable$Entry", "value");
   private static final Slot OLD_NEXT = slot("java.util.Hashtable$Entry", "next");
 
+  private static final Slot SALT = slot("java.util.ImmutableCollections", "SALT32L");
+  private static final Slot REVERSE = slot("java.util.ImmutableCollections", "REVERSE");
+
   private HashedContents() {}
+
+  /** What this JVM drew for all its immutable sets and maps. */
+  static TraceEvent.ImmutableOrder immutableOrder() {
+    return new TraceEvent.ImmutableOrder(SALT.bits(null), REVERSE.bits(null) != 0);
+  }
 
   static boolean isAccessOrdered(Object container) {
     return container.getClass().getName().equals("java.util.LinkedHashMap")

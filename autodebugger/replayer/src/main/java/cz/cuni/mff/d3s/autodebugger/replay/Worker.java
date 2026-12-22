@@ -27,6 +27,10 @@ public final class Worker {
     System.setOut(new PrintStream(OutputStream.nullOutputStream()));
     EffectGuard guard = EffectGuard.install();
     Memory.fixIterationOrder();
+    Map<MethodRef, Integer> watched = new HashMap<>();
+    int count = in.readInt();
+    for (int i = 0; i < count; i++)
+      watched.put(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()), i);
     Set<MethodRef> boundary = new HashSet<>();
     for (int i = in.readInt(); i > 0; i--)
       boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
@@ -45,11 +49,20 @@ public final class Worker {
               ? new JavaProperty(
                   new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()), in.readUTF())
               : null;
+      Observation proposed =
+          property != null && in.readBoolean() ? Protocol.receive(in, policy) : null;
+      JavaCondition condition = in.readBoolean() ? JavaCondition.read(in) : null;
+      BitSet entered = new BitSet();
       FutureTask<Observation> task =
           new FutureTask<>(
-              () -> observe(urls, programs, boundary, call, before, policy, property, guard));
+              () ->
+                  observe(
+                      urls, programs, boundary, watched, entered, call, before, policy, property,
+                      proposed, condition, guard));
       new Thread(null, task, "replay", 0, false).start();
       Protocol.reply(out, guard.check(task.get()));
+      out.writeInt(entered.cardinality());
+      for (int i = entered.nextSetBit(0); i >= 0; i = entered.nextSetBit(i + 1)) out.writeInt(i);
       out.flush();
     }
   }
@@ -76,14 +89,20 @@ public final class Worker {
       URL[] urls,
       Programs programs,
       Set<MethodRef> boundary,
+      Map<MethodRef, Integer> watched,
+      BitSet entered,
       CallRecord call,
       Snapshot before,
       CrossingPolicy policy,
       @Nullable JavaProperty property,
+      @Nullable Observation proposed,
+      @Nullable JavaCondition condition,
       EffectGuard guard) {
     List<Snapshot> graphs = new ArrayList<>(List.of(before));
     call.interactions().forEach(crossing -> graphs.add(Compare.state(crossing.outcome())));
     if (property != null) graphs.addAll(List.of(Compare.state(call.outcome()), call.after()));
+    if (proposed instanceof Observation.Observed next)
+      graphs.addAll(List.of(Compare.state(next.outcome()), next.after()));
     String java = call.ambient().properties().getOrDefault("java.version", "");
     if (graphs.stream().anyMatch(Lambdas::areIn)) {
       Optional<Observation> enough =
@@ -91,21 +110,30 @@ public final class Worker {
               urls,
               new Recorded(programs, java, true, graphs),
               boundary,
+              watched,
+              entered,
               call,
               before,
               policy,
-              property);
+              property,
+              proposed,
+              condition);
       if (enough.isPresent()) return enough.get();
       guard.forget();
+      entered.clear();
     }
     return observe(
             urls,
             new Recorded(programs, java, false, graphs),
             boundary,
+            watched,
+            entered,
             call,
             before,
             policy,
-            property)
+            property,
+            proposed,
+            condition)
         .orElseThrow();
   }
 
@@ -114,10 +142,14 @@ public final class Worker {
       URL[] urls,
       Recorded recorded,
       Set<MethodRef> boundary,
+      Map<MethodRef, Integer> watched,
+      BitSet entered,
       CallRecord call,
       Snapshot before,
       CrossingPolicy policy,
-      @Nullable JavaProperty property) {
+      @Nullable JavaProperty property,
+      @Nullable Observation proposed,
+      @Nullable JavaCondition condition) {
     Properties properties = System.getProperties();
     Locale locale = Locale.getDefault();
     TimeZone zone = TimeZone.getDefault();
@@ -138,13 +170,17 @@ public final class Worker {
       try (ApplicationLoader loader =
           new ApplicationLoader(
               urls,
-              property == null ? call.method() : property.method(),
+              property != null
+                  ? property.method()
+                  : condition != null ? condition.method() : call.method(),
               methods,
-              property == null ? call.interactions() : List.of(),
+              property == null && condition == null ? call.interactions() : List.of(),
               policy,
-              recorded::lambdas)) {
+              recorded::lambdas,
+              watched,
+              entered)) {
         Thread.currentThread().setContextClassLoader(loader);
-        Observation seen = run(call, before, loader, policy, property);
+        Observation seen = run(call, before, loader, policy, property, proposed, condition);
         return loader.gaps.needsLambdas() ? Optional.empty() : Optional.of(seen);
       }
     } catch (Throwable failure) {
@@ -165,12 +201,17 @@ public final class Worker {
       Snapshot before,
       ApplicationLoader loader,
       CrossingPolicy policy,
-      @Nullable JavaProperty property)
+      @Nullable JavaProperty property,
+      @Nullable Observation proposed,
+      @Nullable JavaCondition condition)
       throws ReflectiveOperationException {
     try {
-      return property == null
-          ? Invocation.run(call, before, loader, policy)
-          : property.invoke(call, loader);
+      if (property != null) return property.invoke(call, loader, proposed);
+      if (condition != null) {
+        loader.host(condition, call.method());
+        return condition.ask(call, before, loader);
+      }
+      return Invocation.run(call, before, loader, policy);
     } catch (Throwable failure) {
       // Whatever went wrong after a gap was read, the gap is the reason.
       if (loader.gaps.touched().isEmpty()) throw failure;

@@ -90,3 +90,43 @@ that time; nobody working on the gate, the coordinator included, had seen a task
    there is nothing to weaken. What we say about it rests on the proofs only.
 5. Besides the results of D as a whole, we report how often each reason stopped a change, so that a reader can
    see which rule costs what.
+6. **The pilot programs do not contain our logging wrappers.** In `scenarios`, wrappers that log the true results
+   sit between a service and its collaborators and hold an open file. A replay that reaches one is not
+   comparable: 44 of 64 replayed calls of the shop's `quote` and all 63 of the warehouse's `prepare`. They are
+   measuring equipment and not part of the programs, so the task writer was told to leave them out. **This
+   helps arm D**, and the limit behind it is real: a program whose services hold open files or sockets of
+   their own, and use them in the call, cannot be judged by the gate today. The full study has to report how
+   common that is.
+7. **The coordinator saw fragments of two tasks (T10, billing; T16, warehouse), 2026-12-22, about 19:30.**
+   A status list of the running agents showed the text of a command of the task writer. It held a few lines
+   of the solutions and of a check for these two tasks. No agent that builds the gate saw them, and
+   the coordinator passes nothing on. From here on the coordinator writes no gate code, contract or permission,
+   and gives no briefs based on a task. Results are reported with and without these two tasks. The status
+   list is not used again while the pilot runs. (A process list showed the same command once more, minutes later.)
+8. **Arm C runs in two variants, 2026-12-22, about 19:50.** No change existed yet. Its calls are made by editing at
+   most five recorded example calls per method, and it gets as many calls as arm D. The first version of the
+   generator, following the coordinator's brief, left out every input on which the old program throws. Then C can
+   never see an error whose symptom is an exception, and D can. So C is run once without and once with
+   such inputs. **Both are reported, and what ends the pilot is decided with the variant that does better.**
+   Dropped calls and other faults of the recording count against D only, because C does not use those calls.
+   If fewer calls than planned can be generated, that is reported apart from the other reasons to stop. The
+   coordinator had seen the fragments in item 7 when writing this; the reason given here is a property of the
+   generator and holds for any program.
+9. **How the changes are made, fixed on 2026-12-23 before the first one.** The authors are GPT-6.3 Astra, Claude
+   Sonnet 5.6 and Claude Haiku 5.5, all at medium effort. The changes are numbered 1 to 30: first the four bugs,
+   each twice, then T05 to T26. The authors take turns in this order. The scripts are in `pilot/`. Each
+   author is a separate session without notes, settings or web access. A sandbox denies it this project and the
+   hidden checks, and a trial on a toy program confirmed that. If a run is interrupted from outside, for example
+   by a usage limit, it starts again from nothing and does not count as a try.
+10. **A refactoring that also repairs a fault counts as wrong**, because the task asks that nothing observable
+    changes. The task writer asked for this to be settled beforehand. The rule suits a gate that compares old
+    and new behaviour. So changes that are wrong for this reason alone are also counted separately.
+11. The tasks, the hidden checks and their reference solutions were written by Claude Opus 5.6, which is also the
+    model of arm B and of the contracts. It is therefore not one of the authors. The task writer had seen
+    titles of commits of the main project, which name a gate and recorded calls. A second model compares each
+    task with its check before the first change, and the frozen list of files has the SHA-256 `fc6cb9f2…8e6e`.
+12. **The hidden checks are made stronger before the first change, 2026-12-23.** The second model (GPT-6.2 Sol)
+    found a problem with 25 of the 26 tasks: nearly all checks would miss some likely wrong solution, two texts
+    were unclear and two checks too strict. The task writer judges each finding, changes tasks and checks where
+    it agrees, and freezes them again, so the SHA-256 in item 11 is replaced. The coordinator knows only the
+    numbers of the tasks and the kinds of problem.

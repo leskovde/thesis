@@ -58,6 +58,7 @@ Arrows point to dependencies. Everything depends on `trace-model`; it depends on
 | `testgen` | Turns a reproduced call into a small standalone JUnit test |
 | `fixcheck` | Replays recorded calls on two program versions and reports behaviour changes |
 | `investigator` | Tools for an investigating agent, and the rule that conclusions need accepted evidence |
+| `condition` | Tries to refute a condition on recorded calls and neighbours; scores it on held-out calls |
 | `evidence` | The evidence format and the independent checker |
 | `cli`, `server`, `ui` | Thin layers over the above; no domain logic |
 | `scenarios` | Realistic target applications and end-to-end tests |
@@ -194,14 +195,20 @@ The tool then tries to refute it, on recorded calls first and then on neighbours
 
 One counterexample refutes a condition for good, and is evidence that the checker can validate.
 Surviving is never proof. It is reported as numbers: how many recorded calls and neighbours, how many
-of each outcome, how many could not be compared. A condition that only ever saw one outcome, or that
-calls the method under investigation, counts as untested.
+of each outcome, how many could not be compared. A condition that only ever saw one outcome counts as
+untested, and one that calls the method under investigation is refused.
 
 This makes the quality of an explanation measurable without a human judge: score the condition on
 calls that the investigator never saw (precision and recall against the fixed version). The question
 for the paper becomes: *how often do investigating agents give an explanation that is refuted by an
 experiment they did not run, and does running it make the final explanation right more often?* The
 answer may be no.
+
+First study, on fresh seeds with a protocol committed beforehand
+([CONDITIONS](../live/CONDITIONS.md)): of 36 wrong conditions 29 were refuted, 24 by a recorded call and
+5 by a created input. 7 survived, 6 of them with perfect scores on held-out calls. The two exact
+conditions were never refuted. The author of the tool wrote the conditions, so this measures the
+refuter and says nothing about explanations by agents.
 
 A condition does not name the faulty line, and it explains one method's input, not where a bad state
 came from. Those need origin tracing and a fix.

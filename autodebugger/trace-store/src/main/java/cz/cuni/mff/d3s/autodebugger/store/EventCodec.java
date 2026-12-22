@@ -170,6 +170,11 @@ public final class EventCodec {
         text(a.jvm());
         writeLong(a.pid());
         writeBoolean(a.attached());
+        writeBoolean(a.immutableOrder().isPresent());
+        if (a.immutableOrder().isPresent()) {
+          writeLong(a.immutableOrder().get().salt());
+          writeBoolean(a.immutableOrder().get().isReversed());
+        }
       } else if (e instanceof TraceEvent.ProbeInstalled a) {
         writeByte(1);
         method(a.method());
@@ -432,7 +437,15 @@ public final class EventCodec {
 
     TraceEvent event() throws IOException {
       return switch (readUnsignedByte()) {
-        case 0 -> new TraceEvent.SessionStarted(readInt(), text(), readLong(), flag());
+        case 0 ->
+            new TraceEvent.SessionStarted(
+                readInt(),
+                text(),
+                readLong(),
+                flag(),
+                flag()
+                    ? Optional.of(new TraceEvent.ImmutableOrder(readLong(), flag()))
+                    : Optional.empty());
         case 1 -> new TraceEvent.ProbeInstalled(method());
         case 2 -> new TraceEvent.ProbeFailed(method(), text());
         case 3 -> new TraceEvent.CallRecorded(call());

@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.experiment;
 
 import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Claim;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.evidence.Report;
 import cz.cuni.mff.d3s.autodebugger.evidence.Rerun;
@@ -8,6 +9,7 @@ import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import cz.cuni.mff.d3s.autodebugger.evidence.Verdict;
 import cz.cuni.mff.d3s.autodebugger.replay.CrossingPolicy;
+import cz.cuni.mff.d3s.autodebugger.replay.JavaCondition;
 import cz.cuni.mff.d3s.autodebugger.replay.JavaProperty;
 import cz.cuni.mff.d3s.autodebugger.replay.Neighbour;
 import cz.cuni.mff.d3s.autodebugger.replay.Observation;
@@ -28,7 +30,10 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 /** Lets the checker run trials again. The caller owns the workers, one for each version. */
-public record IsolatedRerun(Map<String, Replayer> workers, Optional<PropertyWorker> propertyWorker)
+public record IsolatedRerun(
+    Map<String, Replayer> workers,
+    Optional<PropertyWorker> propertyWorker,
+    Optional<ConditionWorker> conditionWorker)
     implements Rerun {
   public record PropertyWorker(JavaProperty trusted, Replayer worker) {
     public Rule.Property rule() {
@@ -36,8 +41,64 @@ public record IsolatedRerun(Map<String, Replayer> workers, Optional<PropertyWork
     }
   }
 
+  /**
+   * What a condition said about a state.
+   *
+   * @param holds empty if it threw, or needs something that was not recorded
+   * @param why the exception, or what is missing
+   * @param unrecorded the recording is to blame for having no value, and not the condition
+   */
+  public record Answer(Optional<Boolean> holds, String why, boolean unrecorded) {}
+
+  /**
+   * A condition that the reader compiled, and a worker with the class path of the program under
+   * investigation and nothing else, so that it can ask neither the judgement nor a fixed version.
+   */
+  public record ConditionWorker(JavaCondition condition, Replayer worker) {
+    public Claim.Condition pinned() {
+      return new Claim.Condition(condition.source(), condition.method(), condition.sha256());
+    }
+
+    /**
+     * Ask only about states from which the program itself was replayed.
+     *
+     * @throws RefusedCondition if the condition breaks a rule
+     */
+    public Answer ask(CallRecord call, Snapshot before) {
+      Observation seen = worker.condition(new Neighbour(call, before), condition);
+      if (seen instanceof Observation.NotComparable missing && missing.gap().isPresent())
+        return new Answer(Optional.empty(), missing.reason(), true);
+      if (seen instanceof Observation.NotComparable refusal)
+        throw new RefusedCondition(refusal.reason() + " (call " + call.id() + ")");
+      Outcome outcome = ((Observation.Observed) seen).outcome();
+      if (outcome instanceof Outcome.Threw threw)
+        return new Answer(Optional.empty(), threw.type(), false);
+      var answer = (Value.Primitive) ((Outcome.Returned) outcome).result().roots().get(0);
+      return new Answer(Optional.of(answer.bits() == 1), "", false);
+    }
+  }
+
   public IsolatedRerun(Map<String, Replayer> workers) {
     this(workers, Optional.empty());
+  }
+
+  public IsolatedRerun(Map<String, Replayer> workers, Optional<PropertyWorker> propertyWorker) {
+    this(workers, propertyWorker, Optional.empty());
+  }
+
+  public IsolatedRerun with(ConditionWorker condition) {
+    return new IsolatedRerun(workers, propertyWorker, Optional.of(condition));
+  }
+
+  @Override
+  public Optional<Boolean> condition(Claim.Condition condition, CallRecord call, Snapshot before) {
+    if (conditionWorker.isEmpty() || !conditionWorker.get().pinned().equals(condition))
+      return Optional.empty();
+    try {
+      return conditionWorker.get().ask(call, before).holds();
+    } catch (RefusedCondition refused) {
+      return Optional.empty();
+    }
   }
 
   @Override
@@ -76,6 +137,12 @@ public record IsolatedRerun(Map<String, Replayer> workers, Optional<PropertyWork
     workers = Map.copyOf(workers);
     if (propertyWorker.isPresent() && workers.containsValue(propertyWorker.get().worker()))
       throw new IllegalArgumentException("separate property worker required");
+    if (conditionWorker.isPresent()) {
+      Replayer untrusted = conditionWorker.get().worker();
+      if (workers.containsValue(untrusted)
+          || propertyWorker.filter(p -> p.worker() == untrusted).isPresent())
+        throw new IllegalArgumentException("separate condition worker required");
+    }
     if (workers.values().stream().distinct().count() != workers.size())
       throw new IllegalArgumentException("each version needs its own worker");
   }

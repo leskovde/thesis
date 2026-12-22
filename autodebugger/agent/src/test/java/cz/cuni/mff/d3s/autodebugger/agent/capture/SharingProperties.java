@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
 import cz.cuni.mff.d3s.autodebugger.trace.Loss;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
+import java.net.Socket;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -18,6 +19,9 @@ import org.jspecify.annotations.Nullable;
 /** Sharing nodes with an earlier copy saves memory and must never be visible in the result. */
 class SharingProperties {
   private static final Shapes SHAPES = new Shapes();
+
+  /** Never connected. */
+  private static final List<Socket> RESOURCES = List.of(new Socket(), new Socket(), new Socket());
 
   @SuppressWarnings("UnusedVariable") // The fields are read by the code under test, through memory.
   private static final class Thing {
@@ -57,8 +61,8 @@ class SharingProperties {
               .finish();
       List<Loss> losses = new ArrayList<>();
       List<Loss> expectedLosses = new ArrayList<>();
-      Snapshot expected = fresh.toSnapshot("before", expectedLosses);
-      Snapshot actual = copy.graph().toSnapshot("before", losses);
+      Snapshot expected = fresh.toSnapshot("before", expectedLosses, new CallResources());
+      Snapshot actual = copy.graph().toSnapshot("before", losses, new CallResources());
       assertEquals(expected.nodes().size(), actual.nodes().size());
       assertEquals(CanonicalForm.of(expected), CanonicalForm.of(actual));
       assertEquals(expectedLosses, losses);
@@ -103,13 +107,14 @@ class SharingProperties {
   }
 
   private static @Nullable Object value(List<Thing> things, Random random) {
-    return switch (random.nextInt(9)) {
+    return switch (random.nextInt(10)) {
       case 0 -> null;
       case 1 -> "text" + random.nextInt(3);
       case 2 -> 1000 + random.nextInt(3);
       case 3 -> Thread.State.NEW;
       case 4 -> Thread.currentThread();
       case 5 -> new Object();
+      case 6 -> RESOURCES.get(random.nextInt(3));
       default -> things.get(random.nextInt(things.size()));
     };
   }

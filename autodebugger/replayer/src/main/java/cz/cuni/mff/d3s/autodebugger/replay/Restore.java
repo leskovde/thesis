@@ -168,11 +168,6 @@ final class Restore {
     BitSet bound =
         new FinalReferences(nodes, objects, spread, lambdas())
             .bind(statics, graph.statics(), loader, layouts);
-    int emptySlot = EmptySlot.find(graph);
-    if (emptySlot >= 0) {
-      objects[emptySlot] = EmptySlot.value();
-      bound.set(emptySlot);
-    }
     BitSet doubtful = new BitSet();
     BitSet boxes = Boxes.shared(nodes, doubtful);
     boxes.andNot(bound);

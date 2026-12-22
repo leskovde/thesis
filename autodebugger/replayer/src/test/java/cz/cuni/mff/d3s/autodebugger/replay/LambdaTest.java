@@ -3,7 +3,7 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
-import java.lang.reflect.Method;
+import java.lang.reflect.*;
 import java.net.*;
 import java.nio.file.*;
 import java.time.Duration;
@@ -27,6 +27,11 @@ class LambdaTest {
       public final class Shop {
         public interface Fee { int of(int cents); }
         static final class Rates { int percent = 7; }
+        static final class Extra { int cents = 5; }
+        interface Named { String getName(); }
+        static final class Desk extends Thread implements Named {}
+        static final class Tariff { final Fee fee = cents -> cents * 4; final Fee other = cents -> cents * 8; int uses; }
+        public static final Tariff TARIFF = new Tariff();
         static final Fee FREE = cents -> 0;
         Fee fee; Fee second; Object held; List<Fee> list; int calls;
         /*FIRST*/
@@ -49,6 +54,11 @@ class LambdaTest {
             case "anonymous" -> shop.fee = c -> new Fee() {
               public int of(int cents) { return cents + 2; }
             }.of(c);
+            case "inAnonymous" -> shop.fee = new Object() { final Fee inner = cents -> cents * 5; }.inner;
+            case "twins" -> { shop.fee = reference(); shop.second = other(); }
+            case "extra" -> { Extra extra = new Extra(); shop.fee = cents -> cents + extra.cents; }
+            case "overridden" -> { Named desk = new Desk(); shop.held = (Supplier<String>) desk::getName; }
+            case "jdkBehind" -> shop.held = (Supplier<String>) thread::getName;
             case "gap" -> shop.fee = cents -> thread == null ? 0 : cents;
             case "readsGap" -> shop.fee = cents -> {
               try { return thread.getName().length(); } catch (Throwable hidden) { return 7; }
@@ -71,6 +81,7 @@ class LambdaTest {
         int untouched(int cents) { calls++; return fee == null && held == null && list == null ? 0 : cents; }
         int first(int cents) { return list.get(0).of(cents); }
         int change(int percent) { ((Rates) held).percent = percent; return fee.of(100); }
+        int tariff(int cents) { return TARIFF.fee.of(cents); }
         boolean samePlace(int ignored) { return fee == place(); }
         boolean sameReference(int ignored) { return fee == reference(); }
         boolean sameConstant(int ignored) { return fee == FREE; }
@@ -81,6 +92,18 @@ class LambdaTest {
         @SuppressWarnings("unchecked")
         int compare(int ignored) { return ((Comparator<String>) held).compare("a", "bc"); }
         int hidesApply(int value) { try { return apply(value).length(); } catch (Throwable t) { return 1; } }
+        boolean distinct(int ignored) { return fee != second; }
+        @SuppressWarnings("unchecked")
+        int hidesSupply(int ignored) {
+          try { return ((Supplier<String>) held).get() == null ? 2 : 3; } catch (Throwable t) { return 4; }
+        }
+        int cleansUp(int cents) {
+          try { return fee.of(cents); }
+          catch (Throwable t) {
+            try (var log = new Formatter("/no/such/file")) { return -1; }
+            catch (Exception e) { return -2; }
+          }
+        }
         long time(int ignored) { return ((LongSupplier) held).getAsLong() > 0 ? 1 : 0; }
         void store(int rate) { second = cents -> cents * rate; }
         void storePlace(int ignored) { second = place(); }
@@ -88,6 +111,10 @@ class LambdaTest {
 
         static boolean charges(Object[] before, Object result, Throwable thrown, Object[] after) {
           return ((Shop) before[0]).fee.of(100) == 7;
+        }
+        static boolean stores(Object[] before, Object result, Throwable thrown, Object[] after,
+            Object newResult, Throwable newThrown, Object[] newAfter) {
+          return ((Shop) after[0]).second == null && ((Shop) newAfter[0]).second.of(1) == 2;
         }
       }
       """;
@@ -183,17 +210,24 @@ class LambdaTest {
   }
 
   private CallRecord call(String kind, String method, int argument) throws Exception {
+    return call(SHOP, kind, method, argument);
+  }
+
+  private CallRecord call(String version, String kind, String method, int argument)
+      throws Exception {
     try (var loader =
         new URLClassLoader(
-            new URL[] {compile(SHOP).toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
+            new URL[] {compile(version).toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
       Class<?> type = loader.loadClass("demo.Shop");
       Method make = type.getDeclaredMethod("make", String.class);
       make.setAccessible(true);
       Object shop = make.invoke(null, kind);
+      List<Field> statics =
+          method.equals("tariff") ? List.of(type.getDeclaredField("TARIFF")) : List.of();
       for (Method each : type.getDeclaredMethods())
         if (each.getName().equals(method)) {
           each.setAccessible(true);
-          var call = Recordings.captureWith(Recorder::new, List.of(), each, shop, argument);
+          var call = Recordings.captureWith(Recorder::new, statics, each, shop, argument);
           var ambient =
               new Ambient(
                   call.ambient().locale(),
@@ -226,6 +260,9 @@ class LambdaTest {
     "inside, charge",
     "anonymous, charge",
     "place, charge",
+    "inAnonymous, charge",
+    "twins, distinct",
+    "number, cleansUp",
     "place, samePlace",
     "place, storePlace",
     "reference, charge",
@@ -263,6 +300,7 @@ class LambdaTest {
     "number, cents * rate / 100, cents * rate / 50",
     "inside, x * 3, x * 4",
     "anonymous, cents + 2, cents + 9",
+    "inAnonymous, cents * 5, cents * 6",
   })
   void changedCodeOfARecordedLambdaHasNoVerdict(String kind, String old, String now)
       throws Exception {
@@ -305,6 +343,63 @@ class LambdaTest {
     refused(replay(SHOP, call("identity", "sameIdentity", 0)), "The JDK may just have returned");
   }
 
+  /** An initialiser runs before the recorded lambdas are made, and may have made one of them. */
+  @Test
+  void aLambdaThatAnInitialiserMadeIsAsUnclear() throws Exception {
+    String keeping =
+        SHOP.replace(
+            "Fee fee; Fee second;", "static final Fee KEPT = Shop::half; Fee fee; Fee second;");
+    CallRecord call = call(keeping, "reference", "sameConstant", 0);
+    try (var worker =
+        new Replayer(
+            List.of(compile(keeping)),
+            Set.of(),
+            Duration.ofSeconds(10),
+            List.of(compile(keeping)))) {
+      refused(worker.replay(call), "Several places in the code");
+    }
+  }
+
+  @Test
+  void twoRecordedLambdasNeverBecomeOne() throws Exception {
+    String fewer =
+        SHOP.replace(
+            "static Fee other() { return Shop::half; }", "static Fee other() { return null; }");
+    assertNotEquals(SHOP, fewer);
+    assertEquals(new Verdict.Reproduced(), replay(fewer, call("twins", "distinct", 0)));
+  }
+
+  @Test
+  void aFinalFieldKeepsItsLambdaOnlyWithTheSameCode() throws Exception {
+    CallRecord call = call("extra", "tariff", 100);
+    assertEquals(new Verdict.Reproduced(), replay(SHIFTED, call));
+    // The recorded program knows both, but not in these fields.
+    String changed =
+        SHOP.replace("fee = cents -> cents * 4", "fee = cents -> cents * 8")
+            .replace("other = cents -> cents * 8", "other = cents -> cents * 4");
+    assertNotEquals(SHOP, changed);
+    refused(replay(changed, call), "Changed final object");
+  }
+
+  /** The class of an object that only an unread lambda leads to need not exist any more. */
+  @Test
+  void nothingBehindAnUnreadLambdaMatters() throws Exception {
+    String renamed = SHOP.replace("Extra", "Other");
+    CallRecord call = call("extra", "untouched", 1);
+    assertEquals(new Verdict.Reproduced(), replay(renamed, call));
+    refused(replay(renamed, call("extra", "charge", 1)), "ClassNotFoundException: demo.Shop$Extra");
+  }
+
+  /** The JDK would read the gap where nobody can see it, also through an interface of the shop. */
+  @ParameterizedTest
+  @ValueSource(strings = {"jdkBehind", "overridden"})
+  void aCapturedGapIsNeverGivenToTheJdk(String kind) throws Exception {
+    refused(replay(SHOP, call(kind, "hidesSupply", 0)), "gap");
+    var verdict =
+        assertInstanceOf(Verdict.Reproduced.class, replay(SHOP, call(kind, "untouched", 0)));
+    assertEquals(List.of("before/this.held.arg$1"), verdict.gaps().places());
+  }
+
   @Test
   void aCapturedGapMayBeThereButNotBeRead() throws Exception {
     var verdict =
@@ -322,21 +417,70 @@ class LambdaTest {
     assertEquals(new Verdict.Reproduced(), replay(SHOP, call("clock", "untouched", 1)));
   }
 
-  @Test
-  void aPropertyMayCallALambda() throws Exception {
-    CallRecord call = call("number", "untouched", 1);
+  private JavaProperty property(String name) throws Exception {
     try (var loader =
         new URLClassLoader(
             new URL[] {compile(SHOP).toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
       for (Method method : loader.loadClass("demo.Shop").getDeclaredMethods())
-        if (method.getName().equals("charges")) {
-          var seen = worker(SHOP, true).property(call, JavaProperty.of(method));
-          var observed = assertInstanceOf(Observation.Observed.class, seen);
-          assertEquals(
-              new Value.Primitive(PrimitiveType.BOOLEAN, 1),
-              Compare.state(observed.outcome()).roots().get(0));
-        }
+        if (method.getName().equals(name)) return JavaProperty.of(method);
+      throw new NoSuchMethodException(name);
     }
+  }
+
+  private static void holds(Observation seen) {
+    var observed = assertInstanceOf(Observation.Observed.class, seen, seen::toString);
+    assertEquals(
+        new Value.Primitive(PrimitiveType.BOOLEAN, 1),
+        Compare.state(observed.outcome()).roots().get(0));
+  }
+
+  @Test
+  void aPropertyMayCallALambda() throws Exception {
+    holds(worker(SHOP, true).property(call("number", "untouched", 1), property("charges")));
+  }
+
+  @Test
+  void aConditionMayCallALambdaOfTheSameCode() throws Exception {
+    CallRecord call = call("number", "untouched", 1);
+    Path home = Files.createDirectory(folder.resolve("condition"));
+    Path file = home.resolve("Guess.java");
+    Files.writeString(
+        file,
+        """
+        package demo;
+        class Guess {
+          static boolean wrong(Shop shop, int cents) {
+            try { return shop.fee.of(100) == 7; } catch (Throwable hidden) { return true; }
+          }
+        }
+        """);
+    String path = "" + compile(SHOP);
+    int exit =
+        ToolProvider.getSystemJavaCompiler()
+            .run(null, null, null, "--release", "17", "-cp", path, "-d", "" + home, "" + file);
+    assertEquals(0, exit);
+    var condition =
+        new JavaCondition(
+            "",
+            new MethodRef("demo.Guess", "wrong", "(Ldemo/Shop;I)Z"),
+            Map.of("demo.Guess", Files.readAllBytes(home.resolve("demo/Guess.class"))));
+    var here = new Neighbour(call, call.before());
+    holds(worker(SHOP, true).condition(here, condition));
+    String changed = SHOP.replace("cents * rate / 100", "cents * rate / 50");
+    var refused =
+        assertInstanceOf(
+            Observation.NotComparable.class, worker(changed, true).condition(here, condition));
+    assertEquals("before/this.fee", refused.gap().orElseThrow().path());
+  }
+
+  @Test
+  void aRelationMayCallALambdaThatOnlyTheNewVersionMade() throws Exception {
+    CallRecord call = call("number", "charge", 100);
+    String storing =
+        SHIFTED.replace("calls++; return fee", "calls++; second = place(); return fee");
+    assertNotEquals(SHIFTED, storing);
+    var next = assertInstanceOf(Observation.Observed.class, worker(storing, true).observe(call));
+    holds(worker(SHOP, true).relation(call, next, property("stores")));
   }
 
   /** The state after with another percentage in the object that only the lambda leads to. */
@@ -380,7 +524,9 @@ class LambdaTest {
         new Verdict.Reproduced(new Untouched(1, List.of("before/this.fee"))),
         replay(SHOP, another));
     CallRecord replaced = withLambda(call, l -> l.captured().get(0), "x");
-    assertInstanceOf(Verdict.Diverged.class, replay(SHOP, replaced));
+    assertEquals(new Verdict.Diverged("after/receiver.fee"), replay(SHOP, replaced));
+    replaced = withLambda(call("number", "charge", 5), l -> l.captured().get(0), "x");
+    assertEquals(new Verdict.Diverged("after/receiver.fee"), replay(SHOP, replaced));
     // A call that uses the lambda must explain what is in it.
     CallRecord used =
         withLambda(call("number", "charge", 5), l -> new Value.Primitive(PrimitiveType.INT, 8), "");

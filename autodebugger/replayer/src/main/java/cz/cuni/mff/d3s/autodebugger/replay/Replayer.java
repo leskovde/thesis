@@ -18,6 +18,7 @@ public final class Replayer implements AutoCloseable {
   private final List<Path> recordedPath;
   private final Set<MethodRef> boundary;
   private final Duration timeout;
+  private final List<MethodRef> watched;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private @Nullable Process process;
   private boolean closed;
@@ -28,7 +29,18 @@ public final class Replayer implements AutoCloseable {
 
   /** Explicit crossing methods extend the JDK catalogue. */
   public Replayer(List<Path> classPath, Set<MethodRef> boundary, Duration timeout) {
-    this(classPath, boundary, timeout, List.of());
+    this(classPath, boundary, timeout, List.of(), Set.of());
+  }
+
+  /** Only report entry into watched methods during invocation, never during restoration. */
+  public Replayer(
+      List<Path> classPath, Set<MethodRef> boundary, Duration timeout, Set<MethodRef> watched) {
+    this(classPath, boundary, timeout, List.of(), watched);
+  }
+
+  public Replayer(
+      List<Path> classPath, Set<MethodRef> boundary, Duration timeout, List<Path> recordedPath) {
+    this(classPath, boundary, timeout, recordedPath, Set.of());
   }
 
   /**
@@ -38,9 +50,16 @@ public final class Replayer implements AutoCloseable {
    *
    * @param recordedPath the class path that the recorded program ran with, which may be {@code
    *     classPath}. Its classes are compared, not run
+   * @param watched methods whose entry is reported, but only during the call, not while its state
+   *     is restored
    */
   public Replayer(
-      List<Path> classPath, Set<MethodRef> boundary, Duration timeout, List<Path> recordedPath) {
+      List<Path> classPath,
+      Set<MethodRef> boundary,
+      Duration timeout,
+      List<Path> recordedPath,
+      Set<MethodRef> watched) {
+    this.watched = List.copyOf(watched);
     this.classPath = List.copyOf(classPath);
     this.recordedPath = List.copyOf(recordedPath);
     this.boundary = Set.copyOf(boundary);
@@ -76,40 +95,98 @@ public final class Replayer implements AutoCloseable {
   }
 
   public Observation property(CallRecord execution, JavaProperty property) {
-    return execute(execution, null, CrossingPolicy.STRICT, Objects.requireNonNull(property));
+    return execute(execution, null, CrossingPolicy.STRICT, Objects.requireNonNull(property), null);
+  }
+
+  /**
+   * Whether an untrusted condition holds before this call. The answer is a returned boolean, or an
+   * exception if the condition threw one. If the program itself runs from this state, anything not
+   * comparable means that the condition broke a rule, or that it needs something that was not
+   * recorded. Only then a gap is named.
+   */
+  public Observation condition(Neighbour neighbour, JavaCondition condition) {
+    return execute(
+        neighbour.original(),
+        neighbour.before(),
+        CrossingPolicy.STRICT,
+        null,
+        Objects.requireNonNull(condition));
   }
 
   private Observation execute(CallRecord call, @Nullable Snapshot changed, CrossingPolicy policy) {
-    return execute(call, changed, policy, null);
+    return execute(call, changed, policy, null, null);
   }
 
-  private synchronized Observation execute(
+  public record Execution(Observation observation, Set<MethodRef> entered) {
+    public Execution {
+      entered = Set.copyOf(entered);
+    }
+
+    private Execution(String reason, CrossingPolicy policy) {
+      this(new Observation.NotComparable(reason, policy), Set.of());
+    }
+  }
+
+  /** Evaluate one predicate over the same input and two independent behaviours. */
+  public Observation relation(
+      CallRecord original, Observation.Observed proposed, JavaProperty predicate) {
+    if (proposed.policy() != CrossingPolicy.STRICT)
+      throw new IllegalArgumentException("Expected strict replay");
+    return measure(
+            original,
+            null,
+            CrossingPolicy.STRICT,
+            Objects.requireNonNull(predicate),
+            proposed,
+            null)
+        .observation();
+  }
+
+  public Execution measure(CallRecord call) {
+    return measure(call, null, CrossingPolicy.STRICT, null, null, null);
+  }
+
+  private Observation execute(
       CallRecord call,
       @Nullable Snapshot changed,
       CrossingPolicy policy,
-      @Nullable JavaProperty property) {
+      @Nullable JavaProperty property,
+      @Nullable JavaCondition condition) {
+    return measure(call, changed, policy, property, null, condition).observation();
+  }
+
+  private synchronized Execution measure(
+      CallRecord call,
+      @Nullable Snapshot changed,
+      CrossingPolicy policy,
+      @Nullable JavaProperty property,
+      Observation.@Nullable Observed proposed,
+      @Nullable JavaCondition condition) {
     if (closed) throw new IllegalStateException("Closed replayer");
     Optional<String> refusal = Losses.refusal(call);
-    if (refusal.isPresent()) return new Observation.NotComparable(refusal.get(), policy);
+    if (refusal.isPresent()) return new Execution(refusal.get(), policy);
     try {
       byte[] payload = EventCodec.encode(new TraceEvent.CallRecorded(call));
       byte @Nullable [] replacement = changed == null ? null : EventCodec.encodeSnapshot(changed);
       boolean first = process == null;
       if (first) process = start();
       Process worker = Objects.requireNonNull(process);
-      Future<Observation> response =
-          io.submit(() -> exchange(worker, first, payload, replacement, policy, property));
+      Future<Execution> response =
+          io.submit(
+              () ->
+                  exchange(
+                      worker, first, payload, replacement, policy, property, proposed, condition));
       return response.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException e) {
       stop();
-      return new Observation.NotComparable("Replay timeout", policy);
+      return new Execution("Replay timeout", policy);
     } catch (InterruptedException e) {
       stop();
       Thread.currentThread().interrupt();
-      return new Observation.NotComparable("Replay interrupted", policy);
+      return new Execution("Replay interrupted", policy);
     } catch (IOException | URISyntaxException | ExecutionException e) {
       stop();
-      return new Observation.NotComparable("Worker failure: " + e, policy);
+      return new Execution("Worker failure: " + e, policy);
     }
   }
 
@@ -151,6 +228,8 @@ public final class Replayer implements AutoCloseable {
             "java.nio",
             "sun.nio.ch",
             "sun.nio.cs")) command.add("--add-opens=java.base/" + pkg + "=ALL-UNNAMED");
+    // Programs pass a Timestamp to their database, and it keeps its nanoseconds in a field.
+    command.add("--add-opens=java.sql/java.sql=ALL-UNNAMED");
     command.add("-cp");
     command.add(cp.toString());
     command.add(Worker.class.getName());
@@ -160,16 +239,24 @@ public final class Replayer implements AutoCloseable {
     return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
   }
 
-  private Observation exchange(
+  private Execution exchange(
       Process worker,
       boolean first,
       byte[] payload,
       byte @Nullable [] replacement,
       CrossingPolicy policy,
-      @Nullable JavaProperty property)
+      @Nullable JavaProperty property,
+      Observation.@Nullable Observed proposed,
+      @Nullable JavaCondition condition)
       throws IOException {
     DataOutputStream out = new DataOutputStream(worker.getOutputStream());
     if (first) {
+      out.writeInt(watched.size());
+      for (MethodRef ref : watched) {
+        out.writeUTF(ref.className());
+        out.writeUTF(ref.name());
+        out.writeUTF(ref.descriptor());
+      }
       out.writeInt(boundary.size());
       for (MethodRef ref : boundary) {
         out.writeUTF(ref.className());
@@ -187,9 +274,23 @@ public final class Replayer implements AutoCloseable {
       out.writeUTF(property.method().name());
       out.writeUTF(property.method().descriptor());
       out.writeUTF(property.sha256());
+      out.writeBoolean(proposed != null);
+      if (proposed != null) Protocol.reply(out, proposed);
     }
+    out.writeBoolean(condition != null);
+    if (condition != null) condition.write(out);
     out.flush();
-    return Protocol.receive(new DataInputStream(worker.getInputStream()), policy);
+    var in = new DataInputStream(worker.getInputStream());
+    var result = Protocol.receive(in, policy);
+    int count = in.readInt();
+    if (count < 0 || count > watched.size()) throw new IOException("Invalid method count");
+    Set<MethodRef> entered = new HashSet<>();
+    for (int i = 0; i < count; i++) {
+      int index = in.readInt();
+      if (index < 0 || index >= watched.size() || !entered.add(watched.get(index)))
+        throw new IOException("Invalid method index");
+    }
+    return new Execution(result, entered);
   }
 
   private void stop() {

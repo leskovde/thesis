@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.live;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.cuni.mff.d3s.autodebugger.agent.Budgets;
@@ -168,9 +169,12 @@ class LiveScenarioTest {
       }
       case LIBRARY -> {
         allReproduced(verdicts, "assess");
-        // Both open a connection. The replayer can stand in for one that the recorder numbered.
-        onlyMissing(verdicts.getOrDefault("lend", List.of()), "interactions[0]/outcome/result");
-        onlyMissing(verdicts.getOrDefault("giveBack", List.of()), "interactions[0]/outcome/result");
+        // Both work on a connection, which the replayer stands in for. Its state stays a gap.
+        List<Verdict> lent = verdicts.getOrDefault("lend", List.of());
+        assertFalse(lent.isEmpty());
+        lent.forEach(each -> assertInstanceOf(Verdict.Reproduced.class, each));
+        // Then it asks a lambda for the fine. This one is of the simulation, and logs to a file.
+        onlyMissing(verdicts.getOrDefault("giveBack", List.of()), "before/this.fines.arg$1.calls");
       }
       case WAREHOUSE -> {
         // One picker works on each shelf, so no other thread interferes.

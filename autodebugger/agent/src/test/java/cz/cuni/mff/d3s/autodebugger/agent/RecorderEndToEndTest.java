@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -398,6 +399,32 @@ class RecorderEndToEndTest {
     }
     assertEquals(
         truth.stream().sorted().toList(), calls.stream().map(Truth::line).sorted().toList());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {17, 21})
+  void classesLoadedWhileTheRecordingStartsAreCovered(int version) throws Exception {
+    Path trace = folder.resolve("trace.adbg");
+    String early = "demo.target.Early";
+    String option =
+        "-javaagent:%s=%s;rate=1000000,trace=%s,probe=%s#version,probe=%s$Unlisted#tick"
+            .formatted(Target.witnessJar(folder), AgentJar.locate(), trace, early, early);
+    try (Target target = Target.start(Target.java(version), List.of(option), folder, "", early)) {
+      assertEquals("writer waited", target.readLine());
+      target.awaitExit();
+      assertFalse(target.errors().contains("[auto-debugger]"), target.errors());
+    }
+    List<TraceEvent> events = read(trace);
+    // Nothing was missed by a recorded call, so nothing may be declared.
+    assertEquals(
+        List.of(), events.stream().filter(TraceEvent.ProbeFailed.class::isInstance).toList());
+    Map<String, List<CallRecord>> calls =
+        calls(events).stream().collect(Collectors.groupingBy(call -> call.method().name()));
+    CallRecord version2 = present(calls.get("version")).get(0);
+    assertEquals(
+        List.of("getMajorVersion"),
+        version2.interactions().stream().map(made -> made.method().name()).toList());
+    assertTrue(present(calls.get("tick")).size() > 100);
   }
 
   @Test

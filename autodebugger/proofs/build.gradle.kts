@@ -5,6 +5,7 @@ description = "Bend model, laws and proofs, and the comparison of the model with
 dependencies {
     "testImplementation"(project(":trace-model"))
     "testImplementation"(project(":evidence"))
+    "testImplementation"(project(":gate"))
     "testImplementation"(project(":contrast"))
 }
 
@@ -120,7 +121,7 @@ val compileModel by tasks.registering(Bend::class) {
     inputs.file(bend).optional()
     outputs.dir(models)
     doLast {
-        for (name in listOf("snapshot", "evidence")) {
+        for (name in listOf("snapshot", "evidence", "gate")) {
             val module = models.get().file("$name.mjs").asFile
             val (exit, output) = run(bend, sources.file("$name.bend").asFile.path, "-o", module.path)
             if (exit != 0) throw GradleException(output)

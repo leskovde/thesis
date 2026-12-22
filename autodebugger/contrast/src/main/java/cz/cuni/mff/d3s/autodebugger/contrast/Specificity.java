@@ -31,6 +31,7 @@ final class Specificity {
       Difference plan = Difference.between(call.before(), source);
       int index = plan.edits().indexOf(inverse);
       if (index < 0 || plan.edits().lastIndexOf(inverse) != index) continue;
+      if (!plan.keepsObjectsWhole(List.of(index))) continue;
       Snapshot changed = plan.apply(List.of(index));
       if (!CanonicalForm.equivalent(changed, source)
           && Difference.between(call.before(), changed).edits().equals(List.of(inverse)))
