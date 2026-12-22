@@ -88,6 +88,16 @@ not say so today. Candidate: a session-wide object number kept in a weak identit
 recorder, as extra data that `CanonicalForm` ignores. Decide after the recorder works, by measuring
 its cost. If the earlier call was not recorded, that is the signal to move a probe.
 
+**Origin tracing is not new as a question.** "Where did this object come from?" is answered by object
+flow analysis and the Compass debugger (Lienhard et al., Smalltalk VM), origin tracking for null
+values in Java ("Tracking Bad Apples"), and data-flow query debuggers such as Reverb; cause
+transitions (Cleve and Zeller) locate when a cause starts. They record the whole execution, change
+the VM or work after the fact. What our searches did not turn up is finding the origin through
+sampled call records of an attached JVM, moving probes when the origin was not recorded, and
+confirming it by experiment. Seen in search summaries only (2026-12-22): read these, and adaptive
+in-production root-cause work such as failure sketching (named from memory, unverified), before
+claiming anything.
+
 ## Principles
 
 - **No silent loss.** Missing information is a value (`Loss`, `CallsDropped`, `ProbeFailed`,
