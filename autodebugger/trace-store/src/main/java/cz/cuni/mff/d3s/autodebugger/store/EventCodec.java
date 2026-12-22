@@ -4,7 +4,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
 import java.util.*;
 
-/** Version 1 event payloads, also used for communication with replay workers. */
+/** Version 2 event payloads, also used for communication with replay workers. */
 public final class EventCodec {
   public static final int LIMIT = 16 * 1024 * 1024;
   private static final int ITEMS = 500_000;
@@ -196,6 +196,12 @@ public final class EventCodec {
       count(s.nodes().size());
       for (HeapNode n : s.nodes()) node(n);
       values(s.roots());
+      count(s.statics().size());
+      for (Snapshot.StaticField f : s.statics()) {
+        text(f.declaringClass());
+        text(f.name());
+        value(f.value());
+      }
     }
 
     void values(List<Value> list) throws IOException {
@@ -365,7 +371,10 @@ public final class EventCodec {
     }
 
     Snapshot snapshot() throws IOException {
-      return new Snapshot(list(this::node), list(this::value));
+      return new Snapshot(
+          list(this::node),
+          list(this::value),
+          list(() -> new Snapshot.StaticField(text(), text(), value())));
     }
 
     Value value() throws IOException {
