@@ -11,6 +11,13 @@ public interface Calls {
   Recording read();
 
   static Calls recorded(Path file, Predicate<MethodRef> selected) {
-    return () -> Recording.read(file, selected);
+    return () -> {
+      var all = Recording.read(file, method -> true);
+      return new Recording(
+          all.calls().stream().filter(c -> selected.test(c.method())).toList(),
+          all.crossings(),
+          all.dropped(),
+          all.problems());
+    };
   }
 }

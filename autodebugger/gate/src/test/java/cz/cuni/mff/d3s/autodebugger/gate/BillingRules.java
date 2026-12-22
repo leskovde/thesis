@@ -32,6 +32,10 @@ public final class BillingRules {
     return true;
   }
 
+  public static boolean returns(Object[] before, Object result, Throwable thrown, Object[] after) {
+    return thrown == null;
+  }
+
   public static boolean balanced(Object[] before, Object result, Throwable thrown, Object[] after) {
     return result instanceof Totals t
         && t.netHellers() + t.vatHellers() + t.roundingHellers() == t.payableHellers();

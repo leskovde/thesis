@@ -72,11 +72,12 @@ and probe failures throughout the session, even when selecting a subset of calls
 * Each predicate is tried against the original calls where it applies. On the first three it
   also faces small edits from the contrast module. A scope gets up to 12 input edits per call.
   A postcondition gets up to 16 result edits or 8 exception edits, a different failure where
-  available, and up to 8 edits to the state after. Graphs over 4,096 nodes skip the edit search.
+  available, and up to 8 edits to the state after. Graphs over 4,096 nodes and slots combined skip the edit search.
   The report separates rejections on original calls and on mutations. A missing answer never
   counts as a rejection. A predicate must reject something, and required must reject at least
   one mutation of the new behaviour. This is a weak test. A check that only rejects exceptions
-  can still miss a wrong amount.
+  can still miss a wrong amount. The billing test demonstrates this on a patch that adds one
+  heller per cash line.
 * Method comparison rebuilds each method with its own constant pool, omitting debug records and
   stack frames. Entry probes run during invocation in the new worker. Restoration does not earn
   coverage. An added constructor, bridge or helper also needs an entry. This measures no branch

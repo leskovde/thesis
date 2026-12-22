@@ -128,6 +128,22 @@ class ScenarioTest {
     assertEquals(blocked.verdict().objections().get(0).call().orElseThrow(), example.id());
     assertInstanceOf(Observation.Observed.class, example.proposed());
 
+    // A counterexample to treating one rejection as proof that a predicate is adequate.
+    var weak = new Permission(TOTALS, permission.mayChange(), pin(BillingRules.class, "returns"));
+    var missed =
+        wrong
+            .check(calls, new Contracts(List.of(balance), List.of(balance), Optional.of(weak)))
+            .report();
+    assertEquals(ACCEPT, missed.verdict().decision());
+    assertEquals(blocked.totals(), missed.totals());
+    var test =
+        missed.facts().tests().stream()
+            .filter(t -> t.role() == Policy.Role.REQUIRED)
+            .findFirst()
+            .orElseThrow();
+    assertEquals(0, test.rejected());
+    assertTrue(test.rejectedMutations() > 0);
+
     var noop = new Gate(List.of(OLD), List.of(OLD), List.of(CHECKS), TIMEOUT);
     var unfixed = noop.check(calls, contracts).report();
     assertEquals(0, unfixed.totals().changed());

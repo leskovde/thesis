@@ -53,10 +53,22 @@ final class Mutations {
   }
 
   private static Stream<Snapshot> variants(CallRecord c, Snapshot graph, int limit) {
-    if (graph.roots().isEmpty() || graph.nodes().size() > 4096) return Stream.empty();
+    if (graph.roots().isEmpty() || tooLarge(graph)) return Stream.empty();
     return Neighbours.generate(replace(c, graph, c.outcome(), c.after()), List.of(), 1)
         .limit(limit)
         .map(Neighbours.Neighbour::before);
+  }
+
+  // The number of nodes alone misses a large primitive array in one node.
+  private static boolean tooLarge(Snapshot graph) {
+    long size = (long) graph.roots().size() + graph.statics().size() + graph.nodes().size();
+    for (HeapNode node : graph.nodes()) {
+      if (node instanceof HeapNode.Array a) size += a.elements().size();
+      else if (node instanceof HeapNode.Instance i) size += i.fields().size();
+      else if (node instanceof HeapNode.Hashed h) size += 2L * h.entries().size();
+      if (size > 4096) return true;
+    }
+    return size > 4096;
   }
 
   static CallRecord with(CallRecord c, Outcome outcome, Snapshot after) {
