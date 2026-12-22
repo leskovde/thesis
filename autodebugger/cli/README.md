@@ -32,6 +32,9 @@ with a deliberately hostile error message. Expand the recording counts to see it
 - `show` prints one record. Object numbers are meaningful only within one snapshot.
 - `replay` without `--id` processes the whole trace with one worker. `--json` emits one object
   per line for replay and one document for calls, show or explain. Longs are decimal strings.
+- `fixcheck TRACE --old CP --new CP` compares both versions under strict replay. Optional
+  `--method Class#method`, `--condition Class#method`, `--output FILE` and `--json` are described
+  in [fixcheck](../fixcheck/README.md). Use `check FILE --old CP --new CP` to rerun the evidence.
 - `explain` seeks a normal return by default. For a wrong return, use `--like ID` to match a
   complete example's return or exception type. This tests that particular outcome, which may be
   wrong for another input. Search considers the first 500 other records of this method in recording

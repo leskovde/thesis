@@ -30,7 +30,13 @@ class BillingTest {
   @Test
   void checkLiveInvoices(@TempDir Path dir) throws Exception {
     boolean full = Boolean.getBoolean("fixcheckStudy");
-    Path trace = dir.resolve("seed1.adbg");
+    Path output = dir;
+    if (full) {
+      Path reports = Files.createDirectories(Path.of("build/reports/fixcheck"));
+      output = Files.createTempDirectory(reports, "seed1-");
+      System.out.println("Billing evidence  " + output.toAbsolutePath());
+    }
+    Path trace = output.resolve("seed1.adbg");
     Map<String, String> journal = new HashMap<>();
     try (var app = OLD.start()) {
       app.run(64);
@@ -68,20 +74,22 @@ class BillingTest {
           new FixCheck(old, next, Duration.ofSeconds(30), Optional.of(condition))
               .check(trace, TOTALS::equals);
       long compared = System.nanoTime();
-      Path file = dir.resolve(variant + ".adce");
+      Path file = output.resolve(variant + ".adce");
       EvidenceWriter.write(file, result.evidence());
+      long written = System.nanoTime();
       var proof = EvidenceReader.read(file);
       var checked = Checker.check(proof);
       long verified = System.nanoTime();
       var report = result.report();
       System.out.printf(
           Locale.ROOT,
-          "%s %s %s compare %.3fs per 1000, write/read/check %.3fs%n",
+          "%s %s %s compare %.3fs per 1000, including write %.3fs per 1000, read/check %.3fs%n",
           variant,
           report.totals(),
           report.explanation(),
           (compared - start) / 1e6 / report.calls().size(),
-          (verified - compared) / 1e9);
+          (written - start) / 1e6 / report.calls().size(),
+          (verified - written) / 1e9);
       assertEquals(journal.size(), report.calls().size() + report.totals().dropped());
       assertFalse(report.calls().isEmpty());
       assertEquals(
@@ -95,6 +103,27 @@ class BillingTest {
                   .toString());
       assertTrue(checked.allAccepted(), checked::toString);
       verify(variant, journal, report, proof, full);
+      if (full) {
+        List<String> rows =
+            new ArrayList<>(List.of("call\tstatus\tcondition\tunexplained\tpath\tbefore\tafter"));
+        for (var row : report.calls()) {
+          String change =
+              row.difference()
+                  .map(d -> d.path() + "\t" + d.before() + "\t" + d.after())
+                  .orElse("\t\t");
+          rows.add(
+              row.id()
+                  + "\t"
+                  + row.status()
+                  + "\t"
+                  + row.condition()
+                  + "\t"
+                  + row.unexplained()
+                  + "\t"
+                  + change);
+        }
+        Files.write(output.resolve(variant + ".tsv"), rows);
+      }
     }
   }
 
