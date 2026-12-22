@@ -55,6 +55,9 @@ class CodecProperties {
             new Outcome.Threw(text, one),
             graph,
             losses);
+    assertEquals(graph, EventCodec.decodeSnapshot(EventCodec.encodeSnapshot(graph)));
+    assertEquals(
+        call.outcome(), EventCodec.decodeOutcome(EventCodec.encodeOutcome(call.outcome())));
     for (TraceEvent event :
         List.of(
             new TraceEvent.SessionStarted(1, raw, bits, parent),

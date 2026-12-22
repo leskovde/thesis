@@ -1,0 +1,117 @@
+import Base
+import ./LAWS.bend as Laws
+import ./graph.bend as G
+import ./canonical.bend as C
+import ./covering.bend as V
+import ./matching.bend as M
+import ./observing.bend as O
+import ./program.bend as P
+import ./snapshot.bend as S
+import ./snapshots.bend as Q
+import ./recording.bend as R
+import ./counting.bend as N
+import ./replaying.bend as Y
+import ./shapes.bend as H
+import ./evidence.bend as E
+import ./evidencing.bend as D
+
+# The proof of every law. The work is in the imported files.
+
+def Laws.same_shape_same_form(m, g, h, matched):
+  C.same_shape(m, g, h, matched)
+
+def Laws.same_form_same_shape(g, h, wg, wh, same):
+  (M.pairs(G.order(g), G.order(h)), H.form_shape(g, h, wg, wh, same))
+
+def Laws.renumbering_never_matters(xs, g, all):
+  Equal.sym(G.Graph, G.canonical(g), G.canonical(G.renumber(xs, g)),
+    C.same_shape(M.own(xs, xs), g, G.renumber(xs, g), M.own_iso(xs, g, all)))
+
+def Laws.canonical_idempotent(g, w):
+  Laws.renumbering_never_matters(G.order(g), g, V.order_covers(g, w))
+
+def Laws.same_form_same_contents(path, g, h, wg, wh, same):
+  O.look_same(path, M.pairs(G.order(g), G.order(h)), g, h, H.form_shape(g, h, wg, wh, same))
+
+def Laws.same_form_same_sharing(p, q, g, h, wg, wh, same):
+  O.meet_same(p, q, M.pairs(G.order(g), G.order(h)), g, h, H.form_shape(g, h, wg, wh, same))
+
+def Laws.same_snapshot_shape_same_form(m, s, t, entries, matched):
+  Q.same_form(s, t, entries, C.same_shape(m, S.entries(s), S.entries(t), matched))
+
+def Laws.same_snapshot_form_same_entries(s, t, same):
+  Q.form_entries(s, t, same)
+
+def Laws.same_snapshot_form_same_shape(s, t, ws, wt, same):
+  Laws.same_form_same_shape(S.entries(s), S.entries(t), ws, wt, Q.form_graph(s, t, same))
+
+def Laws.canonical_snapshot_idempotent(s, w):
+  Q.same_form(S.canonical(s), s, Q.same_entries_renamed(s, G.order(S.entries(s))),
+    (%Q.canonical_entries(s) : {G.canonical(_) == G.canonical(S.entries(s)) : G.Graph}
+    Laws.canonical_idempotent(S.entries(s), w)))
+
+def Laws.transparent(fuel, code, p, env, h, w, probes, policy):
+  R.transparent(fuel, code, p, env, h, w, probes, P.Recorder{Nil{}, Nil{}, policy})
+
+def told_honest(-xs: R.Xs(), -ts: R.Truths(), -policy: List<&2, Bool>, k: P.Recorder,
+    t: R.Told<xs, ts, P.Recorder{Nil{}, Nil{}, policy}, k>) -> P.Honest(P.log(k), ts):
+  match k t:
+    case P.Recorder{o, l, q} R.Told{+new, opens, +logs, honest}:
+      %Equal.sym(R.Entries(), l, new, logs) : P.Honest(_, ts)
+      honest
+
+def Laws.faithful(fuel, code, p, env, h, w, probes, policy):
+  told_honest(P.crossings(P.run(fuel, code, p, env, h, w)), P.probed(probes, P.calls(fuel, code, p, env, h, w)), policy,
+    P.recorder(Laws.session(fuel, code, p, env, h, w, probes, policy)),
+    R.honest(fuel, code, p, env, h, w, probes, P.Recorder{Nil{}, Nil{}, policy}))
+
+def Laws.complete_or_declared(fuel, code, p, env, h, w, probes, policy, m, is_probed):
+  +ts = P.calls(fuel, code, p, env, h, w)
+  +es = Laws.log_of(Laws.session(fuel, code, p, env, h, w, probes, policy))
+  Equal.trans(Nat, Nat.add(P.saved(m, es), P.dropped(m, es)), P.times(m, P.probed(probes, ts)), P.times(m, ts),
+    N.counted(es, P.probed(probes, ts), m, Laws.faithful(fuel, code, p, env, h, w, probes, policy)),
+    N.probed_times(probes, ts, m, is_probed))
+
+def Laws.lossless_snapshot_is_true(h, vs, wf, nothing_lost):
+  (M.own(G.order(G.Graph{h, vs}), G.order(G.Graph{h, vs})),
+    (%Equal.sym(G.Graph, P.capture(h, vs), G.canonical(G.Graph{h, vs}), Y.capture_true(h, vs, nothing_lost))
+      : {G.isomorphic(M.own(G.order(G.Graph{h, vs}), G.order(G.Graph{h, vs})), G.Graph{h, vs}, _) == True{} : Bool}
+    M.own_iso(G.order(G.Graph{h, vs}), G.Graph{h, vs}, V.order_covers(G.Graph{h, vs}, wf))))
+
+def Laws.complete_records_reproduce(extra, fuel, code, p, env, h, rules, state, probes, policy, wf):
+  +w = {P.World{rules, state} : P.Source}
+  +ts = P.calls(fuel, code, p, env, h, w)
+  Y.log_ok(Laws.log_of(Laws.session(fuel, code, p, env, h, w, probes, policy)), P.probed(probes, ts), Nat.add(extra, fuel), p,
+    Laws.faithful(fuel, code, p, env, h, w, probes, policy),
+    Y.probed_ok(probes, ts, Nat.add(extra, fuel), p, Y.calls_ok(fuel, code, Nat.add(extra, fuel), extra, p, env, h, w, {==}, {==}, wf)))
+
+def same_after(-r: P.Res, -args: P.Vals(), -q: P.Res, -brgs: P.Vals(), s: Y.Same<r, args, q, brgs>)
+  -> P.SameShape(G.Graph{P.heap_after(r), args}, G.Graph{P.heap_after(q), brgs}):
+  match s:
+    case Y.Same{a, o}:
+      a
+
+def same_outcome(-r: P.Res, -args: P.Vals(), -q: P.Res, -brgs: P.Vals(), s: Y.Same<r, args, q, brgs>)
+  -> P.SameOutcome(r, q):
+  match s:
+    case Y.Same{a, o}:
+      o
+
+def Laws.reproduced_means_same_state(replay_fuel, fuel, p, m, args, h, w, wf, verdict):
+  +r = Laws.real(fuel, p, m, args, h, w)
+  same_after(r, args, P.rerun(replay_fuel, p, P.record(m, args, h, r)), G.roots(P.start(P.record(m, args, h, r))),
+    Y.reproduced_true(replay_fuel, fuel, p, m, args, h, w, wf, verdict))
+
+def Laws.reproduced_means_same_outcome(replay_fuel, fuel, p, m, args, h, w, wf, verdict):
+  +r = Laws.real(fuel, p, m, args, h, w)
+  same_outcome(r, args, P.rerun(replay_fuel, p, P.record(m, args, h, r)), G.roots(P.start(P.record(m, args, h, r))),
+    Y.reproduced_true(replay_fuel, fuel, p, m, args, h, w, wf, verdict))
+
+def Laws.replays_never_disagree(fuel1, fuel2, p, k, g, a, b, first, second):
+  D.never_disagree(fuel1, fuel2, p, k, g, a, b, first, second)
+
+def Laws.accepted_claims_hold(claim, trials, judge, versions, happened, classified, accepted):
+  D.accepted(claim, trials, judge, versions, happened, classified, accepted)
+
+def Laws.rerun_trials_happened(trials, fuel, versions, confirmed):
+  D.rerun_true(trials, fuel, versions, confirmed)

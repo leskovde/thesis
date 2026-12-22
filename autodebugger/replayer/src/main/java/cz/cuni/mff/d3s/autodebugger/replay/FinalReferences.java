@@ -1,0 +1,69 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.lang.reflect.*;
+import java.util.*;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Bind recorded identities to the values installed by class initialization, without rebinding
+ * finals.
+ */
+final class FinalReferences {
+  private final List<HeapNode> nodes;
+  private final Object[] objects;
+  private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+  private final Queue<Integer> pending = new ArrayDeque<>();
+  private final BitSet bound = new BitSet();
+
+  FinalReferences(List<HeapNode> nodes, Object[] objects) {
+    this.nodes = nodes;
+    this.objects = objects;
+  }
+
+  BitSet bind(
+      List<Field> statics,
+      List<Snapshot.StaticField> recorded,
+      ClassLoader loader,
+      FieldLayouts layouts)
+      throws IllegalAccessException {
+    for (int i = 0; i < statics.size(); i++) {
+      Field field = statics.get(i);
+      if (Modifier.isFinal(field.getModifiers())) bind(field, null, recorded.get(i).value());
+    }
+    // A singleton's final members may themselves be mutable and shared, including cycles.
+    while (!pending.isEmpty()) {
+      int id = pending.remove();
+      Object object = objects[id];
+      if (object.getClass().getClassLoader() != loader
+          || !(nodes.get(id) instanceof HeapNode.Instance instance)) continue;
+      List<Field> fields = layouts.fields(object.getClass());
+      for (int i = 0; i < fields.size(); i++) {
+        Field field = fields.get(i);
+        if (Modifier.isFinal(field.getModifiers()) && !field.getType().isPrimitive())
+          bind(field, object, instance.fields().get(i).value());
+      }
+    }
+    return bound;
+  }
+
+  private void bind(Field field, @Nullable Object receiver, Value value)
+      throws IllegalAccessException {
+    Object actual = field.get(receiver);
+    if (actual == null && value instanceof Value.Null) return;
+    if (actual == null || !(value instanceof Value.Ref ref))
+      throw new IllegalArgumentException("Changed final reference " + field);
+    int id = ref.node();
+    HeapNode node = nodes.get(id);
+    if (!actual.getClass().getName().equals(node.type())
+        || (node instanceof HeapNode.Array array
+            && array.elements().size() != Array.getLength(actual)))
+      throw new IllegalArgumentException("Changed final object " + field);
+    if (bound.get(id) && objects[id] == actual) return;
+    if (bound.get(id) || !seen.add(actual))
+      throw new IllegalArgumentException("Changed final alias " + field);
+    objects[id] = actual;
+    bound.set(id);
+    pending.add(id);
+  }
+}

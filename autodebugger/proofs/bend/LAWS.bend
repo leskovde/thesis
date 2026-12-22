@@ -1,0 +1,255 @@
+import Base
+import ./graph.bend as G
+import ./program.bend as P
+import ./snapshot.bend as S
+import ./evidence.bend as E
+
+# The laws, in plain Bend. README.md explains each in words, with its
+# assumptions and limits. Read `{a == b : T}` as "a equals b", `for` as "for
+# every" and `exs` as "there is". A `for` over an equality is an assumption.
+
+# The canonical form
+# ------------------
+
+# Graphs of the same shape have the same canonical form, however their nodes
+# are numbered and whatever unreachable nodes they contain.
+law same_shape_same_form:
+  for +m: List<&2, G.Link>
+  for +g: G.Graph
+  for +h: G.Graph
+  for +matched: {G.isomorphic(m, g, h) == True{} : Bool}
+  {G.canonical(g) == G.canonical(h) : G.Graph}
+
+# Graphs with the same canonical form have the same shape.
+law same_form_same_shape:
+  for +g: G.Graph
+  for +h: G.Graph
+  for +wg: {G.well_formed(g) == True{} : Bool}
+  for +wh: {G.well_formed(h) == True{} : Bool}
+  for +same: {G.canonical(g) == G.canonical(h) : G.Graph}
+  exs m: List<&2, G.Link>
+  {G.isomorphic(m, g, h) == True{} : Bool}
+
+# Canonicalising twice changes nothing.
+law canonical_idempotent:
+  for +g: G.Graph
+  for +w: {G.well_formed(g) == True{} : Bool}
+  {G.canonical(G.canonical(g)) == G.canonical(g) : G.Graph}
+
+# Listing the nodes in any other order xs, with or without garbage, and
+# renumbering the references accordingly does not change the canonical form.
+law renumbering_never_matters:
+  for +xs: List<&2, Nat>
+  for +g: G.Graph
+  for +all: {G.covers(xs, g) == True{} : Bool}
+  {G.canonical(G.renumber(xs, g)) == G.canonical(g) : G.Graph}
+
+# Graphs with the same canonical form look the same at the end of every path ...
+law same_form_same_contents:
+  for +path: List<&2, Nat>
+  for +g: G.Graph
+  for +h: G.Graph
+  for +wg: {G.well_formed(g) == True{} : Bool}
+  for +wh: {G.well_formed(h) == True{} : Bool}
+  for +same: {G.canonical(g) == G.canonical(h) : G.Graph}
+  {G.look(path, g) == G.look(path, h) : G.Sight}
+
+# ... and two paths meet in one exactly when they meet in the other.
+law same_form_same_sharing:
+  for +p: List<&2, Nat>
+  for +q: List<&2, Nat>
+  for +g: G.Graph
+  for +h: G.Graph
+  for +wg: {G.well_formed(g) == True{} : Bool}
+  for +wh: {G.well_formed(h) == True{} : Bool}
+  for +same: {G.canonical(g) == G.canonical(h) : G.Graph}
+  {G.meet(p, q, g) == G.meet(p, q, h) : Bool}
+
+# The same for whole snapshots, which also have static fields by name
+# -------------------------------------------------------------------
+
+law same_snapshot_shape_same_form:
+  for +m: List<&2, G.Link>
+  for +s: S.Snapshot
+  for +t: S.Snapshot
+  for +entries: S.SameEntries(s, t)
+  for +matched: {G.isomorphic(m, S.entries(s), S.entries(t)) == True{} : Bool}
+  {S.canonical(s) == S.canonical(t) : S.Snapshot}
+
+law same_snapshot_form_same_entries:
+  for +s: S.Snapshot
+  for +t: S.Snapshot
+  for +same: {S.canonical(s) == S.canonical(t) : S.Snapshot}
+  S.SameEntries(s, t)
+
+law same_snapshot_form_same_shape:
+  for +s: S.Snapshot
+  for +t: S.Snapshot
+  for +ws: {S.well_formed(s) == True{} : Bool}
+  for +wt: {S.well_formed(t) == True{} : Bool}
+  for +same: {S.canonical(s) == S.canonical(t) : S.Snapshot}
+  exs m: List<&2, G.Link>
+  {G.isomorphic(m, S.entries(s), S.entries(t)) == True{} : Bool}
+
+law canonical_snapshot_idempotent:
+  for +s: S.Snapshot
+  for +w: {S.well_formed(s) == True{} : Bool}
+  {S.canonical(S.canonical(s)) == S.canonical(s) : S.Snapshot}
+
+# Recording
+# ---------
+# A program p runs `code` with locals env on heap h against the world w. Probes
+# are on some methods; `policy` says, call by call, whether there is budget.
+
+def session(fuel: Nat, code: P.Code, +p: P.Program(), +env: P.Vals(), +h: P.Heap(), w: P.Source,
+    +probes: List<&2, Nat>, policy: List<&2, Bool>) -> P.Traced:
+  P.traced(fuel, code, p, env, h, w, probes, P.Recorder{Nil{}, Nil{}, policy})
+
+def log_of(t: P.Traced) -> List<&2, P.Entry>:
+  P.log(P.recorder(t))
+
+# Transparent: the recorded program has the same outcome, the same heap and the
+# same crossings, and leaves the world in the same state.
+law transparent:
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  {P.result(session(fuel, code, p, env, h, w, probes, policy)) == P.run(fuel, code, p, env, h, w) : P.Res}
+
+# Faithful: the log holds one entry per call of a probed method, in the order in
+# which the calls ended. An entry is either the record of exactly what the call
+# did in the unrecorded program, or a declaration that a call of that method was
+# dropped.
+law faithful:
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  P.Honest(log_of(session(fuel, code, p, env, h, w, probes, policy)), P.probed(probes, P.calls(fuel, code, p, env, h, w)))
+
+# Complete or declared: whatever the policy, the saved and the dropped calls of
+# a probed method add up to the calls that were made.
+law complete_or_declared:
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  for +m: Nat
+  for +is_probed: {G.has(probes, m) == True{} : Bool}
+  {Nat.add(P.saved(m, log_of(session(fuel, code, p, env, h, w, probes, policy))),
+      P.dropped(m, log_of(session(fuel, code, p, env, h, w, probes, policy))))
+    == P.times(m, P.calls(fuel, code, p, env, h, w)) : Nat}
+
+# A snapshot without losses has the same shape as the state it was taken from.
+law lossless_snapshot_is_true:
+  for +h: P.Heap()
+  for +vs: P.Vals()
+  for +wf: {G.well_formed(G.Graph{h, vs}) == True{} : Bool}
+  for +nothing_lost: {P.lossless_graph(P.capture(h, vs)) == True{} : Bool}
+  exs m: List<&2, G.Link>
+  {G.isomorphic(m, G.Graph{h, vs}, P.capture(h, vs)) == True{} : Bool}
+
+# Replay
+# ------
+
+# Every complete record reproduces: replayed on the renumbered snapshot, without
+# the outside world and with at least the original fuel, every complete record
+# of the log gets the verdict Reproduced.
+law complete_records_reproduce:
+  for +extra: Nat
+  for +fuel: Nat
+  for +code: P.Code
+  for +p: P.Program()
+  for +env: P.Vals()
+  for +h: P.Heap()
+  for +rules: List<&2, P.Rule>
+  for +state: Nat
+  for +probes: List<&2, Nat>
+  for +policy: List<&2, Bool>
+  for +wf: {G.well_formed(G.Graph{h, env}) == True{} : Bool}
+  {P.all_reproduce(Nat.add(extra, fuel), p,
+      log_of(session(fuel, code, p, env, h, P.World{rules, state}, probes, policy))) == True{} : Bool}
+
+# What the call of method m with these arguments really did.
+def real(fuel: Nat, +p: P.Program(), +m: Nat, +args: P.Vals(), +h: P.Heap(), w: P.Source) -> P.Res:
+  P.run(fuel, P.body(p, m), p, args, h, w)
+
+# The verdict Reproduced is true: the arguments and all they reach have, after
+# the replay, the same shape as after the real call.
+law reproduced_means_same_state:
+  for +replay_fuel: Nat
+  for +fuel: Nat
+  for +p: P.Program()
+  for +m: Nat
+  for +args: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +wf: {G.well_formed(G.Graph{h, args}) == True{} : Bool}
+  for +verdict: {P.reproduced(P.verdict(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w)))) == True{} : Bool}
+  P.SameShape(G.Graph{P.heap_after(real(fuel, p, m, args, h, w)), args},
+    G.Graph{P.heap_after(P.rerun(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w)))),
+      G.roots(P.start(P.record(m, args, h, real(fuel, p, m, args, h, w))))})
+
+# ... and both returned, or both threw, values of the same shape.
+law reproduced_means_same_outcome:
+  for +replay_fuel: Nat
+  for +fuel: Nat
+  for +p: P.Program()
+  for +m: Nat
+  for +args: P.Vals()
+  for +h: P.Heap()
+  for +w: P.Source
+  for +wf: {G.well_formed(G.Graph{h, args}) == True{} : Bool}
+  for +verdict: {P.reproduced(P.verdict(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w)))) == True{} : Bool}
+  P.SameOutcome(real(fuel, p, m, args, h, w), P.rerun(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w))))
+
+# Evidence
+# --------
+# evidence.bend defines the claims, the checker and what each claim means.
+
+# Replays never disagree: two replays of a call from the same state show the
+# same behaviour, whatever their fuel. So one trial is enough.
+law replays_never_disagree:
+  for +fuel1: Nat
+  for +fuel2: Nat
+  for +p: P.Program()
+  for +k: P.Record
+  for +g: G.Graph
+  for +a: E.Behaviour
+  for +b: E.Behaviour
+  for +first: {E.shows(fuel1, p, k, g) == Some{a} : Maybe<&2, E.Behaviour>}
+  for +second: {E.shows(fuel2, p, k, g) == Some{b} : Maybe<&2, E.Behaviour>}
+  {a == b : E.Behaviour}
+
+# Accepted claims hold: if the trials happened and the judgement classified them
+# as written, a claim that the checker accepts is true of the programs.
+law accepted_claims_hold:
+  for +claim: E.Claim
+  for +trials: List<&2, E.Trial>
+  for -judge: E.Judge()
+  for +versions: E.Versions()
+  for +happened: E.Happened(trials, versions)
+  for +classified: E.Classified(trials, judge)
+  for +accepted: {E.check(claim, trials) == True{} : Bool}
+  E.Holds(claim, judge, versions)
+
+# The first of these assumptions can be checked by running the trials again.
+law rerun_trials_happened:
+  for +trials: List<&2, E.Trial>
+  for +fuel: Nat
+  for +versions: E.Versions()
+  for +confirmed: {E.rerun(trials, fuel, versions) == True{} : Bool}
+  E.Happened(trials, versions)

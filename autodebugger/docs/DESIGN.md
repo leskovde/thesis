@@ -4,6 +4,26 @@ Auto-Debugger records real calls inside a running Java program (attaching withou
 them in isolation, experiments on them, and reports conclusions that a small independent checker can
 confirm.
 
+## What is new, and what is not
+
+From `RELATED_WORK.md`: attaching, recording, differential replay and tests from recorded calls all
+exist (Arthas, PANKTI, RICK, Elbaum et al., ReCrash). `fixcheck` and `testgen` are therefore useful
+features and never claims of novelty. The hypothesis of the paper is:
+
+> **An explanation counts only if it survives experiments.** Small changes to deeply recorded live
+> calls, replayed in isolation, let an investigator (human or AI agent) reject wrong explanations it
+> would otherwise accept, and every accepted explanation carries evidence that a small checker, whose
+> rules are proven sound, can validate.
+
+Consequences for the design:
+
+- The investigator's reasoning is untrusted and replaceable. It works through tools (record, list,
+  contrast, replay, move probe, conclude); `conclude` is refused unless the checker accepts the evidence.
+- The checker confirms that the replays support the claim. It cannot confirm that the recorder and
+  replayer told the truth; that is what conformance and end-to-end tests are for.
+- The hypothesis may be false. It must be tested against the same agent with source only, with
+  Arthas, and with our tool minus contrasts. Report the result either way.
+
 ## Ubiquitous language
 
 These words mean the same thing in code, proofs, UI and paper.
@@ -32,9 +52,10 @@ Arrows point to dependencies. Everything depends on `trace-model`; it depends on
 | `trace-store` | Versioned, crash-safe file format implementing both ports |
 | `agent` | Attach/detach, probes, capture of object graphs. Runs inside the target JVM |
 | `replayer` | Rebuilds state in a fresh JVM, runs the method, returns a verdict |
+| `contrast` | Finds a minimal state difference that flips the outcome of a call; pure search over a replay port |
 | `testgen` | Turns a reproduced call into a small standalone JUnit test |
 | `fixcheck` | Replays recorded calls on two program versions and reports behaviour changes |
-| `investigator` | Forms explanations, creates neighbours, moves probes |
+| `investigator` | Tools for an investigating agent, and the rule that conclusions need accepted evidence |
 | `evidence` | The evidence format and the independent checker |
 | `cli`, `server`, `ui` | Thin layers over the above; no domain logic |
 | `scenarios` | Realistic target applications and end-to-end tests |
@@ -54,6 +75,63 @@ Java code.
 5. **Canonical**: `CanonicalForm` is idempotent, and equal exactly for graphs of the same shape.
 6. **Replay is sound**: `REPRODUCED` implies an equivalent outcome and an equivalent state after.
 7. **Checker is sound**: accepted evidence implies that its claim follows from its replays.
+
+## Open design question: causes in an earlier call
+
+In the `shop` and `warehouse` scenarios the failing call is innocent: an earlier call left bad state
+behind. A contrast on the failing call can only name that state ("the draft already holds a line"),
+not where it came from. The planned second step is **origin tracing**: find the earlier recorded call
+whose state after first contains the value the contrast names, then run a contrast on *that* call.
+
+This needs to know that an object in one call record is the same object as in another. Snapshots do
+not say so today. Candidate: a session-wide object number kept in a weak identity map by the
+recorder, as extra data that `CanonicalForm` ignores. Decide after the recorder works, by measuring
+its cost. If the earlier call was not recorded, that is the signal to move a probe.
+
+**Origin tracing is not new as a question.** "Where did this object come from?" is answered by object
+flow analysis and the Compass debugger (Lienhard et al., Smalltalk VM), origin tracking for null
+values in Java ("Tracking Bad Apples"), and data-flow query debuggers such as Reverb; cause
+transitions (Cleve and Zeller) locate when a cause starts. They record the whole execution, change
+the VM or work after the fact. What our searches did not turn up is finding the origin through
+sampled call records of an attached JVM, moving probes when the origin was not recorded, and
+confirming it by experiment. Seen in search summaries only (2026-12-22): read these, and adaptive
+in-production root-cause work such as failure sketching (named from memory, unverified), before
+claiming anything.
+
+## Gaps matter only when touched
+
+First live run on the four scenarios (2026-12-22, 1,000 operations each): every record agreed with
+the independent ground truth and every missing call was declared. But 88 to 95 % of calls were
+dropped in three scenarios because snapshots were large, and many recorded calls could not be
+replayed because of one object the method never uses (a log file, a lambda in a decorator). At the
+same time, static fields that only other classes read were left out *without* a loss, so a replay
+could read a fresh initial value and nobody would know.
+
+One rule answers all three. **A gap is a place in the state, not a property of the whole record.**
+A replay may start with gaps. If the replayed code reads one, the replay ends as `NOT_COMPARABLE`
+and names the place; no catch block can hide it. If it reads none, the result does not depend on
+what was missing.
+
+- *Gap*: an opaque or unexpanded object, or an application static field that is not in the record
+  and may differ from its initial value.
+- *Read*: loading the reference out of a field, array, static or container by application code. JDK
+  code is not instrumented, so a JDK object that can reach a gap through JDK objects only is itself
+  a gap.
+- The law to prove: runs from two states that differ only in gaps, and that read no gap, give the
+  same outcome and the same changes.
+- A contrast or a claim must say when its state had untouched gaps. The checker has to accept that
+  explicitly.
+- The name of a touched gap tells the recorder what to capture next time. So snapshots can start
+  small and grow where needed.
+
+*Prior work.* ReCrash (ECOOP 2008) copies arguments to a limited depth and notes that deeper fields
+"contain values that are possibly incorrect"; test factoring (ASE 2005) raises a replay exception
+when mocks see unexpected calls. Both read in part. SCARPE (ICSM 2007) captures partial data and is
+the closest; **not read yet**, so nothing here may be called new.
+
+*Shared state.* In `warehouse`, other threads change the stock during a recorded call, so the state
+after differs although the outcome agrees. That stays `DIVERGED`. Whether a weaker, separately named
+verdict is worth having is open.
 
 ## Principles
 

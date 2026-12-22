@@ -1,0 +1,26 @@
+# Standalone GUI
+
+A page served by `server` on this machine only. It uses no frameworks, no build step and no network.
+
+```
+./gradlew :cli:installDist
+cli/build/install/autodebugger/bin/autodebugger ui session.adbg --classpath app.jar
+```
+
+| Screen | Shows |
+| --- | --- |
+| Calls | Every recorded call, filters, and what the recording missed |
+| Call | State before and after, outside calls, replay, and the search for an explanation |
+| Compare | What differs between two calls, at entry and at exit |
+| Live | Attach to a running program, choose methods, record. Needs a `Recorder` on the class path |
+
+`--classpath` turns on replay and explanation. Both run recorded code, so use them only with code you trust.
+
+## Rules
+
+- Recorded strings enter the page only as text nodes (`tree.js`). Never use `innerHTML`.
+- Always show dropped calls, failed probes and declared losses. A gap must not look like "nothing happened".
+- Say what the experiment showed and no more. The wording lives in `statusText` and `strengthText` in `app.js`.
+
+There is no browser test in the Gradle build. `cli/measure.mjs` checks results and times queries on a
+100,000-call trace.

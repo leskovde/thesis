@@ -1,0 +1,218 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.lang.invoke.*;
+import java.lang.reflect.Array;
+import java.util.*;
+import org.jspecify.annotations.Nullable;
+
+/** Link a rewritten call site to its loader's interaction queue, never to the original target. */
+public final class Crossings {
+  static final int INSTANCE = 0;
+  static final int STATIC = 1;
+  static final int DISPATCH = 2;
+  private final Thread owner = Thread.currentThread();
+  private final CrossingPolicy policy;
+  private final Queue<Interaction> remaining = new ArrayDeque<>();
+  private final Map<Key, Queue<Interaction>> matches = new HashMap<>();
+
+  // Parameterless sources (including clocks and unbounded random draws) form a FIFO
+  // per method. Receiver state is still checked before returning any answer.
+  private record Key(MethodRef method, Snapshot arguments) {
+    static Key of(MethodRef method, Snapshot arguments) {
+      return new Key(
+          method,
+          method.descriptor().startsWith("()")
+              ? new Snapshot(List.of(), List.of())
+              : CanonicalForm.of(arguments));
+    }
+  }
+
+  private final Restore restore;
+  private volatile @Nullable String failure;
+  private boolean active;
+
+  Crossings(List<Interaction> interactions, Restore restore, CrossingPolicy policy) {
+    this.policy = policy;
+    if (policy == CrossingPolicy.STRICT) remaining.addAll(interactions);
+    else
+      for (Interaction interaction : interactions)
+        matches
+            .computeIfAbsent(
+                Key.of(interaction.method(), interaction.arguments()), k -> new ArrayDeque<>())
+            .add(interaction);
+    this.restore = restore;
+  }
+
+  void begin() {
+    active = true;
+  }
+
+  void end() {
+    active = false;
+  }
+
+  void verify() {
+    if (failure != null) throw new IllegalArgumentException(failure);
+    if (!remaining.isEmpty())
+      throw new IllegalArgumentException(
+          "Unused recorded crossing " + remaining.element().method());
+  }
+
+  public static void reject(Class<?> caller, String reason) {
+    var loader = (ApplicationLoader) caller.getClassLoader();
+    throw loader.crossings().blocked(reason);
+  }
+
+  IllegalArgumentException blocked(String reason) {
+    failure = reason;
+    return new IllegalArgumentException(reason);
+  }
+
+  public static java.lang.invoke.CallSite bootstrap(
+      MethodHandles.Lookup lookup,
+      String name,
+      MethodType type,
+      String owner,
+      String descriptor,
+      int mode)
+      throws ReflectiveOperationException {
+    ApplicationLoader loader = (ApplicationLoader) lookup.lookupClass().getClassLoader();
+    MethodRef method = new MethodRef(owner, name, descriptor);
+    MethodHandle handler;
+    if (mode == DISPATCH) {
+      var original = lookup.findVirtual(type.parameterType(0), name, type.dropParameterTypes(0, 1));
+      handler =
+          MethodHandles.lookup()
+              .findVirtual(
+                  Crossings.class,
+                  "dispatch",
+                  MethodType.methodType(
+                      Object.class,
+                      MethodRef.class,
+                      MethodType.class,
+                      MethodHandle.class,
+                      Object[].class));
+      handler =
+          MethodHandles.insertArguments(handler, 0, loader.crossings(), method, type, original);
+    } else {
+      handler =
+          MethodHandles.lookup()
+              .findVirtual(
+                  Crossings.class,
+                  "answer",
+                  MethodType.methodType(
+                      Object.class,
+                      MethodRef.class,
+                      MethodType.class,
+                      boolean.class,
+                      Object[].class));
+      handler =
+          MethodHandles.insertArguments(
+              handler, 0, loader.crossings(), method, type, mode == STATIC);
+    }
+    return new ConstantCallSite(
+        handler.asCollector(Object[].class, type.parameterCount()).asType(type));
+  }
+
+  @Nullable Object dispatch(MethodRef method, MethodType type, MethodHandle original, Object[] args)
+      throws Throwable {
+    MethodRef resolved = Catalogue.resolve(method, args[0].getClass());
+    if (resolved != null) return answer(resolved, type, false, args);
+    if (args[0] instanceof java.time.InstantSource
+        && (method.name().equals("instant") || method.name().equals("millis"))) {
+      String source = args[0].getClass().getName();
+      if (source.equals("java.time.Clock$SystemInstantSource")) {
+        MethodRef target =
+            method.name().equals("instant")
+                ? new MethodRef("java.time.Clock", "currentInstant", "()Ljava/time/Instant;")
+                : new MethodRef("java.lang.System", "currentTimeMillis", "()J");
+        return answer(target, type.dropParameterTypes(0, 1), true, new Object[0]);
+      }
+      if (!source.equals("java.time.Clock$FixedClock")) {
+        throw blocked("Unsupported clock " + source);
+      }
+    }
+    return original.asFixedArity().invokeWithArguments(args);
+  }
+
+  @Nullable Object answer(MethodRef method, MethodType type, boolean isStatic, Object[] args)
+      throws Throwable {
+    Throwable thrown;
+    try {
+      if (Thread.currentThread() != owner || !active || failure != null)
+        throw new IllegalStateException("Crossing outside replay " + method);
+
+      Class<?>[] types = type.parameterArray();
+      if (isStatic) {
+        types = type.insertParameterTypes(0, Object.class).parameterArray();
+        Object[] roots = new Object[args.length + 1];
+        System.arraycopy(args, 0, roots, 1, args.length);
+        args = roots;
+      } else if (args[0] == null) throw new IllegalArgumentException("Null crossing receiver");
+      ReflectiveCapture capture = restore.capture();
+      Snapshot before = capture.capture(types, args);
+      Queue<Interaction> answers =
+          policy == CrossingPolicy.STRICT ? remaining : matches.get(Key.of(method, before));
+      Interaction next = answers == null ? null : answers.poll();
+      if (next == null || !next.method().equals(method))
+        throw new IllegalArgumentException("Unrecorded crossing " + method);
+      if (!CanonicalForm.equivalent(next.arguments(), before))
+        throw new IllegalArgumentException("Changed crossing arguments " + method);
+      if (!CanonicalForm.equivalent(next.arguments(), next.after()))
+        applyChanges(capture, before, CanonicalForm.of(next.after()), types, args);
+      Object[] result = restore.roots(Compare.state(next.outcome()));
+      if (next.outcome() instanceof Outcome.Returned returned) {
+        if (type.returnType() == void.class && result.length == 0) return null;
+        if (result.length != 1
+            || !Restore.compatible(type.returnType(), returned.result().roots().get(0))
+            || (!type.returnType().isPrimitive()
+                && result[0] != null
+                && !type.returnType().isInstance(result[0])))
+          throw new IllegalArgumentException("Incompatible crossing result");
+        return result[0];
+      }
+      thrown = (Throwable) result[0];
+      if (!thrown.getClass().getName().equals(((Outcome.Threw) next.outcome()).type()))
+        throw new IllegalArgumentException("Wrong crossing exception");
+    } catch (Throwable problem) {
+      failure = "Blocked " + method + ": " + problem;
+      throw problem;
+    }
+    throw thrown;
+  }
+
+  // Captured identities and canonical nodes share BFS indices. Never replace caller objects
+  // with copies: other live aliases would miss those writes.
+  private void applyChanges(
+      ReflectiveCapture capture, Snapshot before, Snapshot after, Class<?>[] types, Object[] args)
+      throws ReflectiveOperationException {
+    if (!before.roots().equals(after.roots()) || before.nodes().size() != after.nodes().size())
+      throw new IllegalArgumentException("Crossing changed graph shape");
+    for (int i = 0; i < before.nodes().size(); i++) {
+      HeapNode old = before.nodes().get(i);
+      HeapNode node = after.nodes().get(i);
+      if (old.equals(node)) continue;
+      Object target = capture.object(i);
+      if (node instanceof HeapNode.Array array
+          && target.getClass().isArray()
+          && target.getClass().getComponentType().isPrimitive()) {
+        for (int j = 0; j < array.elements().size(); j++)
+          Array.set(target, j, Scalars.decode((Value.Primitive) array.elements().get(j)));
+      } else if (node instanceof HeapNode.Instance instance
+          && old instanceof HeapNode.Instance previous
+          && instance.type().equals(previous.type())) {
+        var fields = restore.layout(instance);
+        for (int j = 0; j < fields.size(); j++) {
+          Value value = instance.fields().get(j).value();
+          if (value instanceof Value.Primitive primitive
+              && !value.equals(previous.fields().get(j).value())
+              && !java.lang.reflect.Modifier.isFinal(fields.get(j).getModifiers()))
+            fields.get(j).set(target, Scalars.decode(primitive));
+        }
+      }
+    }
+    if (!CanonicalForm.equivalent(after, restore.capture().capture(types, args)))
+      throw new IllegalArgumentException("Unsupported crossing mutation");
+  }
+}
