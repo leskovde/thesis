@@ -12,8 +12,10 @@ import cz.cuni.mff.d3s.autodebugger.scenarios.RecordingText;
 import cz.cuni.mff.d3s.autodebugger.scenarios.RunningTarget;
 import cz.cuni.mff.d3s.autodebugger.scenarios.Scenario;
 import cz.cuni.mff.d3s.autodebugger.scenarios.Variant;
+import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
+import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -154,13 +157,18 @@ class ReplayTest {
       target.run(20);
       classPath = target.classPath();
     }
-    List<CallRecord> calls = RecorderEndToEndTest.calls(RecorderEndToEndTest.read(trace));
     assertEquals(truth.size(), summary.recordedCalls() + summary.droppedCalls());
 
     List<String> unexplained = new ArrayList<>(truth.stream().map(ReplayTest::text).toList());
     Map<String, Integer> verdicts = new TreeMap<>();
-    try (Replayer replayer = replayer(classPath)) {
-      for (CallRecord call : calls) {
+    // One record at a time, because a snapshot can have 20,000 objects.
+    try (Replayer replayer = replayer(classPath);
+        Stream<TraceEvent> events = TraceFile.open(trace).events()) {
+      for (TraceEvent event : (Iterable<TraceEvent>) events::iterator) {
+        if (!(event instanceof TraceEvent.CallRecorded recorded)) {
+          continue;
+        }
+        CallRecord call = recorded.call();
         String text = text(RecordingText.of(call, 0));
         assertTrue(unexplained.remove(text), () -> "not in the program's own log: " + text);
         Verdict verdict = replayer.replay(call);
