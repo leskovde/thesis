@@ -36,7 +36,8 @@ final class Invocation {
       throw new IllegalArgumentException("Invalid receiver");
     if (roots[0] != null && Catalogue.resolve(method, roots[0].getClass()) != null)
       throw new IllegalArgumentException("Target implements a boundary " + method);
-    if (!CanonicalForm.equivalent(before, new ReflectiveCapture().capture(types, roots, statics)))
+    if (!CanonicalForm.equivalent(
+        before, restore.capture().knowing(owner).capture(types, roots, statics)))
       throw new IllegalArgumentException("Cannot reconstruct before");
     Object[] args = Arrays.copyOfRange(roots, 1, roots.length);
     Outcome actual;
@@ -49,17 +50,17 @@ final class Invocation {
         result = null;
       } else result = ((Method) target).invoke(roots[0], args);
       crossings.end();
-      actual = ReflectiveCapture.returned(type.returnType(), result);
+      actual = restore.capture().knowing(owner).result(type.returnType(), result);
     } catch (InvocationTargetException error) {
       crossings.end();
       Throwable cause = Objects.requireNonNull(error.getCause());
       if (cause instanceof LinkageError || cause instanceof VirtualMachineError)
         throw new IllegalArgumentException("JVM or linkage failure", cause);
-      actual = ReflectiveCapture.threw(cause);
+      actual = restore.capture().knowing(owner).failure(cause);
     }
     crossings.verify();
     return new Observation.Observed(
-        actual, new ReflectiveCapture().capture(types, roots, statics), policy);
+        actual, restore.capture().knowing(owner).capture(types, roots, statics), policy);
   }
 
   private static Executable target(Class<?> owner, MethodRef ref, MethodType type)

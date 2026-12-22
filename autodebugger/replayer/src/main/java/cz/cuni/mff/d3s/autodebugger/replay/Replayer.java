@@ -114,6 +114,7 @@ public final class Replayer implements AutoCloseable {
             "java.text",
             "java.io",
             "java.net",
+            "java.nio.file",
             "java.nio")) command.add("--add-opens=java.base/" + pkg + "=ALL-UNNAMED");
     command.add("-cp");
     command.add(cp.toString());

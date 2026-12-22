@@ -43,7 +43,7 @@ final class Recordings {
     Object[] roots = new Object[args.length + 1];
     roots[0] = receiver;
     System.arraycopy(args, 0, roots, 1, args.length);
-    Snapshot before = new ReflectiveCapture().capture(types, roots, statics);
+    Snapshot before = new ReflectiveCapture().knowing(owner).capture(types, roots, statics);
     Outcome outcome;
     try {
       Object returned;
@@ -52,11 +52,12 @@ final class Recordings {
         roots[0] = ((Constructor<?>) method).newInstance(args);
         returned = null;
       }
-      outcome = ReflectiveCapture.returned(result, returned);
+      outcome = new ReflectiveCapture().knowing(owner).result(result, returned);
     } catch (InvocationTargetException e) {
-      outcome = ReflectiveCapture.threw(Objects.requireNonNull(e.getCause()));
+      outcome =
+          new ReflectiveCapture().knowing(owner).failure(Objects.requireNonNull(e.getCause()));
     }
-    Snapshot after = new ReflectiveCapture().capture(types, roots, statics);
+    Snapshot after = new ReflectiveCapture().knowing(owner).capture(types, roots, statics);
     List<Loss> losses =
         before.isComplete() && after.isComplete()
             ? List.of()

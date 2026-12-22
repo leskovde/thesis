@@ -13,7 +13,7 @@ final class Scalars {
         switch (kind) {
           case BOOLEAN -> (Boolean) value ? 1L : 0L;
           case CHAR -> (Character) value;
-          case FLOAT -> Float.floatToRawIntBits((Float) value);
+          case FLOAT -> Integer.toUnsignedLong(Float.floatToRawIntBits((Float) value));
           case DOUBLE -> Double.doubleToRawLongBits((Double) value);
           default -> ((Number) value).longValue();
         });

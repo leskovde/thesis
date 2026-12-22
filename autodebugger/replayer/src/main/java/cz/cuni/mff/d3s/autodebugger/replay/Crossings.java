@@ -150,7 +150,7 @@ public final class Crossings {
         System.arraycopy(args, 0, roots, 1, args.length);
         args = roots;
       } else if (args[0] == null) throw new IllegalArgumentException("Null crossing receiver");
-      ReflectiveCapture capture = new ReflectiveCapture();
+      ReflectiveCapture capture = restore.capture();
       Snapshot before = capture.capture(types, args);
       Queue<Interaction> answers =
           policy == CrossingPolicy.STRICT ? remaining : matches.get(Key.of(method, before));
@@ -184,7 +184,7 @@ public final class Crossings {
 
   // Captured identities and canonical nodes share BFS indices. Never replace caller objects
   // with copies: other live aliases would miss those writes.
-  private static void applyChanges(
+  private void applyChanges(
       ReflectiveCapture capture, Snapshot before, Snapshot after, Class<?>[] types, Object[] args)
       throws ReflectiveOperationException {
     if (!before.roots().equals(after.roots()) || before.nodes().size() != after.nodes().size())
@@ -202,7 +202,7 @@ public final class Crossings {
       } else if (node instanceof HeapNode.Instance instance
           && old instanceof HeapNode.Instance previous
           && instance.type().equals(previous.type())) {
-        var fields = ReflectiveCapture.fields(target.getClass());
+        var fields = restore.layout(instance);
         for (int j = 0; j < fields.size(); j++) {
           Value value = instance.fields().get(j).value();
           if (value instanceof Value.Primitive primitive
@@ -212,7 +212,7 @@ public final class Crossings {
         }
       }
     }
-    if (!CanonicalForm.equivalent(after, ReflectiveCapture.snapshot(types, args)))
+    if (!CanonicalForm.equivalent(after, restore.capture().capture(types, args)))
       throw new IllegalArgumentException("Unsupported crossing mutation");
   }
 }
