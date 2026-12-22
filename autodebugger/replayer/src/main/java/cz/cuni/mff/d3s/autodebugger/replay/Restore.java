@@ -10,7 +10,7 @@ final class Restore {
   private final Gaps gaps;
   private Untouched missing = Untouched.NONE;
   private Untouched untouched = Untouched.NONE;
-  private @Nullable String reordered;
+  private @Nullable String doubt;
   private final Memory memory;
   private final FieldLayouts layouts = new FieldLayouts();
 
@@ -33,9 +33,9 @@ final class Restore {
     return untouched;
   }
 
-  /** An immutable collection that may iterate in another order than in the recorded JVM, if any. */
-  Optional<String> reordered() {
-    return Optional.ofNullable(reordered);
+  /** Why the restored state may behave otherwise than the recorded one, if it may. */
+  Optional<String> doubt() {
+    return Optional.ofNullable(doubt);
   }
 
   Class<?> type(String name) throws ClassNotFoundException {
@@ -141,6 +141,15 @@ final class Restore {
       objects[emptySlot] = EmptySlot.value();
       bound.set(emptySlot);
     }
+    BitSet doubtful = new BitSet();
+    BitSet boxes = Boxes.shared(nodes, doubtful);
+    boxes.andNot(bound);
+    boxes.stream().forEach(i -> objects[i] = Boxes.value(nodes.get(i)));
+    bound.or(boxes);
+    if (!doubtful.isEmpty())
+      doubt =
+          "Two boxes of one small number, and Java shares at most one: "
+              + places.of(doubtful.nextSetBit(0));
     StandIns standIns = standIns(graph, statics, types, spread);
     List<String> shown = new ArrayList<>();
     int unknown = 0;
@@ -185,7 +194,8 @@ final class Restore {
       if (spread.isGap(i)) continue;
       List<@Nullable Object> keys = List.of();
       if (nodes.get(i) instanceof HeapNode.Hashed hashed) keys = fill(objects[i], hashed, objects);
-      if (!Canonical.keepsOrder(nodes.get(i), objects[i], keys)) reordered = places.of(i);
+      if (!Canonical.keepsOrder(nodes.get(i), objects[i], keys))
+        doubt = "Every JVM iterates this collection in an order of its own: " + places.of(i);
     }
     Object[] result = new Object[graph.roots().size()];
     for (int i = 0; i < result.length; i++) result[i] = resolve(graph.roots().get(i), objects);

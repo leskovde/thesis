@@ -144,21 +144,7 @@ public final class ReflectiveCapture {
           value instanceof Value.Ref ref
               ? value(Object.class, known.objects().get(ref.node()))
               : value);
-    if (known.node() instanceof HeapNode.Instance instance) {
-      List<HeapNode.Field> fields = new ArrayList<>();
-      for (int i = 0; i < held.size(); i++) {
-        HeapNode.Field field = instance.fields().get(i);
-        fields.add(new HeapNode.Field(field.declaringClass(), field.name(), held.get(i)));
-      }
-      return new HeapNode.Instance(instance.type(), fields);
-    }
-    if (known.node() instanceof HeapNode.Hashed hashed) {
-      List<HeapNode.Entry> entries = new ArrayList<>();
-      for (int i = 0; i < held.size(); i += 2)
-        entries.add(new HeapNode.Entry(held.get(i), held.get(i + 1)));
-      return new HeapNode.Hashed(hashed.type(), entries);
-    }
-    return known.node();
+    return Canonical.holding(known.node(), held);
   }
 
   private HeapNode node(Object o) throws IllegalAccessException {

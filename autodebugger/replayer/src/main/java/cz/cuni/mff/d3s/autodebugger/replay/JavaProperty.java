@@ -71,10 +71,7 @@ public record JavaProperty(MethodRef method, String sha256) {
     crossings.verify();
     // The property may have caught the error that a gap raises.
     loader.gaps.verify();
-    if (restore.reordered().isPresent())
-      throw new IllegalArgumentException(
-          "Every JVM iterates this collection in an order of its own: "
-              + restore.reordered().get());
+    if (restore.doubt().isPresent()) throw new IllegalArgumentException(restore.doubt().get());
     Value answer = new Value.Primitive(PrimitiveType.BOOLEAN, holds ? 1 : 0);
     return new Observation.Observed(
         new Outcome.Returned(new Snapshot(List.of(), List.of(answer))),

@@ -44,6 +44,25 @@ final class Canonical {
         || type.equals("java.util.ImmutableCollections$SetN");
   }
 
+  /** The same object with other values in its places. */
+  static HeapNode holding(HeapNode node, List<Value> held) {
+    if (node instanceof HeapNode.Instance instance) {
+      List<HeapNode.Field> fields = new ArrayList<>();
+      for (int i = 0; i < held.size(); i++) {
+        HeapNode.Field field = instance.fields().get(i);
+        fields.add(new HeapNode.Field(field.declaringClass(), field.name(), held.get(i)));
+      }
+      return new HeapNode.Instance(instance.type(), fields);
+    }
+    if (node instanceof HeapNode.Hashed) {
+      List<HeapNode.Entry> entries = new ArrayList<>();
+      for (int i = 0; i < held.size(); i += 2)
+        entries.add(new HeapNode.Entry(held.get(i), held.get(i + 1)));
+      return new HeapNode.Hashed(node.type(), entries);
+    }
+    return node instanceof HeapNode.Array ? new HeapNode.Array(node.type(), held) : node;
+  }
+
   private static boolean varies(HeapNode node) {
     return node instanceof HeapNode.Opaque
         || EmptySlot.isNamed(node)

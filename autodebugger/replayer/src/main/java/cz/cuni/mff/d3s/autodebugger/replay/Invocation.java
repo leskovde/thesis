@@ -71,13 +71,11 @@ final class Invocation {
     if (end.unsupported() >= 0)
       return unsupported(new Places(after, "after").of(end.unsupported()), policy);
     var seen = new Observation.Observed(actual, after, policy, restore.untouched());
-    // The order may have decided the result, unless the result is the recorded one.
-    if (restore.reordered().isPresent()
+    // The doubt may be about the result, unless the result is the recorded one.
+    if (restore.doubt().isPresent()
         && !(before.equals(call.before())
             && Compare.judge(call, seen) instanceof Verdict.Reproduced))
-      return new Observation.NotComparable(
-          "Every JVM iterates this collection in an order of its own: " + restore.reordered().get(),
-          policy);
+      return new Observation.NotComparable(restore.doubt().get(), policy);
     return seen;
   }
 
