@@ -287,7 +287,10 @@ making the set and map observe different orders in the same JVM. An unknown
 layout leaves the JVM's own order alone. A missing order or a salt outside the unsigned
 32-bit range selects the previous repeatable fallback (zero and false) on a known layout.
 
-This also affects collections created during a call. It cannot guarantee the same iteration
+This also affects collections created during a call. A backwards walk can list colliding keys
+in reverse insertion order. For string keys the worker also tries inserting the entries in
+reverse and uses that result only if every key iterates in the recorded order. Other keys
+might run application code on a second insertion. The worker cannot guarantee the same iteration
 order for keys with different hash codes or after a change to the JDK's implementation.
 Contents are still compared without iteration order. If a restored collection iterates in a
 different order, or the order cannot be checked, only a replay equal to the recorded one
