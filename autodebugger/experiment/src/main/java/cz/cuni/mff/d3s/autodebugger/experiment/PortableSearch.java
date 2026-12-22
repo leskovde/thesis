@@ -121,7 +121,14 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       trials.add(trial(context.id(), trial));
     }
     String notes =
-        "%s %s, %s, seed %d".formatted(result.status(), result.strength(), limits, limits.seed());
+        "%s %s, %s, seed %d. Search testimony: %s (%d donor plans)"
+            .formatted(
+                result.status(),
+                result.strength(),
+                limits,
+                limits.seed(),
+                result.stop(),
+                result.donors());
     return new Evidence(List.of(version), calls, rule, trials, claims(source, byId, result), notes);
   }
 
@@ -146,13 +153,12 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       CallRecord source, Map<Long, CallRecord> byId, ContrastSearch.Result result) {
     if (result.status() == Status.BASELINE_FAILED) return List.of();
     List<Claim> claims = new ArrayList<>(List.of(new Claim.Reproduces(0, source.id())));
-    if (result.best().isPresent()) {
-      Change change = change(source, byId, result.best().get());
+    for (ContrastSearch.Contrast contrast : result.contrasts()) {
+      Change change = change(source, byId, contrast.hit());
       claims.add(
-          result.status() == Status.ONE_MINIMAL
-              ? new Claim.FlipsMinimally(0, change)
-              : new Claim.Flips(0, change));
-      if (result.strength() == Strength.REVERSED) {
+          contrast.minimal() ? new Claim.FlipsMinimally(0, change) : new Claim.Flips(0, change));
+      if (result.strength() == Strength.REVERSED
+          && result.best().orElseThrow().equals(contrast.hit())) {
         long control = result.trials().get(result.trials().size() - 1).donorId().orElseThrow();
         claims.add(new Claim.Reverses(0, change, control));
       }

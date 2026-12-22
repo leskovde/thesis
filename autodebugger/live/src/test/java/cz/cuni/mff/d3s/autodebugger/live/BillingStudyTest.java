@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.agent.*;
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch;
-import cz.cuni.mff.d3s.autodebugger.contrast.Replay;
 import cz.cuni.mff.d3s.autodebugger.evidence.*;
 import cz.cuni.mff.d3s.autodebugger.experiment.*;
 import cz.cuni.mff.d3s.autodebugger.replay.CrossingPolicy;
@@ -31,13 +30,13 @@ class BillingStudyTest {
           "totals",
           "(Lorg/example/billing/Order;)Lorg/example/billing/Totals;");
   private static final ContrastSearch.Limits LIMITS =
-      new ContrastSearch.Limits(32, 1, Long.MAX_VALUE, 71);
+      new ContrastSearch.Limits(48, 24, Long.MAX_VALUE, 71, ContrastSearch.Mode.SEPARATE);
 
-  private record Sample(List<CallRecord> recorded, List<CallRecord> wrong) {}
+  private record Sample(int seed, List<CallRecord> recorded, List<CallRecord> wrong) {}
 
-  private static Sample record(Path trace, int count) throws Exception {
+  private static Sample record(Path trace, int count, int seed) throws Exception {
     Set<String> complaints;
-    try (var target = BUGGY.start()) {
+    try (var target = BUGGY.seeded(seed).start()) {
       target.run(64);
       var config =
           new RecorderConfig(
@@ -74,19 +73,31 @@ class BillingStudyTest {
             .limit(count)
             .toList();
     assertEquals(count, wrong.size());
-    return new Sample(List.copyOf(calls.values()), wrong);
+    return new Sample(seed, List.copyOf(calls.values()), wrong);
   }
 
   @Test
   void explainRealComplaints(@TempDir Path directory) throws Exception {
-    int count = Boolean.getBoolean("billingStudy") ? 20 : 1;
-    Sample sample = record(directory.resolve("billing.adbg"), count);
+    boolean full = Boolean.getBoolean("billingStudy");
+    var results = new BillingResults();
+    for (int seed : full ? List.of(2, 3) : List.of(1)) {
+      evaluate(
+          Files.createDirectory(directory.resolve("seed-" + seed)), seed, full ? 20 : 1, results);
+    }
+    if (full) results.write(Path.of("build/reports/billing"));
+  }
+
+  private static void evaluate(Path directory, int seed, int count, BillingResults results)
+      throws Exception {
+    Sample sample = record(directory.resolve("billing.adbg"), count, seed);
     System.out.printf(
-        "billing complete=%d cohort=%d%n", sample.recorded().size(), sample.wrong().size());
+        "billing seed=%d complete=%d cohort=%d%n",
+        seed, sample.recorded().size(), sample.wrong().size());
     try (var primary = new Replayer(BUGGY.classPath(), TIMEOUT);
         var fixed = new Replayer(Launch.of(Scenario.BILLING, Variant.FIXED).classPath(), TIMEOUT)) {
       measure(
           directory,
+          results,
           sample,
           new Rule.Agrees("fixed"),
           new IsolatedRerun(Map.of("buggy", primary, "fixed", fixed)));
@@ -101,6 +112,7 @@ class BillingStudyTest {
       var binding = new IsolatedRerun.PropertyWorker(trusted, properties);
       measure(
           directory,
+          results,
           sample,
           binding.rule(),
           new IsolatedRerun(Map.of("buggy", primary), Optional.of(binding)));
@@ -108,15 +120,17 @@ class BillingStudyTest {
   }
 
   private static void measure(
-      Path directory, Sample sample, Rule.External rule, IsolatedRerun runtime) throws Exception {
+      Path directory,
+      BillingResults results,
+      Sample sample,
+      Rule.External rule,
+      IsolatedRerun runtime)
+      throws Exception {
     String mode = rule.getClass().getSimpleName();
     var replay =
         new IsolatedReplay(
             Objects.requireNonNull(runtime.workers().get("buggy")), CrossingPolicy.STRICT);
-    Map<BillingScore, Integer> scores = new EnumMap<>(BillingScore.class);
-    int minimal = 0;
     int accepted = 0;
-    IntSummaryStatistics trials = new IntSummaryStatistics();
     System.out.println(rule);
     for (CallRecord source : sample.wrong()) {
       var order = new BillingInputs(source.before()).order();
@@ -138,45 +152,9 @@ class BillingStudyTest {
       var loaded = EvidenceReader.read(file);
       assertFalse(Checker.check(loaded).allAccepted());
       Report report = Checker.check(loaded, runtime);
-      boolean flip =
-          loaded.claims().stream()
-              .anyMatch(c -> c instanceof Claim.Flips || c instanceof Claim.FlipsMinimally);
-      assertEquals(search.result().best().isPresent(), flip);
-      var result = search.result();
-      trials.accept(result.trials().size());
-      System.out.printf(
-          "%s %s %s trials=%d accepted=%s%n",
-          mode,
-          order.number(),
-          result.status(),
-          result.trials().size(),
-          report.allAccepted() && result.best().isPresent());
-      if (result.best().isEmpty()) continue;
-      if (result.status() == ContrastSearch.Status.ONE_MINIMAL) minimal++;
-      if (report.allAccepted()) accepted++;
-      else System.out.println(report);
-      var hit = result.best().orElseThrow();
-      var changed = new BillingInputs(hit.before()).order();
-      var paths =
-          hit.edits().stream().map(cz.cuni.mff.d3s.autodebugger.contrast.Edit::path).toList();
-      BillingScore score = BillingScore.of(order, changed, paths);
-      scores.merge(score, 1, Integer::sum);
-      System.out.printf(
-          "%s %s %s %s donor=%s%n", mode, order.number(), score, hit.edits(), hit.donorId());
-      if (score == BillingScore.OTHER) {
-        var actual = (Replay.Observed) hit.replay();
-        System.out.printf(
-            "misleading %s %s -> %s %s%n%s%n",
-            order,
-            BillingInputs.totals(source.outcome()),
-            changed,
-            BillingInputs.totals(actual.outcome()),
-            report);
-      }
+      accepted += results.add(sample.seed(), mode, source, search.result(), report);
     }
-    System.out.printf(
-        "billing %s minimal=%d accepted=%d scores=%s %s%n",
-        mode, minimal, accepted, scores, trials);
+    System.out.printf("seed=%d mode=%s accepted=%d%n", sample.seed(), mode, accepted);
     assertTrue(accepted > 0, "expected at least one independently checked flip");
   }
 }

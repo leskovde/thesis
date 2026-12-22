@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /** One donor. Cache only actual observations, including inconclusive ones, by edit subset. */
@@ -13,15 +14,21 @@ final class Minimizer {
   private final Map<List<Integer>, Verdict> known = new HashMap<>();
   private final Function<List<Integer>, Verdict> experiment;
   private int remaining;
+  private final BooleanSupplier available;
 
   Minimizer(int budget, Function<List<Integer>, Verdict> experiment) {
+    this(budget, experiment, () -> true);
+  }
+
+  Minimizer(int budget, Function<List<Integer>, Verdict> experiment, BooleanSupplier available) {
+    this.available = available;
     this.remaining = budget;
     this.experiment = experiment;
     known.put(List.of(), Verdict.MISS); // Caller reproduced the unchanged source.
   }
 
-  private boolean hit(List<Integer> subset) {
-    if (!known.containsKey(subset) && remaining > 0) {
+  boolean hit(List<Integer> subset) {
+    if (!known.containsKey(subset) && remaining > 0 && available.getAsBoolean()) {
       remaining--;
       known.put(subset, experiment.apply(subset));
     }
@@ -35,7 +42,7 @@ final class Minimizer {
     boolean found = hit(all);
     int parts = 2;
     // A changed crossing can block the whole donor while a smaller subset still works.
-    while (current.size() > 1 && remaining > 0) {
+    while (current.size() > 1 && remaining > 0 && available.getAsBoolean()) {
       List<Integer> smaller = reduce(current, parts);
       if (!smaller.isEmpty()) {
         found = true;
@@ -52,8 +59,8 @@ final class Minimizer {
   }
 
   private List<Integer> reduce(List<Integer> current, int parts) {
-    for (int pass = 0; pass < 2 && remaining > 0; pass++) {
-      for (int part = 0; part < parts && remaining > 0; part++) {
+    for (int pass = 0; pass < 2 && remaining > 0 && available.getAsBoolean(); pass++) {
+      for (int part = 0; part < parts && remaining > 0 && available.getAsBoolean(); part++) {
         int start = (int) ((long) part * current.size() / parts);
         int end = (int) ((long) (part + 1) * current.size() / parts);
         List<Integer> candidate =

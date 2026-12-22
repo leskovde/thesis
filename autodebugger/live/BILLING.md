@@ -120,3 +120,38 @@ irrelevant edits and malformed orders. List every misleading change in full
 with its invoice, source, replacement, outcomes and edits, including the plain
 baseline. Keep unconfirmed or nonminimal hits separate. A success on both
 components still does not establish a faulty line of code.
+
+## Separate contrasts, results
+
+Run once on 2026-12-22 from commit 37625345, after a one-invoice check on seed 1. The coordinating
+agent ran it unchanged because the author's session had ended. Raw rows:
+[invoices](results/invoices.tsv), [contrasts](results/contrasts.tsv).
+
+| Seed | Judgement | Invoices | Payment | Amount | Both | With a misleading member | Minimal contrasts | Search trials |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 2 | Fixed overlay | 20 | 20 | 1 | 1 | 5 | 26 | 960 |
+| 3 | Fixed overlay | 20 | 20 | 0 | 0 | 2 | 22 | 960 |
+| 2 | Java property | 20 | 20 | 1 | 1 | 18 | 99 | 960 |
+| 3 | Java property | 20 | 20 | 3 | 3 | 20 | 86 | 960 |
+
+The checker accepted every contrast after its own rerun (264 flips, 233 of them minimal). Every search
+used all 48 trials, so none looked at everything its donors offered. The plain baseline, the nearest
+passing donor with 14 (seed 2) or 16 (seed 3) edits in the median, flipped the outcome for every invoice
+and always scored as misleading.
+
+**Listing more contrasts did not find the rounding error either.** Payment and amount were both named
+for 1 of 40 invoices against the fixed version and for 4 of 40 with the property. The price was noise:
+with the property, 38 of 40 invoices had at least one accepted contrast that misleads.
+
+Why the misleading ones are accepted:
+
+- *Coincidence* (172 with the property, 2 against the fixed version). Another price, quantity or VAT
+  rate changes the total, and the wrong rounding happens to give the right crowns. Such an edit is as
+  true and as minimal as a real cause. Only more than one input can tell them apart.
+- *Impossible states* (5 against the fixed version). An edit changed `size` or an element of an
+  `ArrayList` but not both. Both versions then threw a `NullPointerException`, which counted as
+  agreement. This is a defect of the search: edits must keep JDK containers valid, and an outcome that
+  both versions reach by crashing on an invented input should not count as right.
+
+The second is worth fixing. The first is a limit of the method: single flips of one call cannot
+separate a cause from a lucky value.

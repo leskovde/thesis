@@ -237,6 +237,30 @@ A claim that survives this review, to be tested and not assumed:
 It stands or falls on two ablations: isolated neighbours against the same agent with live `tt`-style tools, and
 against source reading alone. See [EVALUATION_IDEAS.md](EVALUATION_IDEAS.md).
 
+## Explanations and failure conditions (added 2026-12-22)
+
+| Work | Read | What it does | What it leaves open |
+|---|---|---|---|
+| FORECAST, Smytzek et al., arXiv 2611.30574, 23 Nov 2026 | abstract, introduction, approach in part | Infers a chain of discriminating conditions and data flows from passing and failing tests and adds it to the issue text. Resolved issues on SWE-bench Lite rise from 48.5 % to 70.9 % (Claude Haiku 4.5) over five agents | "Whether removing a cause would prevent the failure could only be established by experiments that alter the program state [93], which FORECAST does not perform." Takes a reproducing test as given. Python |
+| Porbeck et al., "From Program Slices to Causal Clarity", EASE 2026 (arXiv 2604.18309) | abstract, introduction | Scores explanations by language models on six criteria. Better scores go with more successful repairs; badly rated explanations can do worse than none | Most criteria are judged by a language model, checked against human ratings |
+| Alhazen, FSE 2020 | searched, not read in full | Learns a decision tree over grammar features and generates inputs that refine or refute it. Scores the tree by precision and accuracy, as predictor and as producer of failures | Inputs described by a grammar, runs of a whole program |
+| Semantic Debugging (Avicenna), ESEC/FSE 2023 | abstract only | The same loop with logical predicates over input elements and a constraint solver | as above |
+| Causal Testing (Holmes), ICSE 2020 | searched, not read in full | Three minimally different passing executions beside the failing one. 37 developers: 80 % to 86 % correct causes | Test inputs, not object graphs from a running program |
+| AutoSD, EMSE 2024 | abstract only | A language model states hypotheses and tests them with a debugger | The model also judges what the experiment showed |
+
+Consequences:
+
+- **Not new:** refuting failure conditions with generated inputs; scoring a condition as a predictor;
+  showing several minimal contrasts; giving an agent a computed diagnosis.
+- **FORECAST names our experiment as the missing step**, and is the baseline to beat or to combine
+  with. Its design (same agents with and without the diagnosis, a shuffled and a foreign diagnosis as
+  controls) is the one to copy. It is Python and we are Java, so a direct comparison needs a port or a
+  simplified reimplementation, and must say so.
+- **Possibly new, together:** the failing call comes from a running program and not from a test; the
+  condition ranges over its object graph; the author of the explanation does not judge the
+  experiment; and the refutation can be checked by others.
+- That group works on exactly this. Expect a follow-up; search again before submission.
+
 ## Attaching to a running JVM
 
 - JDK 21 and later warn when an agent is loaded dynamically; JEP 451 (`jep451`; F) states that a future release

@@ -16,6 +16,7 @@ final class ConstantNames {
           "org.slf4j.Logger");
   private final IdentityHashMap<Object, Field> names = new IdentityHashMap<>();
   private final Set<Class<?>> scanned = new HashSet<>();
+  private final Set<Class<?>> holders = new HashSet<>();
 
   ConstantNames() {
     try {
@@ -31,10 +32,11 @@ final class ConstantNames {
   }
 
   void scan(Class<?> type) throws IllegalAccessException {
-    if (type.isArray() || type == Class.class || type == String.class || scanned.contains(type))
-      return;
-    for (Class<?> owner : hierarchy(type)) {
-      if (!scanned.add(owner) || !Memory.initialized(owner)) continue;
+    if (type.isArray() || type == Class.class || type == String.class || !scanned.add(type)) return;
+    Set<Class<?>> owners = hierarchy(type);
+    if (!type.isHidden()) addEnclosing(type, owners);
+    for (Class<?> owner : owners) {
+      if (!holders.add(owner) || !Memory.initialized(owner)) continue;
       for (Field field : owner.getDeclaredFields()) {
         int flags = field.getModifiers();
         if (Modifier.isStatic(flags)
@@ -45,6 +47,26 @@ final class ConstantNames {
           Object value = field.get(null);
           if (value != null) names.putIfAbsent(value, field);
         }
+      }
+    }
+  }
+
+  // A holder can name an instance of a nested class. Match the recorder's binary name
+  // search without loading application classes or triggering an enclosing initializer.
+  private static void addEnclosing(Class<?> type, Set<Class<?>> owners) {
+    ClassLoader loader = type.getClassLoader();
+    String name = type.getName();
+    for (int i = name.lastIndexOf('$'); i > 0; i = name.lastIndexOf('$', i - 1)) {
+      String outer = name.substring(0, i);
+      if (loader == null || loader == ClassLoader.getPlatformClassLoader()) {
+        try {
+          owners.add(Class.forName(outer, false, loader));
+        } catch (ClassNotFoundException ignored) {
+          // A dollar sign is also legal in a top-level class name.
+        }
+      } else {
+        Class<?> loaded = Memory.loaded(loader, outer);
+        if (loaded != null) owners.add(loaded);
       }
     }
   }
