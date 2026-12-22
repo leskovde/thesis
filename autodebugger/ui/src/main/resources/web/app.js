@@ -227,15 +227,18 @@ function explanation(call, report, like) {
       + '. ' + report.candidates + ' other calls to this method were available.'))
   if (best) {
     section.append(el('h3', 'Smallest change found'), changes(report.changes, 'This call', 'Changed'),
-      line('Outcome then', el('strong', outcome(best.observation.outcome))))
+      line('Outcome then', el('strong', outcome(best.replay.outcome))))
   }
   section.append(styled('dl', 'strength',
     el('dt', 'What was observed'), el('dd', strengthText[report.strength] || report.strength),
     el('dt', 'Search result'), el('dd', statusText[report.status] || report.status)))
+  if (best) section.append(heading('Independent check'), report.accepted
+    ? styled('p', 'accepted', 'Accepted. A separate checker ran every experiment again in a fresh JVM and got the same results.')
+    : warn('Not accepted. The separate checker does not support everything listed above.'), fold('Checker report', el('pre', report.check)))
   if (best) section.append(note('This shows which input changes the outcome. It does not show which line of code is wrong.'))
   const body = el('tbody')
   report.trials.forEach((t, i) => {
-    const seen = t.observation
+    const seen = t.replay
     const from = originText[t.origin] || t.origin
     body.append(styled('tr', {HIT: 'hit', NOT_COMPARABLE: 'missing'}[t.verdict] || '',
       el('td', String(i + 1), i === report.bestIndex ? ' · chosen' : ''),

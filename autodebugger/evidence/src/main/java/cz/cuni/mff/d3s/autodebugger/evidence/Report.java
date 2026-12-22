@@ -25,12 +25,18 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
 
   public record Ruling(Claim claim, Status status, String reason) {}
 
+  /** False also when nothing was claimed: an empty file proves nothing. */
+  public boolean allAccepted() {
+    return !rulings.isEmpty() && rulings.stream().allMatch(r -> r.status() == Status.ACCEPTED);
+  }
+
   @Override
   public String toString() {
-    String basis =
-        rerun
-            ? "Every trial was run again and showed the same."
-            : "NOTHING WAS RUN AGAIN: the trials are taken as testimony.";
+    String basis;
+    if (!rerun) basis = "NOTHING WAS RUN AGAIN: the trials are taken as testimony.";
+    else if (!problems.isEmpty()) basis = "The trials were run again. THEY ARE NOT CREDIBLE.";
+    else basis = "Every trial that showed something was run again and showed the same.";
+    if (rulings.isEmpty()) basis += "\nNOTHING IS CLAIMED.";
     return basis
         + problems.stream().map(p -> "\nProblem: " + p).collect(Collectors.joining())
         + rulings.stream().map(this::line).collect(Collectors.joining());
