@@ -30,7 +30,7 @@ nav a { color: var(--text); text-decoration: none; padding: 2px 0 }
 nav a[aria-current] { border-bottom: 2px solid var(--link); font-weight: 600 }
 #coverage { border-top: 1px solid var(--rule); color: var(--muted) }
 #coverage.gap, .warn { background: var(--gap-bg); color: var(--gap) }
-#coverage .line { display: inline-flex }
+#coverage .line { display: inline-flex; margin: 0 }
 .gaps { padding: 6px 0 2px 18px }
 .warn { padding: 8px 12px; border-left: 3px solid currentColor; margin: 10px 0; overflow-wrap: anywhere }
 .note { color: var(--muted); max-width: 90ch; margin: 8px 0 }
@@ -64,7 +64,7 @@ tr.hit td:first-child { border-left-color: var(--good) }
 tr.hit td strong, .recording { color: var(--good) }
 .slots { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) minmax(0, 2fr); gap: 16px; padding: 1px 10px }
 .slots > * { overflow-wrap: anywhere; font-weight: 400 }
-.slots > b { color: var(--muted); padding-left: calc(18px * var(--depth) + 16px) }
+.slots > b { color: var(--muted); padding-left: min(calc(15px * var(--depth) + 16px), 60%) }
 summary > .slots > b::before { content: '▸'; display: inline-block; width: 16px; margin-left: -16px }
 details[open] > summary > .slots > b::before { content: '▾' }
 .labels { color: var(--muted); font-family: inherit; border: 1px solid transparent }
@@ -83,4 +83,26 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere }
 @media (max-width: 700px) {
   .slots { grid-template-columns: 1fr 1fr }
   .slots > b, .labels > :first-child { grid-column: 1 / -1 }
+}
+html { scroll-padding-top: 110px }
+.bar { flex-wrap: wrap; row-gap: 4px }
+#file { overflow-wrap: anywhere }
+.gaps { max-height: 23vh; overflow-y: auto; overflow-wrap: anywhere }
+.calls thead { background: var(--panel) }
+.calls a { text-decoration: none }
+.calls a:hover { text-decoration: underline }
+.calls tr:has(:checked) { background: color-mix(in srgb, var(--link) 10%, transparent) }
+.calls tr:has(:checked) td:nth-child(2) { font-weight: 650 }
+.explanation h2 { font-size: 18px }
+.explanation td { padding-block: 8px }
+.explanation details > .labels { margin-top: 8px }
+main { overflow-wrap: anywhere }
+@media (max-width: 700px) {
+  html { scroll-padding-top: 160px }
+  .bar, #coverage, main { padding-inline: 12px }
+  .filters label { justify-content: space-between; width: 100% }
+  .filters label > * { width: 65% }
+  .strength { grid-template-columns: 1fr }
+  .slots { gap: 3px 12px }
+  .slots > b { margin-top: 5px }
 }

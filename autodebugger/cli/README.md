@@ -1,0 +1,76 @@
+# Auto-Debugger
+
+Run these commands from `autodebugger/` on JDK 21. The installed distribution includes the local
+server and browser assets. The demo generator uses the checkout fixtures from the contrast tests.
+
+```sh
+export JAVA_HOME="$HOME/.jenv/versions/21.0.2"
+./gradlew :cli:installDist --console=plain
+A=cli/build/install/autodebugger/bin/autodebugger
+F=$(./gradlew -q :cli:checkoutTrace | sed -n '/checkout\.adbg$/p')
+P=contrast/build/libs/contrast-test-fixtures.jar
+"$A" calls "$F" --outcome Threw
+"$A" show "$F" 0 --json
+"$A" replay "$F" --id 0 --classpath "$P"
+"$A" explain "$F" 0 --classpath "$P"
+"$A" ui "$F" --classpath "$P"
+```
+
+Open call 0. The order has an empty array in argument 1 and checkout throws an
+`ArrayIndexOutOfBoundsException`. Replay should reproduce it. Choose **Explain** with the ID blank.
+One insertion at `arg[1][0]` lets the call return normally. Expand the selected input and compare
+it with the original. The result is a behaviour change on this input. It cannot tell you whether
+an empty cart should be valid. The fixture also includes three dropped calls and a failed probe
+with a deliberately hostile error message. Expand the recording counts to see it as plain text.
+
+## Commands
+
+- `calls` lists 50 rows by default. Page with `--offset` and `--limit` (maximum 500).
+  `--method` and `--thread` accept case-insensitive substrings. Thread also accepts its numeric ID.
+  Use `--outcome Returned`, `Threw` or `Unfinished`. `--text` searches the call ID, method,
+  thread name, caller, outcome and exception type. It does not search the heap.
+- `show` prints one record. Object numbers are meaningful only within one snapshot.
+- `replay` without `--id` processes the whole trace with one worker. `--json` emits one object
+  per line for replay and one document for calls, show or explain. Longs are decimal strings.
+- `explain` seeks a normal return by default. For a wrong return, use `--like ID` to match a
+  complete example's return or exception type. This tests that particular outcome, which may be
+  wrong for another input. Search considers the first 500 other records of this method in recording
+  order, tries one nearest donor within distance 100, allows 100 strict replays and uses seed 71.
+  See [contrast](../contrast/README.md) for fallback edits and checks on a second input.
+  `--output PATH` must be a new file. The default is `<trace>.<id>.adce`. Even a negative search
+  writes a [portable transcript](../experiment/README.md#portable-evidence).
+  The browser runs the search in memory. Use the CLI to keep the evidence.
+- `ui` without a trace opens an empty workspace with a Live tab. `--no-open` only prints a single-use login
+  URL. Keep this URL private. Reload the page after login, or restart to get a new URL.
+  Stop the server with Ctrl+C. Live recording requires a [provider](../server/README.md).
+
+Exit codes are 0 for success, 1 for an execution or I/O error, 2 for invalid arguments, 3 for
+divergence and 4 for an incomparable replay or a search with no accepted hit. In batches 4 takes
+precedence over 3. Check each result for the reason.
+
+## Trust and limits
+
+Keep recordings and evidence private. They can contain credentials and complete application state.
+Use a finished trace and keep it unchanged. The index stores summaries and scans the trace for
+details. Opening a call near the end can take as long as indexing.
+
+Omit `--classpath` for inspection only. Supply trusted classes and dependencies for replay, plus
+each boundary method as a repeatable `--crossing 'package.Class#method()J'`. The tool includes
+methods observed in this session. A different input may reach others. The worker runs application
+code and is not a general sandbox. See [replayer](../replayer/README.md#isolation-and-effects)
+before using it outside the checkout demo.
+
+## Repeat the checks
+
+```sh
+./gradlew spotlessApply check --console=plain
+node ui/browser-test.mjs "$F" "$P"
+LARGE=$(./gradlew -q :cli:checkoutTrace -Pcount=100000 | sed -n '/checkout\.adbg$/p')
+node cli/measure.mjs "$LARGE"
+```
+
+The optional headless check uses an installed Chrome and Node without packages. Set `CHROME`
+to the executable if needed. Screenshots go to `ui/build/screenshots/`.
+The listing measurement uses a 96 MiB heap and 50-row pages. Each query has five warm-ups
+and 30 measured HTTP requests including JSON parsing. The script reports process RSS before a
+requested GC and heap use after it. This is a local smoke measurement on repeated checkout calls.
