@@ -148,7 +148,12 @@ class LiveScenarioTest {
         assertTrue(
             quotes.contains(
                 new Verdict.Reproduced(new Untouched(1, List.of("before/this.engine")))));
-        onlyMissing(quotes, "before/this.engine");
+        // The customers are in a Map.of, whose order of iteration no recording shows. It only
+        // counts
+        // where the other thread already made a difference.
+        onlyMissing(
+            quotes.stream().filter(quote -> !isReordered(quote, "before/this.customers")).toList(),
+            "before/this.engine");
       }
       case BILLING -> {
         allReproduced(verdicts, "totals");
@@ -181,6 +186,12 @@ class LiveScenarioTest {
   }
 
   /** Replays may fail for no other reason than these places. */
+  private static boolean isReordered(Verdict verdict, String place) {
+    return verdict instanceof Verdict.NotComparable failure
+        && failure.reason().startsWith("Every JVM iterates")
+        && failure.reason().endsWith(" " + place);
+  }
+
   private static void onlyMissing(List<Verdict> verdicts, String... places) {
     assertFalse(verdicts.isEmpty());
     for (Verdict verdict : verdicts)

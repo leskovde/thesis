@@ -77,7 +77,7 @@ class MissingStaticTest {
     }
 
     static Object table() {
-      return hide(() -> Mutable.TABLE);
+      return hide(() -> Table.CODES);
     }
 
     static Object shared() {
@@ -168,7 +168,6 @@ class MissingStaticTest {
   }
 
   static final class Mutable {
-    static final int[] TABLE = {1, 2};
     static final Point SHARED = new Point(1, new ArrayList<>());
     static final Counter COUNTER = Counter.ONLY;
   }
@@ -185,6 +184,10 @@ class MissingStaticTest {
       Limits.limit = 40;
       return "registered";
     }
+  }
+
+  static final class Table {
+    static final int[] CODES = {1, 2};
   }
 
   static final class Started {
@@ -207,7 +210,7 @@ class MissingStaticTest {
 
   @ParameterizedTest
   @CsvSource({
-    "table, Mutable, TABLE",
+    "table, Table, CODES",
     "shared, Mutable, SHARED",
     "counter, Mutable, COUNTER",
     "derived, Derived, DOUBLE",

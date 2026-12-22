@@ -147,7 +147,7 @@ class GapTest {
     }
 
     int staticField() {
-      return hide(() -> shared);
+      return hide(() -> shared == handlers);
     }
 
     private static int hide(java.util.concurrent.Callable<Object> action) {
@@ -434,6 +434,46 @@ class GapTest {
     assertEquals(new Verdict.Reproduced(), worker.replay(single));
     var build = Immutables.class.getDeclaredMethod("build", int.class);
     assertEquals(new Verdict.Reproduced(), worker.replay(capture(build, null, 40)));
+  }
+
+  /** No array with a gap is in reach here: the one in the list belongs to the list. */
+  static final class Streams {
+    final List<Object> listeners = new ArrayList<>(List.of(new Thread("only")));
+
+    long flattened() {
+      return List.<Object[]>of(new Object[] {"a"}, new Object[] {"b", "c"}).stream()
+          .flatMap(Arrays::stream)
+          .count();
+    }
+  }
+
+  @Test
+  void arraysInsideAGapDoNotStopStreamsOfOtherArrays() throws Exception {
+    var call = capture(Streams.class.getDeclaredMethod("flattened"), new Streams());
+    assertInstanceOf(Verdict.Reproduced.class, worker.replay(call));
+  }
+
+  static final class Port {
+    static void send(Object message) {}
+
+    static void sendNew() {
+      send(new Thread("made by the call"));
+    }
+  }
+
+  @Test
+  void aCrossingWithAnUnsavedArgumentMatchesNothing() throws Exception {
+    var call = capture(Port.class.getDeclaredMethod("sendNew"), null);
+    var send = new MethodRef(Port.class.getName(), "send", "(Ljava/lang/Object;)V");
+    var sent =
+        ReflectiveCapture.snapshot(
+            new Class<?>[] {Object.class, Object.class},
+            new Object[] {null, new Thread("another")});
+    var sending =
+        new Interaction(send, sent, ReflectiveCapture.returned(void.class, null), sent, List.of());
+    var recorded =
+        change(call, call.method(), call.ambient(), List.of(sending), call.outcome(), call.after());
+    assertEquals("interactions[0]/before/arg[0]", touched(recorded));
   }
 
   static final class Sizes {
