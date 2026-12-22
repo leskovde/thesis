@@ -1,6 +1,8 @@
 package cz.cuni.mff.d3s.autodebugger.replay;
 
+import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent.ImmutableOrder;
 import java.lang.reflect.*;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /** Keep all VM-specific operations here. Field offsets always come from validated local fields. */
@@ -51,15 +53,33 @@ final class Memory {
     }
   }
 
-  /**
-   * Every JVM iterates Map.of and Set.of in an order of its own. Pick one, so that a replay in a
-   * restarted worker gives the same result. Must run before anything is compiled.
-   */
-  static void fixIterationOrder() throws ReflectiveOperationException {
+  // These VM constants can be folded by the JIT. Write them once at startup, before
+  // loading application classes. Never use an offset or field type from the recording.
+  static void fixIterationOrder(Optional<ImmutableOrder> recorded)
+      throws ReflectiveOperationException {
+    Field salt;
+    Field reverse;
+    try {
+      Class<?> owner = Class.forName("java.util.ImmutableCollections");
+      salt = owner.getDeclaredField("SALT32L");
+      reverse = owner.getDeclaredField("REVERSE");
+    } catch (ClassNotFoundException | NoSuchFieldException unsupported) {
+      return;
+    }
+    if (!constant(salt, long.class) || !constant(reverse, boolean.class)) return;
+    var order =
+        recorded
+            .filter(o -> o.salt() >= 0 && o.salt() <= 0xffff_ffffL)
+            .orElse(new ImmutableOrder(0L, false));
     Memory memory = new Memory();
-    Class<?> owner = Class.forName("java.util.ImmutableCollections");
-    memory.setConstant(owner.getDeclaredField("SALT32L"), "putLong", long.class, 0L);
-    memory.setConstant(owner.getDeclaredField("REVERSE"), "putBoolean", boolean.class, false);
+    memory.setConstant(salt, "putLong", long.class, order.salt());
+    memory.setConstant(reverse, "putBoolean", boolean.class, order.isReversed());
+  }
+
+  private static boolean constant(Field field, Class<?> type) {
+    return field.getType() == type
+        && Modifier.isStatic(field.getModifiers())
+        && Modifier.isFinal(field.getModifiers());
   }
 
   private void setConstant(Field field, String put, Class<?> type, Object value)

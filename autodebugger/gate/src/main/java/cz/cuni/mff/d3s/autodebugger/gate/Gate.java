@@ -37,6 +37,11 @@ public record Gate(
 
   public record Counts(int unchanged, int changed, int unknown, int unfaithful, long dropped) {}
 
+  public record PermissionUse(
+      MethodRef target, int unchanged, OptionalLong firstUnchanged, boolean coveredByContract) {}
+
+  public record TimingsNanos(long replays, long predicates, long mutations, long ratchet) {}
+
   public record Report(
       Verdict verdict,
       Binding binding,
@@ -46,7 +51,9 @@ public record Gate(
       Facts facts,
       List<Witness> witnesses,
       List<String> structure,
-      Counts totals) {}
+      Counts totals,
+      List<PermissionUse> permissionUse,
+      TimingsNanos timingsNanos) {}
 
   public record Result(Report report, Evidence evidence) {}
 
@@ -72,19 +79,29 @@ public record Gate(
     paths.addAll(predicatePath);
     var proposal = new ArrayList<>(newPath);
     proposal.addAll(predicatePath);
-    try (var predicates = new Replayer(proposal, recording.crossings(), timeout);
-        var baseline = new Replayer(paths, recording.crossings(), timeout);
+    try (var predicates =
+            new Replayer(
+                proposal, recording.crossings(), timeout, Set.of(), recording.immutableOrder());
+        var baseline =
+            new Replayer(
+                paths, recording.crossings(), timeout, Set.of(), recording.immutableOrder());
         var code = new StableCode(paths, proposal, binding)) {
-      var survey = new Survey(contracts, predicates, baseline);
+      var survey = new Survey(contracts, predicates, baseline, recording.immutableOrder());
+      long start = System.nanoTime();
       var comparison =
           new FixCheck(oldPath, newPath, timeout, Optional.empty())
               .check(recording, Set.copyOf(delta.changed()), survey);
+      long comparisons = System.nanoTime() - start;
+      long replays = comparisons - survey.testing;
+      survey.challengeUnchanged();
+      long ratchetStart = System.nanoTime();
       var witnesses = new ArrayList<Witness>();
       List<Ratchet> ratchet = new ArrayList<>();
       for (var c : contracts.before())
         ratchet.add(
             Comparison.search(
                 c, contracts.after(), recording.calls(), baseline, predicates, code, witnesses));
+      long ratchetNanos = System.nanoTime() - ratchetStart;
       List<String> problems = new ArrayList<>(recording.problems());
       if (!binding.equals(
           Binding.of(
@@ -100,7 +117,8 @@ public record Gate(
               survey.tests.stream().map(Challenges::summary).toList(),
               ratchet,
               delta.changed(),
-              delta.changed().stream().filter(survey.entered::contains).toList());
+              delta.changed().stream().filter(survey.entered::contains).toList(),
+              source.shortfalls());
       var verdict = Policy.decide(facts, binding, history);
       var example =
           verdict.objections().stream()
@@ -124,7 +142,10 @@ public record Gate(
                   totals.changed(),
                   totals.unknown(),
                   totals.unfaithful(),
-                  totals.dropped()));
+                  totals.dropped()),
+              survey.uses(),
+              new TimingsNanos(
+                  replays, survey.testing - survey.mutating(), survey.mutating(), ratchetNanos));
       var proof = comparison.evidence();
       return new Result(
           report,
@@ -144,25 +165,42 @@ public record Gate(
   private static final class Survey implements FixCheck.Listener {
     private final List<Challenges> tests = new ArrayList<>();
     private final Map<MethodRef, List<Challenges>> contracts = new HashMap<>();
-    private final Optional<PermissionTests> permission;
+    private final Map<MethodRef, Challenges> permissions = new LinkedHashMap<>();
+    private long testing;
     private final List<Row> rows = new ArrayList<>();
     private final Map<Long, Example> examples = new HashMap<>();
     private final Set<MethodRef> entered = new HashSet<>();
 
-    private record PermissionTests(MethodRef target, Challenges relation) {}
+    private long mutating() {
+      return tests.stream().mapToLong(Challenges::mutationNanos).sum();
+    }
 
-    Survey(Contracts policy, Replayer predicates, Replayer baseline) {
-      permission =
-          policy
-              .permission()
-              .map(
-                  p -> {
-                    var relation =
-                        new Challenges(
-                            p.target(), p.relation(), Optional.of(p.scope()), true, baseline);
-                    tests.add(relation);
-                    return new PermissionTests(p.target(), relation);
-                  });
+    private List<PermissionUse> uses() {
+      return permissions.entrySet().stream()
+          .map(e -> e.getValue().usage(contracts.containsKey(e.getKey())))
+          .toList();
+    }
+
+    private void challengeUnchanged() {
+      long start = System.nanoTime();
+      permissions.values().forEach(Challenges::challengeUnchanged);
+      testing += System.nanoTime() - start;
+    }
+
+    private final Optional<TraceEvent.ImmutableOrder> order;
+
+    Survey(
+        Contracts policy,
+        Replayer predicates,
+        Replayer baseline,
+        Optional<TraceEvent.ImmutableOrder> order) {
+      this.order = order;
+      for (var p : policy.permissions()) {
+        var relation =
+            new Challenges(p.target(), p.relation(), Optional.of(p.scope()), true, baseline);
+        tests.add(relation);
+        permissions.put(p.target(), relation);
+      }
       for (var c : policy.after()) {
         var test =
             new Challenges(
@@ -184,24 +222,30 @@ public record Gate(
           new Example(
               call.id(), call.method(), call.before(), old, next.observation(), row.difference()));
       entered.addAll(next.entered());
-      String key = Binding.key(call);
+      String key = Binding.key(call, order);
       if (row.status() == FixReport.Status.UNKNOWN || row.status() == FixReport.Status.UNFAITHFUL) {
         rows.add(new Row(call.id(), key, row.status(), row.reason(), Optional.empty(), List.of()));
         return;
       }
+      var permission = permissions.get(call.method());
+      var active = contracts.getOrDefault(call.method(), List.of());
+      if (permission == null && active.isEmpty()) {
+        rows.add(new Row(call.id(), key, row.status(), row.reason(), Optional.empty(), List.of()));
+        return;
+      }
+      long start = System.nanoTime();
       var seen = (Observation.Observed) next.observation();
       var updated = Mutations.with(call, seen.outcome(), seen.after());
-      var actual = (Observation.Observed) old;
-      var original = Mutations.with(call, actual.outcome(), actual.after());
-      var allowed =
-          permission
-              .filter(
-                  p -> row.status() == FixReport.Status.CHANGED && p.target().equals(call.method()))
-              .map(p -> p.relation().test(original, updated));
-      var readings =
-          contracts.getOrDefault(call.method(), List.of()).stream()
-              .map(t -> t.test(call, updated))
-              .toList();
+      Optional<Reading> allowed = Optional.empty();
+      if (permission != null) {
+        if (row.status() == FixReport.Status.CHANGED) {
+          var actual = (Observation.Observed) old;
+          var original = Mutations.with(call, actual.outcome(), actual.after());
+          allowed = Optional.of(permission.test(original, updated));
+        } else permission.unchanged(updated);
+      }
+      var readings = active.stream().map(t -> t.test(call, updated)).toList();
+      testing += System.nanoTime() - start;
       rows.add(new Row(call.id(), key, row.status(), row.reason(), allowed, readings));
     }
   }

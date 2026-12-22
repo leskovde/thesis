@@ -20,13 +20,16 @@ import picocli.CommandLine.*;
     mixinStandardHelpOptions = true,
     description = "Check contracts and a change permission against recorded calls.")
 final class GateCommand implements Callable<Integer> {
-  @Parameters(index = "0")
+  @Option(names = "--input", description = "Read the whole request from JSON and emit JSON")
+  @Nullable Path input;
+
+  @Parameters(index = "0", arity = "0..1")
   Path trace = Path.of("");
 
-  @Option(names = "--old", required = true)
+  @Option(names = "--old")
   String oldPath = "";
 
-  @Option(names = "--new", required = true)
+  @Option(names = "--new")
   String newPath = "";
 
   @Option(
@@ -49,13 +52,19 @@ final class GateCommand implements Callable<Integer> {
       description = "New contract, Target#method=Rules#contract. Repeat as needed")
   List<String> after = new ArrayList<>();
 
-  @Option(names = "--permission", description = "Target#method=Rules#relation")
-  @Nullable String permission;
+  @ArgGroup(exclusive = false, multiplicity = "0..*")
+  List<Grant> grants = new ArrayList<>();
 
-  @Option(
-      names = "--allow",
-      description = "Repeat for each mutable path, such as outcome/return.total")
-  List<String> paths = new ArrayList<>();
+  static final class Grant {
+    @Option(names = "--permission", required = true, description = "Target#method=Rules#relation")
+    String permission = "";
+
+    @Option(
+        names = "--allow",
+        required = true,
+        description = "Repeat for each mutable path, such as outcome/return.total")
+    List<String> paths = new ArrayList<>();
+  }
 
   @Option(names = "--known", description = "Head and call keys saved after the previous acceptance")
   @Nullable Path known;
@@ -66,12 +75,57 @@ final class GateCommand implements Callable<Integer> {
   @Option(names = "--output", description = "New evidence file (default <trace>.gate.adce)")
   @Nullable Path output;
 
+  @Option(
+      names = "--generate",
+      description = "Generate inputs using the first 1 to 5 calls per method")
+  @Nullable Integer generate;
+
+  @Option(names = "--seed", description = "Deterministic seed for --generate (default 1)")
+  @Nullable Long seed;
+
+  @Option(
+      names = {"--include-throws", "--includeThrows"},
+      description = "Keep generated inputs that throw on the old version")
+  boolean includeThrows;
+
   @Option(names = "--json")
   boolean json;
 
   @Override
   public Integer call() throws IOException, ClassNotFoundException {
-    Path file = output == null ? Path.of(trace + ".gate.adce") : output;
+    Path request = input;
+    if (request != null) {
+      if (includeThrows
+          || generate != null
+          || seed != null
+          || !trace.toString().isEmpty()
+          || !oldPath.isEmpty()
+          || !newPath.isEmpty()
+          || !predicates.isEmpty()
+          || !methods.isEmpty()
+          || !before.isEmpty()
+          || !after.isEmpty()
+          || !grants.isEmpty()
+          || known != null
+          || saveKnown != null
+          || output != null)
+        throw new IllegalArgumentException("--input replaces all gate options except --json");
+      return GateInput.load(request).call();
+    }
+    if (trace.toString().isEmpty() || oldPath.isEmpty() || newPath.isEmpty())
+      throw new IllegalArgumentException("Gate needs a recording, old and new paths");
+    if (includeThrows && generate == null)
+      throw new IllegalArgumentException("--include-throws needs --generate");
+    if (seed != null && generate == null)
+      throw new IllegalArgumentException("--seed needs --generate");
+    Path file =
+        output == null
+            ? Path.of(
+                trace
+                    + (generate == null
+                        ? ".gate.adce"
+                        : includeThrows ? ".generated-throws.gate.adce" : ".generated.gate.adce"))
+            : output;
     if (Files.exists(file)) throw new FileAlreadyExistsException(file.toString());
     var old = Main.Execution.files(oldPath);
     var next = Main.Execution.files(newPath);
@@ -93,7 +147,8 @@ final class GateCommand implements Callable<Integer> {
                     methods.isEmpty()
                         || methods.stream().anyMatch(name -> matches(c.method(), name)))
             .toList();
-    var recording = new Recording(selected, all.crossings(), all.dropped(), problems);
+    var recording =
+        new Recording(selected, all.crossings(), all.dropped(), problems, all.immutableOrder());
     var rules = new Rules(targets, path);
     var nextPath = new ArrayList<>(next);
     nextPath.addAll(extra);
@@ -111,13 +166,24 @@ final class GateCommand implements Callable<Integer> {
       throw new FileAlreadyExistsException(save.toString());
     var policy =
         new Contracts(
-            rules.contracts(before),
-            proposed.contracts(after),
-            rules.permission(permission, paths));
-    var result =
-        new Gate(old, next, extra, Duration.ofSeconds(30))
-            .check(Calls.from(trace, recording), policy, history);
-    if (!traceDigest.equals(result.report().binding().recording()))
+            rules.contracts(before), proposed.contracts(after), rules.permissions(grants));
+    var gate = new Gate(old, next, extra, Duration.ofSeconds(30));
+    Calls calls = Calls.from(trace, recording);
+    Integer limit = generate;
+    if (limit != null) {
+      Long requestedSeed = seed;
+      calls =
+          CallGenerator.generate(
+              recording,
+              old,
+              gate.timeout(),
+              limit,
+              requestedSeed == null ? 1 : requestedSeed,
+              includeThrows);
+    }
+    var result = gate.check(calls, policy, history);
+    if (!traceDigest.equals(
+        limit == null ? result.report().binding().recording() : Binding.file(trace)))
       throw new IOException("Recording changed while checking");
     EvidenceWriter.write(file, result.evidence());
     Gate.Report report = result.report();
@@ -127,8 +193,20 @@ final class GateCommand implements Callable<Integer> {
       report.facts().rows().forEach(r -> lines.add(r.key()));
       Files.write(save, lines, StandardOpenOption.CREATE_NEW);
     }
-    if (json) System.out.println(Json.encode(Map.of("file", file.toString(), "report", report)));
-    else show(report, file);
+    if (json) {
+      Map<String, Object> response = new LinkedHashMap<>();
+      response.put("file", file.toString());
+      response.put("report", report);
+      if (calls instanceof CallGenerator.Batch batch) {
+        response.put("generation", batch.summary());
+        response.put("sourceDigest", traceDigest);
+      }
+      System.out.println(Json.encode(response));
+    } else {
+      if (calls instanceof CallGenerator.Batch batch)
+        System.out.println(Main.safe(batch.summary()));
+      show(report, file);
+    }
     return report.verdict().decision() == Policy.Vote.ACCEPT ? 0 : 4;
   }
 
@@ -170,22 +248,40 @@ final class GateCommand implements Callable<Integer> {
       return result;
     }
 
-    Optional<Contracts.Permission> permission(@Nullable String spec, List<String> allowed)
+    List<Contracts.Permission> permissions(List<Grant> grants)
         throws IOException, ClassNotFoundException {
-      if (spec == null) {
-        if (!allowed.isEmpty()) throw new IllegalArgumentException("--allow needs --permission");
-        return Optional.empty();
+      List<Contracts.Permission> result = new ArrayList<>();
+      for (var grant : grants) {
+        String spec = grant.permission;
+        result.add(
+            new Contracts.Permission(
+                resolve(spec), pin(spec.substring(spec.indexOf('=') + 1)), new Scope(grant.paths)));
       }
-      var target = resolve(spec);
-      return Optional.of(
-          new Contracts.Permission(
-              target, pin(spec.substring(spec.indexOf('=') + 1)), new Scope(allowed)));
+      return result;
     }
   }
 
   private static void show(Gate.Report report, Path file) {
     System.out.println(report.verdict().decision() + "  " + report.totals());
     System.out.println(report.binding());
+    System.out.println(report.timingsNanos());
+    for (var use : report.permissionUse()) {
+      if (use.unchanged() > 0)
+        System.out.println(
+            Main.safe(
+                "Permission for "
+                    + use.target()
+                    + " left "
+                    + use.unchanged()
+                    + " calls unchanged, starting with #"
+                    + use.firstUnchanged().orElseThrow()));
+      if (!use.coveredByContract())
+        System.out.println(
+            Main.safe(
+                "WARNING  No contract covers "
+                    + use.target()
+                    + ". Permission alone cannot require a repair."));
+    }
     for (var reason : report.verdict().objections()) {
       String id = reason.call().isPresent() ? "#" + reason.call().getAsLong() + "  " : "";
       System.out.println(id + reason.reason() + "  " + Main.safe(reason.detail()));

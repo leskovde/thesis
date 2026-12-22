@@ -29,6 +29,69 @@ method. A JVM descriptor, as in `shop.Discount#band(I)I`, always identifies one 
 even for a method with no calls. Repeat `--before` and `--after` to give the complete old and
 new sets of contracts. A refactoring omits `--permission` and `--allow`.
 
+## One JSON request
+
+`autodebugger gate --input request.json` reads one object and emits JSON. This replaces all
+other options except `--json`. Paths are relative to the request file. Class paths are arrays
+in search order. Only `recording`, `old` and `new` are required. Unknown and duplicate keys fail.
+The string forms of methods, contracts and pins match the command line.
+
+```json
+{
+  "recording": "orders.adbg",
+  "old": ["app.jar"],
+  "new": ["fixed", "app.jar"],
+  "predicates": ["rules.jar"],
+  "methods": ["shop.Calculator#totals"],
+  "before": ["shop.Calculator#totals=rules.Checks#balanced"],
+  "after": ["shop.Calculator#totals=rules.Checks#balanced", "shop.Calculator#totals=rules.Checks#correct"],
+  "permissions": [
+    {"method": "shop.Calculator#totals", "relation": "rules.Checks#repair", "allow": ["outcome/return"]}
+  ],
+  "output": "orders.adce",
+  "saveKnown": "accepted.txt"
+}
+```
+
+Add `"known": "accepted.txt"` to a later request. Give each run new output files.
+
+## Generated calls for arm C
+
+Add `"generate": 5, "seed": 1` to the request, or `--generate 5 --seed 1` on the command line.
+The limit is 1–5, and the default generator seed is 1. Without `generate` the gate uses
+recorded calls. For the second variant, add `"includeThrows": true` or `--include-throws`
+(alias `--includeThrows`). It defaults to false. The default generated evidence paths are
+`<trace>.generated.gate.adce` and `<trace>.generated-throws.gate.adce` respectively.
+
+For each method, use exactly the number of selected recorded calls as the budget. Use only its
+first few calls as templates. Other calls contribute no values, outcomes or examples. The boundary
+catalogue and losses inside the templates still apply. Dropped calls, failed probes and other
+source recording problems apply to arm D only. Try the examples first, then edit one to three
+argument slots per draw. Keep the receiver, ambient settings, recorded answers to crossings, types
+and graph structure. An object shared with an argument changes through all its aliases. Vary
+primitives around their current values, zero, multiples of ten and wider ranges up to 4095. Bound
+integral fields ending in `Percent` to 0–100. Also try enum constants from the old classes, days
+1–28, instants within a week and digit changes in structured strings. This gives nested arguments,
+collections and service objects a working starting point and reaches values outside the examples.
+
+Run candidates in the old worker, without consulting the proposal or any predicate. By default
+replace throws before admitting calls to the gate. With `includeThrows`, a throw becomes the
+recorded outcome and the gate tests the call exactly as it would a normal return. Both variants
+replace unavailable observations during generation. A normal return does not prove that the
+argument is realistic. Try up to 12 draws to find an input not seen yet. After 12 consecutive
+failures retry a previously successful input when available. Retire a template after a worker
+crash or timeout. The draw limit is the larger of 64 and ten times the budget, including retries.
+Record the actual old result and state after, then run the ordinary gate, including its
+independent strict baseline replay. A failure at that point always counts. A shortfall after the
+bounded search stops the gate with the distinct reason `GENERATION_SHORTFALL`.
+
+The JSON `generation` summary gives example IDs, requested and generated counts, distinct input
+snapshots, distinct snapshots outside the examples (`novel`), the missing count (`shortfall`), old
+throws (`threw`, split into `keptThrows` and `discardedThrows`), unavailable observations
+(`unavailable`) and generation time. Repeats equal `generated - distinct`. The report binds the
+generated batch. `sourceDigest` identifies the original file. The generated inputs and their
+observed old behaviours are included in evidence. The checker cannot certify sampling fairness.
+
 ## Contracts and permission
 
 A contract is a static boolean method. A permission relates two behaviours on the same input.
@@ -55,7 +118,16 @@ Every comparable new execution must satisfy its method's active contracts. An eq
 needs no permission. To insist on repairing a bug even on an unchanged call, add the desired
 postcondition to `--after`. The permission alone cannot require a change.
 
-At most one method has permission. Name one or more paths with `--allow`. The gate requires
+Give at most one permission **per method**. Group each `--permission` with its own following
+`--allow` paths. If a change affects both `unitCents` and the `quote` that calls it, both need
+permission. A changed call without one stops. Each relation faces its own mutation trials, on
+the first three changed calls of its method or, if none changed, up to three equal calls.
+The report lists each permitted method, how many calls stayed equal, the first such ID
+and whether an active contract covers that method. The CLI warns about missing contracts.
+A method is the only input boundary declared by a permission. An unchanged call on it
+may be intentional or a missed repair.
+
+For each changed call the gate requires
 both a true relation and equality everywhere else. `Scope.sameElsewhere` masks the named slots
 and compares the remaining canonical graphs. For example, `outcome/return.payable` allows only
 that field, `outcome/return` the whole normal return, and `outcome` even a return becoming a
@@ -64,16 +136,23 @@ throw. Other roots are `outcome/throw`, `after/receiver`, `after/arg[0]` and
 A named reference allows its subtree to change. Aliases still reachable elsewhere remain visible.
 The helper refuses to mask a nested field through a shared owner or ambiguous field names.
 
-Predicates run in separate workers. Old contracts and the permission see old program classes,
+Predicates run in separate workers. Old contracts and permissions see old program classes,
 new contracts see new ones. `--predicates` is appended to both paths. Use distinct names for
 replacements on the same path. Each predicate names a unique static boolean method. The child
 checks its declaring class bytes against the SHA-256 pin. Append `@<sha256>` to a name to
 require a previously saved digest. Keep the old contract list, predicates and dependencies under
 separate control. Nothing can detect a dishonest initial list.
 
+`timingsNanos` reports elapsed wall time within the gate. Replays include both versions,
+comparison, call keys and evidence assembly. Predicates include permission checks and the trials
+on original behaviours. Mutations count generation and testing of edits. Ratchet includes the
+dependency scan and any search for a witness. These intervals are disjoint. They exclude input
+loading, digest and method comparison, final decision and output. Startup of a worker is charged
+to its first request.
+
 ## Decision and history
 
-The report binds the old and new class paths, predicate path, contract sets, permission including
+The report binds the old and new class paths, predicate path, contract sets, permissions including
 allowed paths, and recording with SHA-256. Paths are hashed in order, directories by relative
 names and content, JARs as whole files. The CLI hashes the trace bytes. Generated batches use
 the trace codec. These are content identities, not signatures.
@@ -82,7 +161,7 @@ the trace codec. These are content identities, not signatures.
 on the remaining lines. Supply that trusted file with `--known FILE` on the next change.
 Without it the current base is assumed to be the head and no previous calls are required.
 A version binds the program and contracts, including the predicate class path when contracts
-exist. A call key includes the ID, method, canonical input, ambient and recorded interactions.
+exist. A call key includes the ID, method, canonical input, ambient, recorded interactions and the session’s immutable collection order when known.
 A reused ID for a different input cannot replace the original call. A new recording still needs
 to be faithful on its own baseline. A changed ID or a rebuilt JAR can cause a conservative stop.
 
@@ -115,6 +194,14 @@ no offending execution to display.
   resources and behaviour outside the replay boundary can escape detection.
 * `Calls` supplies one batch and its losses. A generator can supply the same records with
   observed original results. The gate retains the batch and observations in memory.
+
+## Immutable collection order
+
+The gate passes the order saved in a version 4 trace to both application workers, the
+contract and permission workers, and the generator. See the [worker checks](../replayer/README.md#state-and-comparison).
+A new recording with a different order can therefore fail a history check. The evidence
+format contains calls without the session header. A standalone rerun of evidence can disagree
+on an order-dependent program even when both class paths are unchanged.
 
 ## Limits of the evidence
 

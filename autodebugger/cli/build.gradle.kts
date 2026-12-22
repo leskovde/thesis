@@ -10,6 +10,7 @@ dependencies {
     implementation(project(":gate"))
     implementation(project(":trace-store"))
     implementation(libs.picocli)
+    implementation("com.fasterxml.jackson.core:jackson-core:2.18.2")
     testImplementation(testFixtures(project(":contrast")))
 }
 tasks.test {
