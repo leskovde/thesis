@@ -23,4 +23,17 @@ public sealed interface Claim {
       changed = List.copyOf(changed);
     }
   }
+
+  /**
+   * Another claim, some of whose states had gaps: places whose content was not recorded, and that
+   * the replays did not read. A claim that is not wrapped in this says that there were none.
+   *
+   * @param gaps the most that one state had
+   */
+  record WithGaps(int gaps, Claim claim) implements Claim {
+    public WithGaps {
+      if (gaps < 1 || claim instanceof WithGaps)
+        throw new IllegalArgumentException("gaps are declared once, and only if there are any");
+    }
+  }
 }

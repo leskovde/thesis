@@ -18,6 +18,11 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
   public enum Status {
     /** Follows by rules that are proven sound for the model in {@code proofs}. */
     ACCEPTED,
+    /**
+     * Follows if the replays read none of the declared gaps, and noticing that is up to the
+     * replayer. The model proves the rules and the harmlessness of gaps, but not both together.
+     */
+    WITH_GAPS,
     /** Follows only if replays may skip or reorder crossings. No proof covers this. */
     RELAXED_ONLY,
     REJECTED
@@ -46,6 +51,7 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
     String status =
         switch (ruling.status()) {
           case ACCEPTED -> "ACCEPTED";
+          case WITH_GAPS -> "ACCEPTED WITH UNTOUCHED GAPS";
           case RELAXED_ONLY -> "ACCEPTED ONLY UNDER RELAXED CROSSINGS, WITHOUT PROOF";
           case REJECTED -> "REJECTED";
         };

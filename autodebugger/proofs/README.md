@@ -182,6 +182,7 @@ The `evidence` module implements these rules. Where Java has more than the model
 | static fields | one more argument, an object that holds them. The laws then speak of programs that reach static fields only through it. |
 | crossings of a trial | a strict replay ends only after exactly the recorded ones, so Java does not list them. The strict tape is modelled. |
 | relaxed crossings (`MATCH_RECORDED`) | **not modelled.** The checker never gives such claims the proven status. |
+| states with gaps | **these laws assume that there are none.** The laws about [gaps](#gaps) are proven for another language, and nothing joins the two. Claims about such states get a status of their own. |
 | edits that no Java object could take | not modelled; the Java checker refuses them |
 | JUDGE, RERUN and reading files | assumptions of the law, not proven for the Java code |
 

@@ -50,7 +50,7 @@ The caller closes the worker. Writing requires a new destination. Run
 that the source reproduces, that the best change flips it (minimally for ONE_MINIMAL), and
 that the change is reversed in a second call (for REVERSED). It holds the calls that were
 replayed, but not the other candidates. Whether the claims follow is for the independent
-checker to decide. See [evidence](../evidence/README.md) for the format (ADCE version 2),
+checker to decide. See [evidence](../evidence/README.md) for the format (ADCE version 3),
 the rules and what must be trusted.
 
 The checker is stricter than the search. The search accepts a baseline of the recorded

@@ -26,12 +26,46 @@ Both print the report and exit with 0 only if every claim is accepted.
 | Answer | Meaning |
 |---|---|
 | `ACCEPTED` | the claim follows from strict trials, by rules that are proven sound **in the model** |
+| `WITH_GAPS` | it follows if the replays read none of the gaps that the claim declares. **Weaker than `ACCEPTED`, see below.** |
 | `RELAXED_ONLY` | it follows only with trials that skipped or reordered crossings (`MATCH_RECORDED`). **No proof covers this.** |
 | `REJECTED` | it does not follow. It may still be true. |
 
 A report without RERUN begins with `NOTHING WAS RUN AGAIN: the trials are taken as testimony`, and each
 accepted claim says `IF THE TESTIMONY IS TRUE`. This matters: a forger who invents a consistent trial
 gets a false claim past the rules. Only the rerun finds it (`AttackTest`).
+
+## Gaps
+
+A state may lack something that was not recorded: a *gap* ([DESIGN](../docs/DESIGN.md)). A claim whose
+states had gaps must say so, with the largest number that one state had (`Claim.WithGaps`). The checker
+counts the gaps itself, in the state of every trial that the claim rests on. A claim that declares no
+gaps, too few or too many is `REJECTED`. The report repeats the number.
+
+A gap is a *place* that application code could load from: an entry point, a static field, a field or an
+element that leads to an `Opaque` object, or to an object of the JDK that reaches one through JDK code
+only (fields declared by JDK classes, entries of maps and sets, arrays inside those). One object in two
+places is two gaps. What only gaps lead to is not counted.
+
+With gaps, the checker also refuses
+
+- records with more losses than `Opaque` marks, or with an error of the recorder: something is missing
+  and no place says where,
+- a state after, a result or an exception with more gaps than the state before, and a result that is
+  itself a gap: a run that reads no gap cannot produce these,
+- edits that replace a gap or make another place lead to one.
+
+`WITH_GAPS` is its own status, and `allAccepted()` is false for it, because it rests on more:
+
+- **The replayer must notice every read of a gap** and then answer `NotComparable`. The checker cannot
+  tell whether it did. Today's replayer refuses every state with a gap, so a rerun confirms no such claim.
+- The model proves that untouched gaps do not matter, and it proves the rules for states without gaps.
+  **It does not prove both together.**
+- A missing static field that neither the state nor a loss mentions is invisible here. The recorder
+  has to mark it.
+- Classes are taken for JDK classes by name: `java.`, `javax.`, `jdk.`, `sun.`, `com.sun.`.
+- JDK methods such as `Arrays.toString` also read arrays that the application holds. Like the design,
+  the checker counts the elements of such an array as separate places, so the replayer has to look at
+  arrays that are passed to JDK code.
 
 ## Why edits are explicit
 
@@ -43,14 +77,14 @@ does not matter. A trial holds its state and says nothing about edits.
 Left out compared with version 1: the calls that were only searched (they support no claim), best
 index, status, strength, limits (now a free-text note) and paths as text (the report renders them).
 
-## ADCE version 2
+## ADCE version 3
 
 Integers are big-endian; `i` has 32 bits, `l` 64, `b` 8. `text` is an `i` count of UTF-16 units, then the
 units. `list(T)` is an `i` count up to 500,000, then the items. `blob(T)` is an `i` length up to
 16,777,216, then a [trace-store v2 payload](../trace-store/README.md).
 
 ```text
-file    = "ADCE" i(2) i(2) list(text version) list(blob(Call)) rule list(trial) list(claim)
+file    = "ADCE" i(3) i(2) list(text version) list(blob(Call)) rule list(trial) list(claim)
           text(notes) i(CRC32C of all bytes before it) EOF
 trial   = i(version) l(call) blob(Snapshot state) text(policy) result text(verdict) text(note)
 result  = b(0) blob(Outcome) blob(Snapshot after) | b(1) text(reason)
@@ -59,6 +93,7 @@ claim   = b(0) i(version) l(call)                         reproduces
         | b(2) i(version) change                          flips, and no single edit can be left out
         | b(3) i(version) change l(other call)            flips, and the reverse unflips another call
         | b(4) i(from) i(to) list(l call) list(l changed) exactly these calls change
+        | b(5) i(gaps) claim                              one of the above, from states with gaps
 change  = l(call) blob(Snapshot joint) list(edit)
 edit    = b(0) list(i owner) i(slot) list(value old) list(value new) | b(1) list(i owner) text text
 value   = b(0) | b(1) text(primitive type) l(bits) | b(2) i(node)
@@ -93,17 +128,25 @@ Files contain unredacted recorded state. The checksum finds accidents, not forge
 | contradict a trial | 3 | 0 | 0 |
 | change what a trial showed, with a fitting verdict | 152 | **125** | 0 |
 | a false claim with an invented trial | 1 | **1** | 0 |
+| hide the gaps of the states | 8 | 0 | 0 |
+| declare another number of gaps | 16 | 0 | 0 |
+
+The last two rows of the table are the same evidence with a static field added to every state, whose content
+was not recorded. `GapsTest` compares the count with a slow definition by recursion on 20,000 random
+states, and `DeclaredGapsTest` covers the refusals above with a stand-in for the replayer.
+Fourteen faults put into `Gaps`, `Rules` and `Checker` by hand were each caught by these two.
 
 ## What has to be trusted
 
 | Part | Lines of code |
 |---|---:|
-| this module | 825 (1,130 with comments) |
-| of which rules, states and behaviour (compared with the model) | 327 |
+| this module | 946 (1,317 with comments) |
+| of which rules, states and behaviour (compared with the model) | 343 |
+| of which counting gaps (**not** compared with the model) | 81 |
 | `trace-model` | 269 |
 | `EventCodec` in `trace-store` | 358 |
-| **testimony only** | **1,452** |
-| RERUN also: `replayer`, `boundary`, the adapter | 1,588 |
+| **testimony only** | **1,573** |
+| RERUN also: `replayer`, `boundary`, the adapter | 1,779 |
 
 Counted without blank lines, comments, imports and package lines (`boundary` without blank lines only).
 The search, 944 lines, is not trusted. Beyond the code: the recorder that wrote the calls, the JVM, the
