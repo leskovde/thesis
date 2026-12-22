@@ -85,13 +85,22 @@ it read, call, create objects, throw and catch. The same program runs in two way
 - `replay`: loading out of a gap ends the run as `Touched` and names the object and the slot. No handler
   catches that.
 
-**A null check or an identity comparison on a gap observes nothing.** Both need the reference first, and
-loading it already ends the replay. Allowing either would be wrong: `COUNTEREXAMPLES.bend` has a pair of
-states for each where nothing else is read and the real results differ. Writing over a gap is no read.
-The slot is known from then on, and the change is `Filled`: its old content is unknown.
+What a program may observe of a gap:
 
-Two states *differ only in gaps* if they are equal once the content of every gap is erased and the
-objects that only gaps lead to are dropped. In particular, the same slots are marked in both.
+- **An identity comparison observes nothing.** It needs the reference, and loading that ends the replay.
+- **A null check observes only what is recorded.** Each gap says whether its null-ness is known. An
+  object that could not be saved is known not to be null, so `x.f == null` as one step (`IsNull`) goes
+  on. For a field that nobody looked at, such as a missing static, it ends the replay. In Java this needs
+  a replayer that recognises a load whose value is used for nothing but a null check.
+- Writing over a gap is no read. The slot is known from then on, and the change is `Filled`: its old
+  content is unknown.
+
+`COUNTEREXAMPLES.bend` has pairs of states where nothing but an identity comparison, or nothing but a
+null check, is made on a gap, and the real results differ.
+
+Two states *differ only in gaps* if they are equal once the content of every gap is erased, except for a
+recorded null-ness, and the objects that only gaps lead to are dropped. In particular, the same slots are
+marked in both.
 
 | Law | In words | Assumes |
 |---|---|---|
@@ -115,6 +124,11 @@ Without each condition, with states and programs that are computed in `COUNTEREX
 | the mark on a missing static field | the replay reads the initial value, touches nothing and reports a wrong result; the state counts 0 gaps |
 | treating a JDK object with a gap as a gap | JDK code reads the gap unnoticed, and the replay reports a wrong result |
 | the mark on a slot that leads to an unrecorded object | the same |
+| the difference between "not null" and "not known", for a missing static that is null | a null check goes the other way |
+
+Six faults put into the definitions by hand each made the proofs fail: a load or a null check that is not
+noticed, a handler that catches a touched gap, JDK objects allowed to hold gaps, unmarked slots allowed to
+lead to unrecorded objects, and a write that keeps the mark.
 
 ### What this model leaves out
 
@@ -188,7 +202,7 @@ The `evidence` module implements these rules. Where Java has more than the model
 
 ## Do the laws have teeth?
 
-`COUNTEREXAMPLES.bend` has 69 computed examples. They prove, among others:
+`COUNTEREXAMPLES.bend` has 75 computed examples. They prove, among others:
 
 | Broken variant or missing assumption | What then fails |
 |---|---|

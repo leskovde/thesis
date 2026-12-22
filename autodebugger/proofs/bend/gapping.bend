@@ -73,47 +73,79 @@ def near_out(o: U.Out) -> Bool:
     case U.Touched{n, i}:
       True{}
 
-def load_blank(j: Bool, -n: Nat, -i: Nat, s: U.Slot, e: L.Is(U.marked_slot(j, s)))
-  -> {U.load(U.noticed(True{}, j), n, i, U.blank_slot(s)) == U.load(U.noticed(True{}, j), n, i, s) : U.Out}:
-  match j s:
-    case True{} U.Slot{True{}, v}:
-      L.clash({U.load(False{}, n, i, U.Slot{True{}, U.Null{}}) == U.load(False{}, n, i, U.Slot{True{}, v}) : U.Out}, e)
-    case True{} U.Slot{False{}, v}:
+def bit_near(b: Bool) -> L.Is(U.near(U.bit(b))):
+  match b:
+    case True{}:
       {==}
-    case False{} U.Slot{True{}, v}:
-      {==}
-    case False{} U.Slot{False{}, v}:
+    case False{}:
       {==}
 
-def load_near(j: Bool, -n: Nat, -i: Nat, s: U.Slot, e: L.Is(U.marked_slot(j, s)))
-  -> L.Is(near_out(U.load(U.noticed(True{}, j), n, i, s))):
-  match j s:
-    case True{} U.Slot{True{}, v}:
-      L.clash(L.Is(U.near(v)), e)
-    case True{} U.Slot{False{}, v}:
-      e
-    case False{} U.Slot{True{}, v}:
+def check_blank(-n: Nat, -i: Nat, nullness: Bool, v: U.Value)
+  -> {U.check(True{}, n, i, U.Slot{True{}, nullness, U.hint(nullness, v)})
+      == U.check(True{}, n, i, U.Slot{True{}, nullness, v}) : U.Out}:
+  match nullness v:
+    case False{} v:
       {==}
-    case False{} U.Slot{False{}, v}:
-      e
+    case True{} U.Null{}:
+      {==}
+    case True{} U.Prim{c}:
+      {==}
+    case True{} U.Ref{c}:
+      {==}
+    case True{} U.Far{c}:
+      {==}
 
-def load_object_blank(o: U.Object, +n: Nat, +i: Nat, +e: L.Is(marked_object(o)))
-  -> {U.load(U.noticed(True{}, U.is_jdk(blank_object(o))), n, i, U.slot_of(blank_object(o), i))
-      == U.load(U.noticed(True{}, U.is_jdk(o)), n, i, U.slot_of(o, i)) : U.Out}:
+# `a` tells a null check from a load.
+def access_blank(a: Bool, j: Bool, -n: Nat, -i: Nat, s: U.Slot, e: L.Is(U.marked_slot(j, s)))
+  -> {U.access(a, U.noticed(True{}, j), n, i, U.blank_slot(s)) == U.access(a, U.noticed(True{}, j), n, i, s) : U.Out}:
+  match a j s:
+    case +a True{} U.Slot{True{}, +k, +v}:
+      L.clash({U.access(a, False{}, n, i, U.Slot{True{}, k, U.hint(k, v)})
+        == U.access(a, False{}, n, i, U.Slot{True{}, k, v}) : U.Out}, e)
+    case a j U.Slot{False{}, k, v}:
+      {==}
+    case True{} False{} U.Slot{True{}, k, v}:
+      check_blank(n, i, k, v)
+    case False{} False{} U.Slot{True{}, k, v}:
+      {==}
+
+def access_near(a: Bool, j: Bool, -n: Nat, -i: Nat, s: U.Slot, e: L.Is(U.marked_slot(j, s)))
+  -> L.Is(near_out(U.access(a, U.noticed(True{}, j), n, i, s))):
+  match a j s:
+    case +a True{} U.Slot{True{}, k, +v}:
+      L.clash(L.Is(near_out(U.access(a, False{}, n, i, U.Slot{True{}, k, v}))), e)
+    case True{} True{} U.Slot{False{}, k, v}:
+      bit_near(U.is_null(v))
+    case True{} False{} U.Slot{False{}, k, v}:
+      bit_near(U.is_null(v))
+    case False{} True{} U.Slot{False{}, k, v}:
+      e
+    case False{} False{} U.Slot{False{}, k, v}:
+      e
+    case True{} False{} U.Slot{True{}, True{}, v}:
+      bit_near(U.is_null(v))
+    case True{} False{} U.Slot{True{}, False{}, v}:
+      {==}
+    case False{} False{} U.Slot{True{}, k, v}:
+      {==}
+
+def access_object_blank(+a: Bool, o: U.Object, +n: Nat, +i: Nat, +e: L.Is(marked_object(o)))
+  -> {U.access(a, U.noticed(True{}, U.is_jdk(blank_object(o))), n, i, U.slot_of(blank_object(o), i))
+      == U.access(a, U.noticed(True{}, U.is_jdk(o)), n, i, U.slot_of(o, i)) : U.Out}:
   match o:
     case U.Object{+j, l, +ss}:
       %Equal.sym(U.Slot, U.slot(U.blank_slots(ss), i), U.blank_slot(U.slot(ss, i)), slot_blank(ss, i))
-        : {U.load(U.noticed(True{}, j), n, i, _) == U.load(U.noticed(True{}, j), n, i, U.slot(ss, i)) : U.Out}
-      load_blank(j, n, i, U.slot(ss, i), slot_marked(j, ss, i, e))
+        : {U.access(a, U.noticed(True{}, j), n, i, _) == U.access(a, U.noticed(True{}, j), n, i, U.slot(ss, i)) : U.Out}
+      access_blank(a, j, n, i, U.slot(ss, i), slot_marked(j, ss, i, e))
 
-def load_object_near(o: U.Object, -n: Nat, +i: Nat, +e: L.Is(marked_object(o)))
-  -> L.Is(near_out(U.load(U.noticed(True{}, U.is_jdk(o)), n, i, U.slot_of(o, i)))):
+def access_object_near(+a: Bool, o: U.Object, -n: Nat, +i: Nat, +e: L.Is(marked_object(o)))
+  -> L.Is(near_out(U.access(a, U.noticed(True{}, U.is_jdk(o)), n, i, U.slot_of(o, i)))):
   match o:
     case U.Object{+j, l, +ss}:
-      load_near(j, n, i, U.slot(ss, i), slot_marked(j, ss, i, e))
+      access_near(a, j, n, i, U.slot(ss, i), slot_marked(j, ss, i, e))
 
-def get_known(v: U.Value, +i: Nat, s: U.State, +e: L.Is(U.near(v)), +m: L.Is(U.marked(s)))
-  -> {U.get(True{}, v, i, U.known(s)) == U.get(True{}, v, i, s) : U.Out}:
+def get_known(+a: Bool, v: U.Value, +i: Nat, s: U.State, +e: L.Is(U.near(v)), +m: L.Is(U.marked(s)))
+  -> {U.get(a, True{}, v, i, U.known(s)) == U.get(a, True{}, v, i, s) : U.Out}:
   match v s:
     case U.Null{} U.State{h, u}:
       {==}
@@ -121,23 +153,23 @@ def get_known(v: U.Value, +i: Nat, s: U.State, +e: L.Is(U.near(v)), +m: L.Is(U.m
       {==}
     case U.Ref{+n} U.State{+h, u}:
       %Equal.sym(U.Object, U.object(U.blank(h), n), blank_object(U.object(h, n)), object_blank(h, n))
-        : {U.load(U.noticed(True{}, U.is_jdk(_)), n, i, U.slot_of(_, i))
-            == U.load(U.noticed(True{}, U.is_jdk(U.object(h, n))), n, i, U.slot_of(U.object(h, n), i)) : U.Out}
-      load_object_blank(U.object(h, n), n, i, object_marked(h, n, m))
+        : {U.access(a, U.noticed(True{}, U.is_jdk(_)), n, i, U.slot_of(_, i))
+            == U.access(a, U.noticed(True{}, U.is_jdk(U.object(h, n))), n, i, U.slot_of(U.object(h, n), i)) : U.Out}
+      access_object_blank(a, U.object(h, n), n, i, object_marked(h, n, m))
     case U.Far{+n} U.State{+h, +u}:
-      L.clash({U.get(True{}, U.Far{n}, i, U.known(U.State{h, u})) == U.get(True{}, U.Far{n}, i, U.State{h, u}) : U.Out}, e)
+      L.clash({U.get(a, True{}, U.Far{n}, i, U.known(U.State{h, u})) == U.get(a, True{}, U.Far{n}, i, U.State{h, u}) : U.Out}, e)
 
-def get_near(v: U.Value, +i: Nat, s: U.State, +e: L.Is(U.near(v)), +m: L.Is(U.marked(s)))
-  -> L.Is(near_out(U.get(True{}, v, i, s))):
+def get_near(+a: Bool, v: U.Value, +i: Nat, s: U.State, +e: L.Is(U.near(v)), +m: L.Is(U.marked(s)))
+  -> L.Is(near_out(U.get(a, True{}, v, i, s))):
   match v s:
     case U.Null{} U.State{h, u}:
       {==}
     case U.Prim{c} U.State{h, u}:
       {==}
     case U.Ref{+n} U.State{+h, u}:
-      load_object_near(U.object(h, n), n, i, object_marked(h, n, m))
+      access_object_near(a, U.object(h, n), n, i, object_marked(h, n, m))
     case U.Far{+n} U.State{+h, +u}:
-      L.clash(L.Is(near_out(U.get(True{}, U.Far{n}, i, U.State{h, u}))), e)
+      L.clash(L.Is(near_out(U.get(a, True{}, U.Far{n}, i, U.State{h, u}))), e)
 
 # Writing
 # -------
@@ -207,7 +239,7 @@ def recorded_blank(vs: U.Vals()) -> {U.blank_slots(U.recorded(vs)) == U.recorded
     case Nil{}:
       {==}
     case Con{v, t}:
-      L.cons(U.Slot, U.Slot{False{}, v}, U.blank_slots(U.recorded(t)), U.recorded(t), recorded_blank(t))
+      L.cons(U.Slot, U.Slot{False{}, True{}, v}, U.blank_slots(U.recorded(t)), U.recorded(t), recorded_blank(t))
 
 def join_blank(h: U.Heap(), +j: Bool, +l: Nat, +vs: U.Vals())
   -> {G.join(U.Object, U.blank(h), [U.Object{j, l, U.recorded(vs)}])
@@ -265,13 +297,6 @@ def known_res(r: U.Res) -> U.Res:
 
 def Good(+r: U.Res) -> Data:
   L.Is(G.both(near_out(U.out(r)), U.marked(U.after(r))))
-
-def bit_near(b: Bool) -> L.Is(U.near(U.bit(b))):
-  match b:
-    case True{}:
-      {==}
-    case False{}:
-      {==}
 
 def plus_near(v: U.Value, w: U.Value) -> L.Is(near_out(U.plus(v, w))):
   match v w:
@@ -350,8 +375,11 @@ def act_good(step: U.Step, +env: U.Vals(), +s: U.State, +e: L.Is(U.all_near(env)
     case U.New{+j, +l, +xs}:
       create_good(j, l, U.locals(xs, env), s, locals_near(xs, env, e), m)
     case U.Get{+x, +i}:
-      L.both_i(near_out(U.get(True{}, U.pick(env, x), i, s)), U.marked(s),
-        get_near(U.pick(env, x), i, s, pick_near(env, x, e), m), m)
+      L.both_i(near_out(U.get(False{}, True{}, U.pick(env, x), i, s)), U.marked(s),
+        get_near(False{}, U.pick(env, x), i, s, pick_near(env, x, e), m), m)
+    case U.IsNull{+x, +i}:
+      L.both_i(near_out(U.get(True{}, True{}, U.pick(env, x), i, s)), U.marked(s),
+        get_near(True{}, U.pick(env, x), i, s, pick_near(env, x, e), m), m)
     case U.Put{+x, +i, +y}:
       put_good(U.pick(env, x), i, U.pick(env, y), s, pick_near(env, x, e), pick_near(env, y, e), m)
     case U.Throw{+x}:
@@ -373,8 +401,11 @@ def act_known(step: U.Step, +env: U.Vals(), +s: U.State, +e: L.Is(U.all_near(env
     case U.New{+j, +l, +xs}:
       create_known(j, l, U.locals(xs, env), s)
     case U.Get{+x, +i}:
-      Equal.cong(U.Out, U.Res, o => U.Res{o, U.known(s)}, U.get(True{}, U.pick(env, x), i, U.known(s)),
-        U.get(True{}, U.pick(env, x), i, s), get_known(U.pick(env, x), i, s, pick_near(env, x, e), m))
+      Equal.cong(U.Out, U.Res, o => U.Res{o, U.known(s)}, U.get(False{}, True{}, U.pick(env, x), i, U.known(s)),
+        U.get(False{}, True{}, U.pick(env, x), i, s), get_known(False{}, U.pick(env, x), i, s, pick_near(env, x, e), m))
+    case U.IsNull{+x, +i}:
+      Equal.cong(U.Out, U.Res, o => U.Res{o, U.known(s)}, U.get(True{}, True{}, U.pick(env, x), i, U.known(s)),
+        U.get(True{}, True{}, U.pick(env, x), i, s), get_known(True{}, U.pick(env, x), i, s, pick_near(env, x, e), m))
     case U.Put{+x, +i, +y}:
       put_known(U.pick(env, x), i, U.pick(env, y), s, pick_near(env, x, e))
     case U.Throw{x}:
@@ -501,25 +532,31 @@ def Untouched(r: U.Res) -> Data:
 def QuietNext(-k: Next(), -j: Next()) -> Type:
   @+v: U.Value -> @+t: U.State -> @+q: Untouched(j(v, t)) -> {k(v, t) == j(v, t) : U.Res}
 
-def load_quiet(b: Bool, -n: Nat, -i: Nat, s: U.Slot, +q: L.Not(U.touched(U.load(b, n, i, s))))
-  -> {U.load(False{}, n, i, s) == U.load(b, n, i, s) : U.Out}:
-  match b s:
-    case True{} U.Slot{True{}, v}:
-      L.clash2({U.load(False{}, n, i, U.Slot{True{}, v}) == U.load(True{}, n, i, U.Slot{True{}, v}) : U.Out}, q)
-    case True{} U.Slot{False{}, v}:
+def access_quiet(a: Bool, b: Bool, -n: Nat, -i: Nat, s: U.Slot, +q: L.Not(U.touched(U.access(a, b, n, i, s))))
+  -> {U.access(a, False{}, n, i, s) == U.access(a, b, n, i, s) : U.Out}:
+  match a b s:
+    case a False{} s:
       {==}
-    case False{} U.Slot{g, v}:
+    case True{} True{} U.Slot{False{}, k, v}:
       {==}
+    case False{} True{} U.Slot{False{}, k, v}:
+      {==}
+    case True{} True{} U.Slot{True{}, True{}, v}:
+      {==}
+    case True{} True{} U.Slot{True{}, False{}, v}:
+      L.clash2({U.check(False{}, n, i, U.Slot{True{}, False{}, v}) == U.check(True{}, n, i, U.Slot{True{}, False{}, v}) : U.Out}, q)
+    case False{} True{} U.Slot{True{}, k, v}:
+      L.clash2({U.load(False{}, n, i, U.Slot{True{}, k, v}) == U.load(True{}, n, i, U.Slot{True{}, k, v}) : U.Out}, q)
 
-def get_quiet(v: U.Value, +i: Nat, s: U.State, +q: L.Not(U.touched(U.get(True{}, v, i, s))))
-  -> {U.get(False{}, v, i, s) == U.get(True{}, v, i, s) : U.Out}:
+def get_quiet(+a: Bool, v: U.Value, +i: Nat, s: U.State, +q: L.Not(U.touched(U.get(a, True{}, v, i, s))))
+  -> {U.get(a, False{}, v, i, s) == U.get(a, True{}, v, i, s) : U.Out}:
   match v s:
     case U.Null{} s:
       {==}
     case U.Prim{c} s:
       {==}
     case U.Ref{+n} U.State{+h, u}:
-      load_quiet(U.noticed(True{}, U.is_jdk(U.object(h, n))), n, i, U.slot_of(U.object(h, n), i), q)
+      access_quiet(a, U.noticed(True{}, U.is_jdk(U.object(h, n))), n, i, U.slot_of(U.object(h, n), i), q)
     case U.Far{n} U.State{h, u}:
       {==}
 
@@ -539,8 +576,11 @@ def act_quiet(step: U.Step, +env: U.Vals(), +s: U.State, +q: Untouched(U.act(Tru
     case U.New{j, l, xs}:
       {==}
     case U.Get{+x, +i}:
-      Equal.cong(U.Out, U.Res, o => U.Res{o, s}, U.get(False{}, U.pick(env, x), i, s),
-        U.get(True{}, U.pick(env, x), i, s), get_quiet(U.pick(env, x), i, s, q))
+      Equal.cong(U.Out, U.Res, o => U.Res{o, s}, U.get(False{}, False{}, U.pick(env, x), i, s),
+        U.get(False{}, True{}, U.pick(env, x), i, s), get_quiet(False{}, U.pick(env, x), i, s, q))
+    case U.IsNull{+x, +i}:
+      Equal.cong(U.Out, U.Res, o => U.Res{o, s}, U.get(True{}, False{}, U.pick(env, x), i, s),
+        U.get(True{}, True{}, U.pick(env, x), i, s), get_quiet(True{}, U.pick(env, x), i, s, q))
     case U.Put{x, i, y}:
       {==}
     case U.Throw{x}:
@@ -631,70 +671,70 @@ def quiet(fuel: Nat, code: U.Code, +p: U.Program(), +env: U.Vals(), +s: U.State,
 
 # Every gap of the second state was a gap of the first, with the same content.
 def Keeps(-s: U.State, -t: U.State) -> Type:
-  @+n: Nat -> @+i: Nat -> @+v: U.Value -> @+e: {U.slot_in(t, n, i) == U.Slot{True{}, v} : U.Slot}
-    -> {U.slot_in(s, n, i) == U.Slot{True{}, v} : U.Slot}
+  @+n: Nat -> @+i: Nat -> @+c: Bool -> @+v: U.Value -> @+e: {U.slot_in(t, n, i) == U.Slot{True{}, c, v} : U.Slot}
+    -> {U.slot_in(s, n, i) == U.Slot{True{}, c, v} : U.Slot}
 
 def gap_of(s: U.Slot) -> Bool:
   match s:
-    case U.Slot{g, v}:
+    case U.Slot{g, k, v}:
       g
 
-def no_gap(-P: Type, -v: U.Value, -w: U.Value, e: {U.Slot{False{}, v} == U.Slot{True{}, w} : U.Slot}) -> P:
+def no_gap(-P: Type, -v: U.Value, -c: Bool, -w: U.Value, e: {U.Slot{False{}, True{}, v} == U.Slot{True{}, c, w} : U.Slot}) -> P:
   L.clash(P, Equal.sym(Bool, True{}, False{}, Equal.sym(Bool, False{}, True{},
-    Equal.cong(U.Slot, Bool, x => gap_of(x), U.Slot{False{}, v}, U.Slot{True{}, w}, e))))
+    Equal.cong(U.Slot, Bool, x => gap_of(x), U.Slot{False{}, True{}, v}, U.Slot{True{}, c, w}, e))))
 
-def write_slot_keeps(ss: Slots(), i: Nat, -w: U.Value, k: Nat, -v: U.Value,
-    e: {U.slot(U.write_slot(ss, i, w), k) == U.Slot{True{}, v} : U.Slot})
-  -> {U.slot(ss, k) == U.Slot{True{}, v} : U.Slot}:
+def write_slot_keeps(ss: Slots(), i: Nat, -w: U.Value, k: Nat, -c: Bool, -v: U.Value,
+    e: {U.slot(U.write_slot(ss, i, w), k) == U.Slot{True{}, c, v} : U.Slot})
+  -> {U.slot(ss, k) == U.Slot{True{}, c, v} : U.Slot}:
   match ss i k:
     case Nil{} i k:
       e
     case Con{s, t} 0n 0n:
-      no_gap({s == U.Slot{True{}, v} : U.Slot}, w, v, e)
+      no_gap({s == U.Slot{True{}, c, v} : U.Slot}, w, c, v, e)
     case Con{s, t} 0n 1n+q:
       e
     case Con{s, t} 1n+p 0n:
       e
     case Con{s, t} 1n+p 1n+q:
-      write_slot_keeps(t, p, w, q, v, e)
+      write_slot_keeps(t, p, w, q, c, v, e)
 
-def write_keeps(h: U.Heap(), n: Nat, +i: Nat, -w: U.Value, k: Nat, +j: Nat, -v: U.Value,
-    e: {U.slot_of(U.object(U.write(h, n, i, w), k), j) == U.Slot{True{}, v} : U.Slot})
-  -> {U.slot_of(U.object(h, k), j) == U.Slot{True{}, v} : U.Slot}:
+def write_keeps(h: U.Heap(), n: Nat, +i: Nat, -w: U.Value, k: Nat, +j: Nat, -c: Bool, -v: U.Value,
+    e: {U.slot_of(U.object(U.write(h, n, i, w), k), j) == U.Slot{True{}, c, v} : U.Slot})
+  -> {U.slot_of(U.object(h, k), j) == U.Slot{True{}, c, v} : U.Slot}:
   match h n k:
     case Nil{} n k:
       e
     case Con{U.Object{d, l, ss}, t} 0n 0n:
-      write_slot_keeps(ss, i, w, j, v, e)
+      write_slot_keeps(ss, i, w, j, c, v, e)
     case Con{U.Object{d, l, ss}, t} 0n 1n+q:
       e
     case Con{U.Object{d, l, ss}, t} 1n+p 0n:
       e
     case Con{U.Object{d, l, ss}, t} 1n+p 1n+q:
-      write_keeps(t, p, i, w, q, j, v, e)
+      write_keeps(t, p, i, w, q, j, c, v, e)
 
-def recorded_no_gap(-P: Type, vs: U.Vals(), k: Nat, -v: U.Value,
-    e: {U.slot(U.recorded(vs), k) == U.Slot{True{}, v} : U.Slot}) -> P:
+def recorded_no_gap(-P: Type, vs: U.Vals(), k: Nat, -c: Bool, -v: U.Value,
+    e: {U.slot(U.recorded(vs), k) == U.Slot{True{}, c, v} : U.Slot}) -> P:
   match vs k:
     case Nil{} k:
-      no_gap(P, U.Null{}, v, e)
+      no_gap(P, U.Null{}, c, v, e)
     case Con{w, t} 0n:
-      no_gap(P, w, v, e)
+      no_gap(P, w, c, v, e)
     case Con{w, t} 1n+q:
-      recorded_no_gap(P, t, q, v, e)
+      recorded_no_gap(P, t, q, c, v, e)
 
-def join_keeps(h: U.Heap(), -d: Bool, -l: Nat, vs: U.Vals(), k: Nat, +j: Nat, -v: U.Value,
-    e: {U.slot_of(U.object(G.join(U.Object, h, [U.Object{d, l, U.recorded(vs)}]), k), j) == U.Slot{True{}, v} : U.Slot})
-  -> {U.slot_of(U.object(h, k), j) == U.Slot{True{}, v} : U.Slot}:
+def join_keeps(h: U.Heap(), -d: Bool, -l: Nat, vs: U.Vals(), k: Nat, +j: Nat, -c: Bool, -v: U.Value,
+    e: {U.slot_of(U.object(G.join(U.Object, h, [U.Object{d, l, U.recorded(vs)}]), k), j) == U.Slot{True{}, c, v} : U.Slot})
+  -> {U.slot_of(U.object(h, k), j) == U.Slot{True{}, c, v} : U.Slot}:
   match h k:
     case Nil{} 0n:
-      recorded_no_gap({U.slot(Nil{}, j) == U.Slot{True{}, v} : U.Slot}, vs, j, v, e)
+      recorded_no_gap({U.slot(Nil{}, j) == U.Slot{True{}, c, v} : U.Slot}, vs, j, c, v, e)
     case Nil{} 1n+q:
       e
     case Con{o, t} 0n:
       e
     case Con{o, t} 1n+q:
-      join_keeps(t, d, l, vs, q, j, v, e)
+      join_keeps(t, d, l, vs, q, j, c, v, e)
 
 def Hides(s: U.State, t: U.State) -> Data:
   {U.hidden(t) == U.hidden(s) : U.Heap()}
@@ -703,12 +743,12 @@ type Kept<-s: U.State, -t: U.State> is Type:
   Kept{slots: Keeps(s, t), hides: Hides(s, t)}
 
 def same_kept(-s: U.State) -> Kept<s, s>:
-  Kept{+n => +j => +v => +e => e, {==}}
+  Kept{+n => +j => +c => +v => +e => e, {==}}
 
 def then_kept(-s: U.State, -t: U.State, -u: U.State, a: Kept<s, t>, b: Kept<t, u>) -> Kept<s, u>:
   match a b:
     case Kept{f, x} Kept{g, y}:
-      Kept{+n => +j => +v => +e => f(n, j, v, g(n, j, v, e)),
+      Kept{+n => +j => +c => +v => +e => f(n, j, c, v, g(n, j, c, v, e)),
         Equal.trans(U.Heap(), U.hidden(u), U.hidden(t), U.hidden(s), y, x)}
 
 def put_kept(x: U.Value, +i: Nat, +w: U.Value, s: U.State, +e: L.Is(U.near(x)))
@@ -719,14 +759,14 @@ def put_kept(x: U.Value, +i: Nat, +w: U.Value, s: U.State, +e: L.Is(U.near(x)))
     case U.Prim{c} s:
       same_kept(s)
     case U.Ref{+m} U.State{+h, u}:
-      Kept{+n => +j => +v => +a => write_keeps(h, m, i, w, n, j, v, a), {==}}
+      Kept{+n => +j => +c => +v => +a => write_keeps(h, m, i, w, n, j, c, v, a), {==}}
     case U.Far{+m} U.State{+h, +u}:
       L.clash(Kept<U.State{h, u}, U.after(U.put(U.Far{m}, i, w, U.State{h, u}))>, e)
 
 def create_kept(-d: Bool, -l: Nat, +vs: U.Vals(), s: U.State) -> Kept<s, U.after(U.create(d, l, vs, s))>:
   match s:
     case U.State{+h, u}:
-      Kept{+n => +j => +v => +a => join_keeps(h, d, l, vs, n, j, v, a), {==}}
+      Kept{+n => +j => +c => +v => +a => join_keeps(h, d, l, vs, n, j, c, v, a), {==}}
 
 def act_kept(step: U.Step, +env: U.Vals(), +s: U.State, +e: L.Is(U.all_near(env)))
   -> Kept<s, U.after(U.act(True{}, step, env, s))>:
@@ -744,6 +784,8 @@ def act_kept(step: U.Step, +env: U.Vals(), +s: U.State, +e: L.Is(U.all_near(env)
     case U.New{j, l, xs}:
       create_kept(j, l, U.locals(xs, env), s)
     case U.Get{x, i}:
+      same_kept(s)
+    case U.IsNull{x, i}:
       same_kept(s)
     case U.Put{+x, i, y}:
       put_kept(U.pick(env, x), i, U.pick(env, y), s, pick_near(env, x, e))
@@ -807,14 +849,30 @@ def kept(fuel: Nat, code: U.Code, +p: U.Program(), +env: U.Vals(), +s: U.State, 
 def Changes() -> Data:
   List<&2, U.Change>
 
+def hint_twice(k: Bool, v: U.Value) -> {U.hint(k, U.hint(k, v)) == U.hint(k, v) : U.Value}:
+  match k v:
+    case False{} v:
+      {==}
+    case True{} U.Null{}:
+      {==}
+    case True{} U.Prim{c}:
+      {==}
+    case True{} U.Ref{c}:
+      {==}
+    case True{} U.Far{c}:
+      {==}
+
 def blank_slots_twice(ss: Slots()) -> {U.blank_slots(U.blank_slots(ss)) == U.blank_slots(ss) : Slots()}:
   match ss:
     case Nil{}:
       {==}
-    case Con{U.Slot{True{}, v}, +t}:
-      L.cons(U.Slot, U.Slot{True{}, U.Null{}}, U.blank_slots(U.blank_slots(t)), U.blank_slots(t), blank_slots_twice(t))
-    case Con{U.Slot{False{}, +v}, +t}:
-      L.cons(U.Slot, U.Slot{False{}, v}, U.blank_slots(U.blank_slots(t)), U.blank_slots(t), blank_slots_twice(t))
+    case Con{U.Slot{True{}, +k, +v}, +t}:
+      L.cons2(U.Slot, U.Slot{True{}, k, U.hint(k, U.hint(k, v))}, U.Slot{True{}, k, U.hint(k, v)},
+        U.blank_slots(U.blank_slots(t)), U.blank_slots(t),
+        Equal.cong(U.Value, U.Slot, x => U.Slot{True{}, k, x}, U.hint(k, U.hint(k, v)), U.hint(k, v), hint_twice(k, v)),
+        blank_slots_twice(t))
+    case Con{U.Slot{False{}, +k, +v}, +t}:
+      L.cons(U.Slot, U.Slot{False{}, k, v}, U.blank_slots(U.blank_slots(t)), U.blank_slots(t), blank_slots_twice(t))
 
 def blank_twice(h: U.Heap()) -> {U.blank(U.blank(h)) == U.blank(h) : U.Heap()}:
   match h:
@@ -829,13 +887,13 @@ def blank_twice(h: U.Heap()) -> {U.blank(U.blank(h)) == U.blank(h) : U.Heap()}:
 
 def change_known(a: U.Slot, b: U.Slot) -> {U.change(U.blank_slot(a), U.blank_slot(b)) == U.change(a, b) : U.Change}:
   match a b:
-    case U.Slot{True{}, v} U.Slot{True{}, w}:
+    case U.Slot{True{}, k, v} U.Slot{True{}, m, w}:
       {==}
-    case U.Slot{True{}, v} U.Slot{False{}, w}:
+    case U.Slot{True{}, k, v} U.Slot{False{}, m, w}:
       {==}
-    case U.Slot{False{}, v} U.Slot{True{}, w}:
+    case U.Slot{False{}, k, v} U.Slot{True{}, m, w}:
       {==}
-    case U.Slot{False{}, v} U.Slot{False{}, w}:
+    case U.Slot{False{}, k, v} U.Slot{False{}, m, w}:
       {==}
 
 def change_slots_known(ss: Slots(), ts: Slots(), +xs: Changes(), +ys: Changes(), +e: {xs == ys : Changes()})
@@ -878,9 +936,9 @@ def same_changes(+s: U.State, +s2: U.State, +t: U.State, +t2: U.State, +a: {U.kn
 
 def marked_slot_known(-j: Bool, s: U.Slot) -> {U.marked_slot(j, U.blank_slot(s)) == U.marked_slot(j, s) : Bool}:
   match s:
-    case U.Slot{True{}, v}:
+    case U.Slot{True{}, k, v}:
       {==}
-    case U.Slot{False{}, v}:
+    case U.Slot{False{}, k, v}:
       {==}
 
 def both_eq(-a: Bool, -b: Bool, -c: Bool, -d: Bool, e: {a == b : Bool}, f: {c == d : Bool})
@@ -922,9 +980,9 @@ def gaps_slots_known(ss: Slots(), +x: Nat, +y: Nat, +e: {x == y : Nat})
   match ss:
     case Nil{}:
       e
-    case Con{U.Slot{True{}, v}, +t}:
+    case Con{U.Slot{True{}, k, v}, +t}:
       Equal.cong(Nat, Nat, n => 1n+n, U.gaps_slots(U.blank_slots(t), x), U.gaps_slots(t, y), gaps_slots_known(t, x, y, e))
-    case Con{U.Slot{False{}, v}, +t}:
+    case Con{U.Slot{False{}, k, v}, +t}:
       gaps_slots_known(t, x, y, e)
 
 def gaps_heap_known(h: U.Heap()) -> {U.gaps_heap(U.blank(h)) == U.gaps_heap(h) : Nat}:
@@ -995,11 +1053,11 @@ def real_alike(+fuel: Nat, +code: U.Code, +p: U.Program(), +env: U.Vals(), +s: U
     : U.SameRun(s, r, t, _)
   alike(r, q, s, t, a, k)
 
-def slots_kept(+n: Nat, +i: Nat, +v: U.Value, -s: U.State, -t: U.State, k: Kept<s, t>,
-    +e: {U.slot_in(t, n, i) == U.Slot{True{}, v} : U.Slot}) -> {U.slot_in(s, n, i) == U.Slot{True{}, v} : U.Slot}:
+def slots_kept(+n: Nat, +i: Nat, +c: Bool, +v: U.Value, -s: U.State, -t: U.State, k: Kept<s, t>,
+    +e: {U.slot_in(t, n, i) == U.Slot{True{}, c, v} : U.Slot}) -> {U.slot_in(s, n, i) == U.Slot{True{}, c, v} : U.Slot}:
   match k:
     case Kept{f, x}:
-      f(n, i, v, e)
+      f(n, i, c, v, e)
 
 def hidden_kept(-s: U.State, -t: U.State, k: Kept<s, t>) -> Hides(s, t):
   match k:

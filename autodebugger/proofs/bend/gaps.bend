@@ -14,8 +14,10 @@ type Value is Data:
   Ref{node: Nat}
   Far{node: Nat}
 
+# Of a gap it may be known whether the content is null (`nullness`): an object
+# that could not be saved is there, but a field that nobody looked at may be null.
 type Slot is Data:
-  Slot{gap: Bool, value: Value}
+  Slot{gap: Bool, nullness: Bool, value: Value}
 
 # Only the code of a JDK object reads its slots, and that code is not watched.
 type Object is Data:
@@ -55,6 +57,7 @@ type Step is Data:
   Plus{x: Nat, y: Nat}
   New{jdk: Bool, label: Nat, xs: List<&2, Nat>}
   Get{x: Nat, slot: Nat}
+  IsNull{x: Nat, slot: Nat}                         # x.slot == null, in one step
   Put{x: Nat, slot: Nat, y: Nat}
   Throw{x: Nat}
 
@@ -101,13 +104,13 @@ def recorded(vs: Vals()) -> List<&2, Slot>:
     case Nil{}:
       Nil{}
     case Con{v, t}:
-      Slot{False{}, v} <> recorded(t)
+      Slot{False{}, True{}, v} <> recorded(t)
 
 # A slot that does not exist reads as null.
 def slot(ss: List<&2, Slot>, i: Nat) -> Slot:
   match ss i:
     case Nil{} _:
-      Slot{False{}, Null{}}
+      Slot{False{}, True{}, Null{}}
     case Con{s, t} 0n:
       s
     case Con{s, t} 1n+p:
@@ -138,7 +141,7 @@ def write_slot(ss: List<&2, Slot>, i: Nat, v: Value) -> List<&2, Slot>:
     case Nil{} _:
       Nil{}
     case Con{s, t} 0n:
-      Slot{False{}, v} <> t
+      Slot{False{}, True{}, v} <> t
     case Con{s, t} 1n+p:
       s <> write_slot(t, p, v)
 
@@ -185,12 +188,49 @@ def noticed(watch: Bool, jdk: Bool) -> Bool:
 
 def load(noticed: Bool, n: Nat, i: Nat, s: Slot) -> Out:
   match noticed s:
-    case True{} Slot{True{}, v}:
+    case True{} Slot{True{}, k, v}:
       Touched{n, i}
-    case True{} Slot{False{}, v}:
+    case True{} Slot{False{}, k, v}:
       Returned{v}
-    case False{} Slot{g, v}:
+    case False{} Slot{g, k, v}:
       Returned{v}
+
+def bit(b: Bool) -> Value:
+  match b:
+    case True{}:
+      Prim{1n}
+    case False{}:
+      Prim{0n}
+
+def is_null(v: Value) -> Bool:
+  match v:
+    case Null{}:
+      True{}
+    case Prim{c}:
+      False{}
+    case Ref{i}:
+      False{}
+    case Far{i}:
+      False{}
+
+# A null check that needs no more than what is known does not touch the gap.
+def check(noticed: Bool, n: Nat, i: Nat, s: Slot) -> Out:
+  match noticed s:
+    case True{} Slot{True{}, False{}, v}:
+      Touched{n, i}
+    case True{} Slot{True{}, True{}, v}:
+      Returned{bit(is_null(v))}
+    case True{} Slot{False{}, k, v}:
+      Returned{bit(is_null(v))}
+    case False{} Slot{g, k, v}:
+      Returned{bit(is_null(v))}
+
+def access(null_check: Bool, noticed: Bool, n: Nat, i: Nat, s: Slot) -> Out:
+  match null_check:
+    case True{}:
+      check(noticed, n, i, s)
+    case False{}:
+      load(noticed, n, i, s)
 
 def identical(v: Value, w: Value) -> Bool:
   match v w:
@@ -204,13 +244,6 @@ def identical(v: Value, w: Value) -> Bool:
       G.eq(i, j)
     case _ _:
       False{}
-
-def bit(b: Bool) -> Value:
-  match b:
-    case True{}:
-      Prim{1n}
-    case False{}:
-      Prim{0n}
 
 def truthy(v: Value) -> Bool:
   match v:
@@ -235,16 +268,16 @@ def plus(v: Value, w: Value) -> Out:
 
 # Nothing marks an object that was not recorded: only the slot that leads to it
 # is marked.
-def get(watch: Bool, v: Value, +i: Nat, s: State) -> Out:
+def get(null_check: Bool, watch: Bool, v: Value, +i: Nat, s: State) -> Out:
   match v s:
     case Null{} s:
       Threw{Prim{0n}}
     case Prim{c} s:
       Threw{Prim{0n}}
     case Ref{+n} State{+h, u}:
-      load(noticed(watch, is_jdk(object(h, n))), n, i, slot_of(object(h, n), i))
+      access(null_check, noticed(watch, is_jdk(object(h, n))), n, i, slot_of(object(h, n), i))
     case Far{+n} State{h, +u}:
-      load(False{}, n, i, slot_of(object(u, n), i))
+      access(null_check, False{}, n, i, slot_of(object(u, n), i))
 
 def put(v: Value, i: Nat, +w: Value, s: State) -> Res:
   match v s:
@@ -277,7 +310,9 @@ def act(watch: Bool, step: Step, +env: Vals(), +s: State) -> Res:
     case New{jdk, label, xs}:
       create(jdk, label, locals(xs, env), s)
     case Get{x, i}:
-      Res{get(watch, pick(env, x), i, s), s}
+      Res{get(False{}, watch, pick(env, x), i, s), s}
+    case IsNull{x, i}:
+      Res{get(True{}, watch, pick(env, x), i, s), s}
     case Put{x, i, y}:
       put(pick(env, x), i, pick(env, y), s)
     case Throw{x}:
@@ -340,14 +375,28 @@ def real(+fuel: Nat, +code: Code, +p: Program(), +env: Vals(), +s: State) -> Res
 # What the laws speak about
 # -------------------------
 
+# What is left of a gap's content: whether it is null, if that is known.
+def hint(nullness: Bool, v: Value) -> Value:
+  match nullness v:
+    case False{} v:
+      Null{}
+    case True{} Null{}:
+      Null{}
+    case True{} Prim{c}:
+      Prim{0n}
+    case True{} Ref{i}:
+      Prim{0n}
+    case True{} Far{i}:
+      Prim{0n}
+
 # What is known of a state: gaps lose their content, and what only gaps lead to
 # is dropped. Two states differ only in gaps if the same is known of them.
 def blank_slot(s: Slot) -> Slot:
   match s:
-    case Slot{True{}, v}:
-      Slot{True{}, Null{}}
-    case Slot{False{}, v}:
-      Slot{False{}, v}
+    case Slot{True{}, +k, v}:
+      Slot{True{}, k, hint(k, v)}
+    case Slot{False{}, k, v}:
+      Slot{False{}, k, v}
 
 def blank_slots(ss: List<&2, Slot>) -> List<&2, Slot>:
   match ss:
@@ -402,9 +451,9 @@ def all_near(vs: Vals()) -> Bool:
 
 def marked_slot(jdk: Bool, s: Slot) -> Bool:
   match s:
-    case Slot{True{}, v}:
+    case Slot{True{}, k, v}:
       Bool.not(jdk)
-    case Slot{False{}, v}:
+    case Slot{False{}, k, v}:
       near(v)
 
 def marked_slots(+jdk: Bool, ss: List<&2, Slot>) -> Bool:
@@ -431,9 +480,9 @@ def gaps_slots(ss: List<&2, Slot>, rest: Nat) -> Nat:
   match ss:
     case Nil{}:
       rest
-    case Con{Slot{True{}, v}, t}:
+    case Con{Slot{True{}, k, v}, t}:
       1n+gaps_slots(t, rest)
-    case Con{Slot{False{}, v}, t}:
+    case Con{Slot{False{}, k, v}, t}:
       gaps_slots(t, rest)
 
 def gaps_heap(h: Heap()) -> Nat:
@@ -466,11 +515,11 @@ def compared(same: Bool, old: Value, new: Value) -> Change:
 
 def change(before: Slot, after: Slot) -> Change:
   match before after:
-    case Slot{g, v} Slot{True{}, w}:
+    case Slot{g, k, v} Slot{True{}, m, w}:
       Kept{}
-    case Slot{True{}, v} Slot{False{}, w}:
+    case Slot{True{}, k, v} Slot{False{}, m, w}:
       Filled{w}
-    case Slot{False{}, +v} Slot{False{}, +w}:
+    case Slot{False{}, k, +v} Slot{False{}, m, +w}:
       compared(identical(v, w), v, w)
 
 def change_slots(before: List<&2, Slot>, after: List<&2, Slot>, rest: List<&2, Change>) -> List<&2, Change>:

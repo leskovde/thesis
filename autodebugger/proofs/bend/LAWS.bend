@@ -314,9 +314,10 @@ law gaps_stay:
   for +marked: {U.marked(s) == True{} : Bool}
   for +node: Nat
   for +slot: Nat
+  for +nullness: Bool
   for +v: U.Value
-  for +gap: {U.slot_in(U.after(U.replay(fuel, code, p, env, s)), node, slot) == U.Slot{True{}, v} : U.Slot}
-  {U.slot_in(s, node, slot) == U.Slot{True{}, v} : U.Slot}
+  for +gap: {U.slot_in(U.after(U.replay(fuel, code, p, env, s)), node, slot) == U.Slot{True{}, nullness, v} : U.Slot}
+  {U.slot_in(s, node, slot) == U.Slot{True{}, nullness, v} : U.Slot}
 
 # What only gaps lead to does not change.
 law hidden_objects_stay:

@@ -131,8 +131,8 @@ def Laws.same_gap_touched(fuel, code, p, env, s, t, recorded, marked, only):
   W.same_out(U.replay(fuel, code, p, env, s), U.replay(fuel, code, p, env, t),
     W.runs_known(fuel, code, p, env, s, t, recorded, marked, only))
 
-def Laws.gaps_stay(fuel, code, p, env, s, recorded, marked, node, slot, v, gap):
-  W.slots_kept(node, slot, v, s, U.after(U.replay(fuel, code, p, env, s)), W.kept(fuel, code, p, env, s, recorded, marked),
+def Laws.gaps_stay(fuel, code, p, env, s, recorded, marked, node, slot, nullness, v, gap):
+  W.slots_kept(node, slot, nullness, v, s, U.after(U.replay(fuel, code, p, env, s)), W.kept(fuel, code, p, env, s, recorded, marked),
     gap)
 
 def Laws.hidden_objects_stay(fuel, code, p, env, s, recorded, marked):

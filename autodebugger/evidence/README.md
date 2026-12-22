@@ -62,6 +62,8 @@ With gaps, the checker also refuses
   **It does not prove both together.**
 - A missing static field that neither the state nor a loss mentions is invisible here. The recorder
   has to mark it.
+- `Opaque` says that there is an object. A replay may therefore let a null check on it pass. The
+  recorder must not mark a static field like this if it does not know that the field was not null.
 - Classes are taken for JDK classes by name: `java.`, `javax.`, `jdk.`, `sun.`, `com.sun.`.
 - JDK methods such as `Arrays.toString` also read arrays that the application holds. Like the design,
   the checker counts the elements of such an array as separate places, so the replayer has to look at

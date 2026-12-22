@@ -420,10 +420,14 @@ def holder() -> U.Vals():
   [U.Ref{0n}]
 
 def known_slot(v: U.Value) -> U.Slot:
-  U.Slot{False{}, v}
+  U.Slot{False{}, True{}, v}
 
+# A gap that may hold null, and one that is known to hold an object or known not to.
 def gap(v: U.Value) -> U.Slot:
-  U.Slot{True{}, v}
+  U.Slot{True{}, False{}, v}
+
+def unsaved(v: U.Value) -> U.Slot:
+  U.Slot{True{}, True{}, v}
 
 def app(ss: List<&2, U.Slot>) -> U.Object:
   U.Object{False{}, 1n, ss}
@@ -467,7 +471,7 @@ def unnoticed_other() -> Ends(happened(reads(), one_slot(gap(U.Prim{7n}))), 1n):
 def noticed() -> {replayed(reads(), one_slot(gap(U.Prim{0n}))) == U.Touched{0n, 0n} : U.Out}:
   {==}
 
-# The same with nothing but a null check: null here, an object there.
+# The same with nothing but a null check after the load: null here, an object there.
 def null_check_one() -> Ends(happened(reads(), one_slot(gap(U.Null{}))), 2n):
   {==}
 
@@ -475,6 +479,32 @@ def null_check_other() -> Ends(happened(reads(), U.State{[app([gap(U.Far{0n})])]
   {==}
 
 def null_check_noticed() -> {replayed(reads(), one_slot(gap(U.Null{}))) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# holder.f == null as one step. If nobody knows whether f is null, it stops too.
+def tests() -> U.Code:
+  U.Do{U.IsNull{0n, 0n}}
+
+def null_test_noticed() -> {replayed(tests(), one_slot(gap(U.Null{}))) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# An object that could not be saved is known not to be null, so the check passes,
+# and loading the object still stops.
+def null_test_allowed() -> Ends(replayed(tests(), one_slot(unsaved(U.Prim{0n}))), 0n):
+  {==}
+
+def null_test_real() -> Ends(happened(tests(), U.State{[app([unsaved(U.Far{0n})])], [app([])]}), 0n):
+  {==}
+
+def null_test_same() -> Same(one_slot(unsaved(U.Prim{0n})), U.State{[app([unsaved(U.Far{0n})])], [app([])]}):
+  {==}
+
+def unsaved_load_noticed() -> {replayed(reads(), one_slot(unsaved(U.Prim{0n}))) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# A field that nobody looked at must not be marked like that. This one was null:
+# the replay says 0, the real run 1.
+def null_test_wrong_mark() -> Ends(happened(tests(), one_slot(gap(U.Null{}))), 1n):
   {==}
 
 # And with nothing but ==: is the content of the gap the holder itself?
