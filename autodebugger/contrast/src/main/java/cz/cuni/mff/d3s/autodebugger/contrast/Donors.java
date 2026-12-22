@@ -35,7 +35,7 @@ public final class Donors {
           || !source.method().equals(call.method())
           || !complete(call)
           || !sameCoverage(base, call.before())
-          || target.judge(call.before(), call.outcome()) != ContrastSearch.Verdict.HIT) continue;
+          || target.recorded(call) != ContrastSearch.Verdict.HIT) continue;
       long d = canonicalDistance(base, CanonicalForm.of(call.before()));
       if (d > maxDistance || d == 0) continue;
       heap.add(new Ranked(call, d));

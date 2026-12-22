@@ -109,3 +109,15 @@ Counted without blank lines, comments, imports and package lines (`boundary` wit
 The search, 944 lines, is not trusted. Beyond the code: the recorder that wrote the calls, the JVM, the
 class path given to the rerun, and that the `Rule` expresses what the reader means. The checker cannot
 tell whether the named version is the program that was run; the rerun uses the one it is given.
+
+### External judgements
+
+ADCE 2 rule tag 3 followed by a text reference name requests agreement with that
+separately supplied version. Both workers run strictly on the same input and original
+crossing tape. Compare canonical outcome (including the full throwable) and after-state.
+An unavailable reference or failed reconstruction yields NOT_COMPARABLE.
+
+External judgements cannot be accepted as testimony. The checker reruns the primary
+trial, compares its behaviour and judges the fresh observation again. An unavailable
+judgement supplies no witness. JUDGE remains an assumption of the proof. In particular
+the reader is responsible for the identity and suitability of supplied class paths.

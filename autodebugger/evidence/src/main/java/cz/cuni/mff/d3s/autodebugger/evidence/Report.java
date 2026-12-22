@@ -9,7 +9,7 @@ import java.util.stream.Collectors;
  * @param rerun whether the trials were run again; if not, they are the producer's word
  * @param problems faults that make all trials unbelievable; if there are any, no claim is accepted
  */
-public record Report(boolean rerun, List<String> problems, List<Ruling> rulings) {
+public record Report(boolean rerun, String judgement, List<String> problems, List<Ruling> rulings) {
   public Report {
     problems = List.copyOf(problems);
     rulings = List.copyOf(rulings);
@@ -37,6 +37,8 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
     else if (!problems.isEmpty()) basis = "The trials were run again. THEY ARE NOT CREDIBLE.";
     else basis = "Every trial that showed something was run again and showed the same.";
     if (rulings.isEmpty()) basis += "\nNOTHING IS CLAIMED.";
+    if (!judgement.isEmpty())
+      basis += "\nJudgement: " + judgement.replaceAll("[\\p{Cc}\\p{Cf}\\u2028\\u2029]", "?");
     return basis
         + problems.stream().map(p -> "\nProblem: " + p).collect(Collectors.joining())
         + rulings.stream().map(this::line).collect(Collectors.joining());

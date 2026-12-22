@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.evidence;
 
+import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.PrimitiveType;
@@ -12,6 +13,31 @@ import java.util.OptionalInt;
 public sealed interface Rule {
   /** The verdict on a complete execution. It uses the execution's own input. */
   Verdict judge(Snapshot before, Outcome outcome);
+
+  /** Can only be evaluated with independently supplied workers. */
+  sealed interface External extends Rule {
+    @Override
+    default Verdict judge(Snapshot before, Outcome outcome) {
+      return Verdict.NOT_COMPARABLE;
+    }
+
+    Verdict evaluate(Rerun runtime, CallRecord call, Snapshot before, Trial.Observed actual);
+  }
+
+  record Agrees(String reference) implements External {
+    @Override
+    public Verdict evaluate(
+        Rerun runtime, CallRecord call, Snapshot before, Trial.Observed actual) {
+      Trial.Result result = runtime.run(reference, call, before, Trial.Policy.STRICT);
+      if (!(result instanceof Trial.Observed other)
+          || !Behaviour.isComplete(other.outcome())
+          || !other.after().isComplete()) return Verdict.NOT_COMPARABLE;
+      return Behaviour.of(actual.outcome(), actual.after())
+              .equals(Behaviour.of(other.outcome(), other.after()))
+          ? Verdict.HIT
+          : Verdict.MISS;
+    }
+  }
 
   /** Any normal return. */
   record Returns() implements Rule {

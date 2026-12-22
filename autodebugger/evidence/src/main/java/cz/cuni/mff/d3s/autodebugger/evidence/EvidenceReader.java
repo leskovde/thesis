@@ -116,6 +116,7 @@ public final class EvidenceReader {
       case 0 -> new Rule.Returns();
       case 1 -> new Rule.Same(EventCodec.decodeOutcome(blob()));
       case 2 -> new Rule.Computes(expression(1));
+      case 3 -> new Rule.Agrees(text());
       default -> throw unknown();
     };
   }

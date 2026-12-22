@@ -23,6 +23,8 @@ import java.util.stream.Stream;
 public record IsolatedRerun(Map<String, Replayer> workers) implements Rerun {
   public IsolatedRerun {
     workers = Map.copyOf(workers);
+    if (workers.values().stream().distinct().count() != workers.size())
+      throw new IllegalArgumentException("each version needs its own worker");
   }
 
   @Override

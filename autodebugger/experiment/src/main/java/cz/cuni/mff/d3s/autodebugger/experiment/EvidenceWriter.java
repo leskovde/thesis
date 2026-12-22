@@ -154,6 +154,9 @@ public final class EvidenceWriter {
     } else if (rule instanceof Rule.Computes computes) {
       out.writeByte(2);
       expression(computes.expected(), 1);
+    } else if (rule instanceof Rule.Agrees agrees) {
+      out.writeByte(3);
+      text(agrees.reference());
     }
   }
 
