@@ -138,7 +138,11 @@ class DeclaredGapsTest {
           declared.toString().contains("ACCEPTED WITH UNTOUCHED GAPS")
               && declared.toString().contains("one had 1 gap and none had more"),
           declared::toString);
-      assertFalse(declared.allAccepted(), "gaps are not accepted silently");
+      assertTrue(declared.allAccepted());
+
+      Report testimony = Checker.check(evidence(CALL, TRIALS, new Claim.WithGaps(1, claim)));
+      assertEquals(Status.WITH_GAPS, testimony.rulings().get(0).status(), testimony::toString);
+      assertFalse(testimony.allAccepted(), "only a rerun can notice that a gap was read");
     }
     assertThrows(
         IllegalArgumentException.class, () -> new Claim.WithGaps(0, new Claim.Reproduces(0, 1)));
@@ -208,6 +212,7 @@ class DeclaredGapsTest {
             evidence(CALL, TRIALS, claim),
             (version, call, state, policy) -> new Trial.NotComparable("read receiver.log"));
     assertEquals(Status.REJECTED, report.rulings().get(0).status());
+    assertFalse(report.allAccepted());
   }
 
   /** Taken as testimony, because the stand-in would never show these. */
