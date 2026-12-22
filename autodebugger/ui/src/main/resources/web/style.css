@@ -84,3 +84,4 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere }
   .slots { grid-template-columns: 1fr 1fr }
   .slots > b, .labels > :first-child { grid-column: 1 / -1 }
 }
+.accepted { color: var(--good); font-weight: 600 }

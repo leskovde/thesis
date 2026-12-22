@@ -2,14 +2,18 @@ import java.io.ByteArrayOutputStream
 
 description = "Bend model, laws and proofs, and the comparison of the model with the Java code"
 
-dependencies { "testImplementation"(project(":trace-model")) }
+dependencies {
+    "testImplementation"(project(":trace-model"))
+    "testImplementation"(project(":evidence"))
+    "testImplementation"(project(":contrast"))
+}
 
 val bend = providers.environmentVariable("BEND").orNull?.let(::File)
     ?: File(System.getProperty("user.home"), ".bend/bin/bend")
 val bendInstalled = bend.canExecute()
 val sources = layout.projectDirectory.dir("bend")
 val rejected = layout.projectDirectory.dir("rejected")
-val model = layout.buildDirectory.file("model/snapshot.mjs")
+val models = layout.buildDirectory.dir("model")
 
 if (!bendInstalled) {
     logger.warn("proofs: Bend is not installed at $bend, so proofs and conformance are SKIPPED")
@@ -71,21 +75,24 @@ val compileModel by tasks.registering(Bend::class) {
     onlyIf("Bend is installed") { bendInstalled }
     inputs.dir(sources)
     inputs.file(bend).optional()
-    outputs.file(model)
+    outputs.dir(models)
     doLast {
-        val (exit, output) = run(bend, sources.file("snapshot.bend").asFile.path, "-o", model.get().asFile.path)
-        if (exit != 0) throw GradleException(output)
+        for (name in listOf("snapshot", "evidence")) {
+            val module = models.get().file("$name.mjs").asFile
+            val (exit, output) = run(bend, sources.file("$name.bend").asFile.path, "-o", module.path)
+            if (exit != 0) throw GradleException(output)
+        }
     }
 }
 
 tasks.test {
     if (bendInstalled) {
         dependsOn(compileModel)
-        inputs.file(model)
-        systemProperty("model", model.get().asFile.path)
+        inputs.dir(models)
+        systemProperty("models", models.get().asFile.path)
     }
     inputs.dir("src/test/js")
-    systemProperty("runner", file("src/test/js/canonicalise.mjs").path)
+    systemProperty("runners", file("src/test/js").path)
 }
 
 tasks.check { dependsOn(checkProofs) }

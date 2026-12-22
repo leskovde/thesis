@@ -12,7 +12,7 @@ import java.util.Random;
  * Random snapshots of 0 to 24 nodes of every kind, with sharing, cycles, self-references, garbage
  * and static fields. The share of references varies, so some graphs are dense and others sparse.
  */
-final class RandomSnapshots {
+public final class RandomSnapshots {
   private static final List<String> TYPES = List.of("a.A", "a.B", "a.C$D");
   private static final long[] BITS = {
     0,
@@ -25,11 +25,11 @@ final class RandomSnapshots {
 
   private final Random random;
 
-  RandomSnapshots(Random random) {
+  public RandomSnapshots(Random random) {
     this.random = random;
   }
 
-  Snapshot next() {
+  public Snapshot next() {
     int size = random.nextInt(25);
     double density = 0.2 + 0.8 * random.nextDouble();
     List<HeapNode> nodes = new ArrayList<>();

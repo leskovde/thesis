@@ -294,10 +294,10 @@ def try(+v: Nat, +c: E.Change) -> List<&2, E.Trial>:
   trial_of(E.shows(20n, E.version(versions(), v), E.call(c), E.state(c)), v, E.call(c), E.state(c))
 
 def set_x() -> E.Edit:
-  E.Edit{[0n, 0n], G.Prim{0n}, G.Prim{1n}}
+  E.Splice{[0n], 0n, [G.Prim{0n}], [G.Prim{1n}]}
 
 def set_y() -> E.Edit:
-  E.Edit{[0n, 1n], G.Prim{0n}, G.Prim{1n}}
+  E.Splice{[0n], 1n, [G.Prim{0n}], [G.Prim{1n}]}
 
 def set_both(+m: Nat) -> E.Change:
   E.Change{called(m, 0n, 0n), Nil{}, [set_x(), set_y()]}
@@ -358,6 +358,28 @@ def failed_reversal_noticed() -> No(E.check(reverses(2n), pair_trials(2n))):
   {==}
 
 def undone_edit_still_hits() -> {class_shown(try(0n, back(2n))) == E.Hit{} : E.Class}:
+  {==}
+
+# Inserting, removing and replacing in one list, with slots counted in the
+# unedited one: [3, 4, 5] without its first element, with 7 and 8 before the
+# last one, and the last one replaced by 9.
+def list_edits() -> List<&2, E.Edit>:
+  [E.Splice{[0n], 0n, [G.Prim{3n}], Nil{}}, E.Splice{[0n], 2n, Nil{}, [G.Prim{7n}]},
+    E.Splice{[0n], 2n, Nil{}, [G.Prim{8n}]}, E.Splice{[0n], 2n, [G.Prim{5n}], [G.Prim{9n}]}]
+
+def a_list(vs: P.Vals()) -> G.Graph:
+  G.Graph{[G.Node{1n, vs}], [G.Ref{0n}]}
+
+def list_edits_apply() -> Yes(E.edits_apply(list_edits(), a_list([G.Prim{3n}, G.Prim{4n}, G.Prim{5n}]))):
+  {==}
+
+def list_edited() -> {E.apply(list_edits(), a_list([G.Prim{3n}, G.Prim{4n}, G.Prim{5n}]), a_list([G.Prim{3n}, G.Prim{4n}, G.Prim{5n}]))
+    == a_list([G.Prim{4n}, G.Prim{7n}, G.Prim{8n}, G.Prim{9n}]) : G.Graph}:
+  {==}
+
+# Edits of one slot twice, or in the wrong order, do not apply.
+def overlap_refused() -> No(E.edits_apply([E.Splice{[0n], 0n, [G.Prim{3n}], [G.Prim{6n}]}, E.Splice{[0n], 0n, [G.Prim{3n}], [G.Prim{7n}]}],
+    a_list([G.Prim{3n}]))):
   {==}
 
 # Version 1 changes what the call (0, 1) returns, and not what (0, 0) returns.
