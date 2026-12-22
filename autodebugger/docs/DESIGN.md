@@ -40,6 +40,8 @@ These words mean the same thing in code, proofs, UI and paper.
 | Verdict | `REPRODUCED`, `DIVERGED` (with first difference), or `NOT_COMPARABLE` (with reason) |
 | Neighbour | A call the tool creates by making one small change to a recorded call |
 | Contrast | Two near-identical calls with different outcomes: evidence that the change matters |
+| Condition | A predicate over the state before a call, claiming exactly when the call goes wrong |
+| Counterexample | A call, recorded or created, on which a condition and the outcome disagree |
 | Evidence | A claim plus the records and replays that support it, checkable without trusting the tool |
 
 ## Modules
@@ -168,6 +170,44 @@ developers. Alhazen (FSE 2020) learns the circumstances of a failure from genera
 generalises a failing input; both work on grammars. Known from search summaries only: read all three
 before claiming anything. A set of contrasts is therefore not new as an idea. What may differ is the
 object graph of a live call as the input, and that every member is checked independently.
+
+## An explanation is a condition that experiments try to refute
+
+Proposal (2026-12-22), prompted by the invoice study. "Cash instead of card flips the outcome" was
+accepted because it is true. As an *explanation* it says more: "cash invoices are wrong". That is
+false, and one correct cash invoice refutes it. So the investigator must say what it means in a form
+that can be wrong:
+
+> A **condition** is a small Java predicate over the state before a call. It claims: *a call of this
+> method goes wrong exactly when the condition holds.*
+
+The tool then tries to refute it, on recorded calls first and then on neighbours that it creates:
+
+- *Too wide*: the condition holds and the call is right. "Cash" fails here.
+- *Too narrow*: the condition does not hold and the call is wrong.
+- The most telling neighbours sit at the boundary: small edits that flip the outcome must flip the
+  condition, and the other way round. The contrast search already finds the first kind.
+
+One counterexample refutes a condition for good, and is evidence that the checker can validate.
+Surviving is never proof. It is reported as numbers: how many recorded calls and neighbours, how many
+of each outcome, how many could not be compared. A condition that only ever saw one outcome, or that
+calls the method under investigation, counts as untested.
+
+This makes the quality of an explanation measurable without a human judge: score the condition on
+calls that the investigator never saw (precision and recall against the fixed version). The question
+for the paper becomes: *how often do investigating agents give an explanation that is refuted by an
+experiment they did not run, and does running it make the final explanation right more often?* The
+answer may be no.
+
+A condition does not name the faulty line, and it explains one method's input, not where a bad state
+came from. Those need origin tracing and a fix.
+
+*Prior work, from abstracts only; read before claiming.* **Close:** Semantic Debugging / Avicenna
+(ESEC/FSE 2023) learns failure conditions as predicates over grammar-based inputs and refines them
+with generated inputs; Alhazen (FSE 2020) does so with decision trees. AutoSD (Kang et al., EMSE
+2024) lets a language model state hypotheses and test them with a debugger, with the model as the
+judge of each result. What may differ: predicates over object graphs of calls recorded in a running
+program, a refutation that the model does not judge, and evidence that is checked independently.
 
 ## Principles
 
