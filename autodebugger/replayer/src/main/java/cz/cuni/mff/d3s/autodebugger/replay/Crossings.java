@@ -13,8 +13,10 @@ public final class Crossings {
   static final int DISPATCH = 2;
   private final Thread owner = Thread.currentThread();
   private final CrossingPolicy policy;
-  private final Queue<Interaction> remaining = new ArrayDeque<>();
-  private final Map<Key, Queue<Interaction>> matches = new HashMap<>();
+  private final Queue<Numbered> remaining = new ArrayDeque<>();
+  private final Map<Key, Queue<Numbered>> matches = new HashMap<>();
+
+  private record Numbered(int index, Interaction interaction) {}
 
   // Parameterless sources (including clocks and unbounded random draws) form a FIFO
   // per method. Receiver state is still checked before returning any answer.
@@ -24,24 +26,29 @@ public final class Crossings {
           method,
           method.descriptor().startsWith("()")
               ? new Snapshot(List.of(), List.of())
-              : CanonicalForm.of(arguments));
+              : Canonical.of(arguments));
     }
   }
 
   private final Restore restore;
+  private final Gaps gaps;
   private volatile @Nullable String failure;
   private boolean active;
 
-  Crossings(List<Interaction> interactions, Restore restore, CrossingPolicy policy) {
+  Crossings(List<Interaction> interactions, Restore restore, Gaps gaps, CrossingPolicy policy) {
     this.policy = policy;
-    if (policy == CrossingPolicy.STRICT) remaining.addAll(interactions);
-    else
-      for (Interaction interaction : interactions)
+    for (int i = 0; i < interactions.size(); i++) {
+      Interaction interaction = interactions.get(i);
+      Numbered numbered = new Numbered(i, interaction);
+      if (policy == CrossingPolicy.STRICT) remaining.add(numbered);
+      else
         matches
             .computeIfAbsent(
                 Key.of(interaction.method(), interaction.arguments()), k -> new ArrayDeque<>())
-            .add(interaction);
+            .add(numbered);
+    }
     this.restore = restore;
+    this.gaps = gaps;
   }
 
   void begin() {
@@ -56,7 +63,7 @@ public final class Crossings {
     if (failure != null) throw new IllegalArgumentException(failure);
     if (!remaining.isEmpty())
       throw new IllegalArgumentException(
-          "Unused recorded crossing " + remaining.element().method());
+          "Unused recorded crossing " + remaining.element().interaction().method());
   }
 
   public static void reject(Class<?> caller, String reason) {
@@ -129,7 +136,9 @@ public final class Crossings {
                 : new MethodRef("java.lang.System", "currentTimeMillis", "()J");
         return answer(target, type.dropParameterTypes(0, 1), true, new Object[0]);
       }
-      if (!source.equals("java.time.Clock$FixedClock")) {
+      // A clock of the application crosses the boundary itself if it has to.
+      if (Catalogue.isPlatform(args[0].getClass())
+          && !source.equals("java.time.Clock$FixedClock")) {
         throw blocked("Unsupported clock " + source);
       }
     }
@@ -143,6 +152,10 @@ public final class Crossings {
       if (Thread.currentThread() != owner || !active || failure != null)
         throw new IllegalStateException("Crossing outside replay " + method);
 
+      // The recorded JVM may have run it long before the call, and got another answer.
+      if (!gaps.statics.initializing().isEmpty())
+        throw new IllegalStateException("Crossing in a class initializer " + method);
+
       Class<?>[] types = type.parameterArray();
       if (isStatic) {
         types = type.insertParameterTypes(0, Object.class).parameterArray();
@@ -152,16 +165,19 @@ public final class Crossings {
       } else if (args[0] == null) throw new IllegalArgumentException("Null crossing receiver");
       ReflectiveCapture capture = restore.capture();
       Snapshot before = capture.capture(types, args);
-      Queue<Interaction> answers =
+      Queue<Numbered> answers =
           policy == CrossingPolicy.STRICT ? remaining : matches.get(Key.of(method, before));
-      Interaction next = answers == null ? null : answers.poll();
-      if (next == null || !next.method().equals(method))
+      Numbered numbered = answers == null ? null : answers.poll();
+      if (numbered == null || !numbered.interaction().method().equals(method))
         throw new IllegalArgumentException("Unrecorded crossing " + method);
-      if (!CanonicalForm.equivalent(next.arguments(), before))
+      Interaction next = numbered.interaction();
+      requireKnown(next, "interactions[" + numbered.index() + "]/");
+      if (!Canonical.equivalent(next.arguments(), before))
         throw new IllegalArgumentException("Changed crossing arguments " + method);
       if (!CanonicalForm.equivalent(next.arguments(), next.after()))
         applyChanges(capture, before, CanonicalForm.of(next.after()), types, args);
-      Object[] result = restore.roots(Compare.state(next.outcome()));
+      Object[] result =
+          restore.outcome(next.outcome(), "interactions[" + numbered.index() + "]/outcome");
       if (next.outcome() instanceof Outcome.Returned returned) {
         if (type.returnType() == void.class && result.length == 0) return null;
         if (result.length != 1
@@ -180,6 +196,16 @@ public final class Crossings {
       throw problem;
     }
     throw thrown;
+  }
+
+  // Two unsaved objects of one type look alike, so nobody can say that the arguments match.
+  private void requireKnown(Interaction crossing, String where) {
+    var gap =
+        new Places(crossing.arguments(), where + "before")
+            .firstOpaque()
+            .or(() -> new Places(crossing.outcome(), where + "outcome").firstOpaque())
+            .or(() -> new Places(crossing.after(), where + "after").firstOpaque());
+    if (gap.isPresent()) throw gaps.touch(gap.get(), "Needed a gap in the recording:");
   }
 
   // Captured identities and canonical nodes share BFS indices. Never replace caller objects
@@ -212,7 +238,7 @@ public final class Crossings {
         }
       }
     }
-    if (!CanonicalForm.equivalent(after, restore.capture().capture(types, args)))
+    if (!Canonical.equivalent(after, restore.capture().capture(types, args)))
       throw new IllegalArgumentException("Unsupported crossing mutation");
   }
 }

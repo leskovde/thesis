@@ -51,6 +51,24 @@ final class Memory {
     }
   }
 
+  /**
+   * Every JVM iterates Map.of and Set.of in an order of its own. Pick one, so that a replay in a
+   * restarted worker gives the same result. Must run before anything is compiled.
+   */
+  static void fixIterationOrder() throws ReflectiveOperationException {
+    Memory memory = new Memory();
+    Class<?> owner = Class.forName("java.util.ImmutableCollections");
+    memory.setConstant(owner.getDeclaredField("SALT32L"), "putLong", long.class, 0L);
+    memory.setConstant(owner.getDeclaredField("REVERSE"), "putBoolean", boolean.class, false);
+  }
+
+  private void setConstant(Field field, String put, Class<?> type, Object value)
+      throws ReflectiveOperationException {
+    Object base = api.getMethod("staticFieldBase", Field.class).invoke(unsafe, field);
+    Object offset = api.getMethod("staticFieldOffset", Field.class).invoke(unsafe, field);
+    api.getMethod(put, Object.class, long.class, type).invoke(unsafe, base, offset, value);
+  }
+
   Object allocate(Class<?> type) throws ReflectiveOperationException {
     return api.getMethod("allocateInstance", Class.class).invoke(unsafe, type);
   }

@@ -30,6 +30,10 @@ public record IsolatedReplay(Replayer worker, CrossingPolicy policy) implements 
           case STRICT -> Policy.STRICT;
           case MATCH_RECORDED -> Policy.MATCH_RECORDED;
         };
+    // Evidence has no way yet to say that its state had gaps, so it must not rest on such a state.
+    if (observation instanceof Observation.Observed actual && actual.gaps().count() > 0)
+      return new NotComparable(
+          "The state has gaps that evidence cannot declare: " + actual.gaps().places(), used);
     if (observation instanceof Observation.Observed actual)
       return new Observed(actual.outcome(), Optional.of(actual.after()), used);
     return new NotComparable(((Observation.NotComparable) observation).reason(), used);

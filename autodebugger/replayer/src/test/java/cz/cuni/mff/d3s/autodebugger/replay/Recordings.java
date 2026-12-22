@@ -58,10 +58,10 @@ final class Recordings {
           new ReflectiveCapture().knowing(owner).failure(Objects.requireNonNull(e.getCause()));
     }
     Snapshot after = new ReflectiveCapture().knowing(owner).capture(types, roots, statics);
-    List<Loss> losses =
-        before.isComplete() && after.isComplete()
-            ? List.of()
-            : List.of(new Loss(Loss.Kind.UNSUPPORTED_OBJECT, "before", "opaque"));
+    List<Loss> losses = new ArrayList<>();
+    declare(before, new Places(before, "before"), losses);
+    declare(Compare.state(outcome), new Places(outcome, "outcome"), losses);
+    declare(after, new Places(after, "after"), losses);
     return new CallRecord(
         1,
         OptionalLong.empty(),
@@ -77,6 +77,12 @@ final class Recordings {
         outcome,
         after,
         losses);
+  }
+
+  private static void declare(Snapshot graph, Places places, List<Loss> losses) {
+    for (int i = 0; i < graph.nodes().size(); i++)
+      if (graph.nodes().get(i) instanceof HeapNode.Opaque opaque)
+        losses.add(new Loss(Loss.Kind.UNSUPPORTED_OBJECT, places.of(i), opaque.reason()));
   }
 
   static CallRecord change(

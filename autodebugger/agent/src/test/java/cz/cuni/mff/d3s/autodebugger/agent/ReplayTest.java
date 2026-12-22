@@ -1,7 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
@@ -172,13 +171,21 @@ class ReplayTest {
         String text = text(RecordingText.of(call, 0));
         assertTrue(unexplained.remove(text), () -> "not in the program's own log: " + text);
         Verdict verdict = replayer.replay(call);
-        assertFalse(!call.isComplete() && verdict instanceof Verdict.Reproduced);
+        if (verdict instanceof Verdict.Reproduced reproduced) {
+          assertEquals(!call.isComplete(), reproduced.gaps().count() > 0, () -> "" + verdict);
+        }
         verdicts.merge(
             call.method().name() + " " + verdict.getClass().getSimpleName(), 1, Integer::sum);
         if (verdict instanceof Verdict.Diverged diverged) {
-          // Other threads take from the same shelves during the call. Nothing else may differ.
-          assertEquals(Scenario.WAREHOUSE, scenario);
-          assertTrue(diverged.path().startsWith("after/receiver.available"), diverged.path());
+          // Other threads take from the same shelves, or add a price to the same cache, during the
+          // call. Nothing else may differ.
+          String shared =
+              switch (scenario) {
+                case WAREHOUSE -> "after/receiver.available";
+                case SHOP -> "after/receiver.unitPrices";
+                default -> "nothing";
+              };
+          assertTrue(diverged.path().startsWith(shared), diverged.path());
         }
       }
     }

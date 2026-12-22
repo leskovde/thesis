@@ -80,7 +80,10 @@ class ReplayTest {
 
   @Test
   void staticStateAndAmbient() throws Exception {
-    CallRecord counter = record("counter");
+    var calls = Example.class.getDeclaredField("calls");
+    calls.setAccessible(true);
+    CallRecord counter =
+        captureWithStatics(List.of(calls), Example.class.getDeclaredMethod("counter"), null);
     CallRecord ambient = record("ambient");
     try (var worker = worker(Set.of())) {
       for (int i = 0; i < 3; i++) assertEquals(OK, worker.replay(counter));
@@ -100,12 +103,12 @@ class ReplayTest {
     for (int size : List.of(1, 0)) {
       CallRecord crossing;
       CallRecord call;
-      Example.recording = true;
+      System.setProperty("recording", "true");
       try {
         crossing = record("read", marker, new byte[size]);
         call = record("consume", marker, new byte[size]);
       } finally {
-        Example.recording = false;
+        System.clearProperty("recording");
       }
       Interaction read =
           new Interaction(
@@ -172,11 +175,11 @@ class ReplayTest {
   void catchesCannotHideSideEffects(@TempDir Path dir) throws Exception {
     Path marker = dir.resolve("effect");
     CallRecord call;
-    Example.recording = true;
+    System.setProperty("recording", "true");
     try {
       call = record("hiddenWrite", marker.toString());
     } finally {
-      Example.recording = false;
+      System.clearProperty("recording");
     }
     try (var worker = worker(Set.of())) {
       var blocked = assertInstanceOf(Verdict.NotComparable.class, worker.replay(call));
