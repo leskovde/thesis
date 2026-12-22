@@ -24,6 +24,7 @@ public final class Json {
 
   private static void write(JsonGenerator g, Object data) throws IOException {
     if (data instanceof Integer n) g.writeNumber(n);
+    else if (data instanceof Double n) g.writeNumber(n);
     else if (data instanceof Boolean b) g.writeBoolean(b);
     else if (data instanceof OptionalLong o) {
       if (o.isPresent()) g.writeString(Long.toString(o.getAsLong()));

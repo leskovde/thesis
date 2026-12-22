@@ -28,6 +28,7 @@ Both print the report and exit with 0 only if every claim is accepted.
 | `ACCEPTED` | the claim follows from strict trials, by rules that are proven sound **in the model** |
 | `WITH_GAPS` | the same, from states of which something was not recorded. After a rerun it is as good as the replayer's watch over the gaps; without one it is only the producer's word. [Exact meaning](#what-with_gaps-means) |
 | `RELAXED_ONLY` | it follows only with trials that skipped or reordered crossings (`MATCH_RECORDED`). **No proof covers this.** |
+| `WITHOUT_PROOF` | a refuted condition: everything it needs was run again and agrees, but **no proof covers the rule** |
 | `REJECTED` | it does not follow. It may still be true. |
 
 A report without RERUN begins with `NOTHING WAS RUN AGAIN: the trials are taken as testimony`, and each
@@ -60,7 +61,8 @@ With gaps, the checker also refuses
 snapshot, whatever the unsaved objects hold. The state in which the call really started is one of them. The
 program itself, started there without a replayer's watch and with its crossings answered as recorded,
 does what the trial shows, and the claim is true of these runs. The same goes for each changed state. This
-holds for every kind of claim. It is proven in the model (`accepted_claims_hold_for_the_program` in
+holds for every kind of claim but `Refutes`, which has no proof and is `WITHOUT_PROOF` with gaps, too. A
+condition that reads a gap has no value, so that its refutation is `REJECTED`. It is proven in the model (`accepted_claims_hold_for_the_program` in
 [proofs](../proofs/README.md#from-replays-to-the-program)).
 
 **Without a rerun** it means nothing beyond the producer's word that no gap was read.
@@ -86,6 +88,26 @@ printed with the number of gaps, because it rests on more than `ACCEPTED` does:
   the checker counts the elements of such an array as separate places, so the replayer has to look at
   arrays that are passed to JDK code.
 
+## Refuted conditions
+
+`Claim.Refutes` says that a [condition](../condition/README.md) is wrong about one state: it holds and
+the call is a HIT (too wide), or it does not hold and the call is a MISS (too narrow). It is accepted if
+
+1. the recorded call reproduces, and the edits apply to it (no edits: the claim is about that call),
+2. a strict trial from exactly this state shows that verdict, which JUDGE and RERUN have confirmed,
+3. the condition, asked again by the checker, has the claimed value on this state.
+
+The claim pins the condition by its source text, its method and the SHA-256 of its class. **The checker
+never runs code from the file.** The reader supplies a copy of the source; `IsolatedRerun` compiles
+nothing itself, compares all three pins, and asks only the reader's copy, in a worker of its own.
+Another compiler version can give another class and so a rejection.
+
+Without a rerun such a claim is always rejected, since testimony has no value of the condition. There
+is no such claim about a state with gaps. The [model](../proofs/README.md) has no conditions yet, so
+an accepted refutation gets the status `WITHOUT_PROOF`, and `allAccepted()` stays false.
+`allConfirmed()` includes it. The report always names the judgement: a call can be a HIT under one and
+a MISS under another.
+
 ## Why edits are explicit
 
 Version 1 named edits by their index in a plan that `Difference` computes, so a checker had to trust or
@@ -96,14 +118,15 @@ does not matter. A trial holds its state and says nothing about edits.
 Left out compared with version 1: the calls that were only searched (they support no claim), best
 index, status, strength, limits (now a free-text note) and paths as text (the report renders them).
 
-## ADCE version 3
+## ADCE version 4
 
 Integers are big-endian; `i` has 32 bits, `l` 64, `b` 8. `text` is an `i` count of UTF-16 units, then the
 units. `list(T)` is an `i` count up to 500,000, then the items. `blob(T)` is an `i` length up to
-16,777,216, then a [trace-store v2 payload](../trace-store/README.md).
+16,777,216, then a self-contained [trace-store payload](../trace-store/README.md). The second number
+of the file is the version of the trace format. A file with another one is refused.
 
 ```text
-file    = "ADCE" i(3) i(2) list(text version) list(blob(Call)) rule list(trial) list(claim)
+file    = "ADCE" i(4) i(3) list(text version) list(blob(Call)) rule list(trial) list(claim)
           text(notes) i(CRC32C of all bytes before it) EOF
 trial   = i(version) l(call) blob(Snapshot state) text(policy) result text(verdict) text(note)
 result  = b(0) blob(Outcome) blob(Snapshot after) | b(1) text(reason)
@@ -112,7 +135,9 @@ claim   = b(0) i(version) l(call)                         reproduces
         | b(2) i(version) change                          flips, and no single edit can be left out
         | b(3) i(version) change l(other call)            flips, and the reverse unflips another call
         | b(4) i(from) i(to) list(l call) list(l changed) exactly these calls change
-        | b(5) i(gaps) claim                              one of the above, from states with gaps
+        | b(5) i(gaps) claim                              any other claim, from states with gaps
+        | b(6) i(version) change text(source) text(class) text(method) text(descriptor)
+          text(SHA-256) b(holds)                          this condition is wrong about this state
 change  = l(call) blob(Snapshot joint) list(edit)
 edit    = b(0) list(i owner) i(slot) list(value old) list(value new) | b(1) list(i owner) text text
 value   = b(0) | b(1) text(primitive type) l(bits) | b(2) i(node)
@@ -156,31 +181,38 @@ Files contain unredacted recorded state. The checksum finds accidents, not forge
 The last two rows of the table are the same evidence with a static field added to every state, whose content
 was not recorded. `GapsTest` compares the count with a slow definition by recursion on 20,000 random
 states, and `DeclaredGapsTest` covers the refusals above with a stand-in for the replayer.
+`condition`, `RefuterTest.forgedRefutationsAreRejected`, forges a real refutation in 11 ways: the value
+of the condition alone and with a fitting verdict, its source, hash and method, another judgement
+(two), the state in the trial, in the claim and in both, and no trial. The rerun rejects all, and also
+the real one if the reader has another condition or none. Without a rerun no refutation is accepted.
+
 Fourteen faults put into `Gaps`, `Rules` and `Checker` by hand were each caught by these two.
 
 ## What has to be trusted
 
 | Part | Lines of code |
 |---|---:|
-| this module | 946 (1,317 with comments) |
-| of which rules, states and behaviour (compared with the model) | 343 |
+| this module | 1,074 (1,210 with comments) |
+| of which rules, states and behaviour (compared with the model, except `Refutes`) | 356 |
 | of which counting gaps (**not** compared with the model) | 81 |
-| `trace-model` | 269 |
+| `trace-model` | 268 |
 | `EventCodec` in `trace-store` | 358 |
-| **testimony only** | **1,573** |
-| RERUN also: `replayer`, `boundary`, the adapter | 1,779 |
+| **testimony only** | **1,700** |
+| RERUN also: `replayer`, `boundary`, the adapter | 2,122 |
 
 Counted without blank lines, comments, imports and package lines (`boundary` without blank lines only).
-The search, 944 lines, is not trusted. Beyond the code: the recorder that wrote the calls, the JVM, the
-class path given to the rerun, and that the `Rule` expresses what the reader means. The checker cannot
-tell whether the named version is the program that was run; the rerun uses the one it is given.
+The searches, 1,288 lines in `contrast` and 541 in `condition`, are not trusted. Beyond the code: the
+recorder that wrote the calls, the JVM, the class path given to the rerun, and that the `Rule` expresses
+what the reader means. The checker cannot tell whether the named version is the program that was run;
+the rerun uses the one it is given.
 
 ### External judgements
 
 ADCE 2 rule tag 3 followed by a text reference name requests agreement with that
 separately supplied version. Both workers run strictly on the same input and original
 crossing tape. Compare canonical outcome (including the full throwable) and after-state.
-An unavailable reference or failed reconstruction yields NOT_COMPARABLE.
+An unavailable reference or failed reconstruction yields NOT_COMPARABLE. So does a changed input
+on which both versions throw: such agreement shows at best that the input makes no sense.
 
 External judgements cannot be accepted as testimony. The checker reruns the primary
 trial, compares its behaviour and judges the fresh observation again. An unavailable

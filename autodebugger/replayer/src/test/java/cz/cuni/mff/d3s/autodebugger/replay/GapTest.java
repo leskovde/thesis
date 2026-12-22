@@ -4,11 +4,13 @@ import static cz.cuni.mff.d3s.autodebugger.replay.Recordings.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -291,6 +293,44 @@ class GapTest {
       if (method.getName().equals(name))
         return worker.property(call("untouched", 3), JavaProperty.of(method));
     throw new NoSuchMethodException(name);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "service.journal.getName().isEmpty()",
+        "service.audit.name().isEmpty()",
+        "service.updated instanceof Thread",
+        "service.handlers[1] == service.updated",
+        "Arrays.asList(service.handlers).contains(null)",
+        "service.listeners.isEmpty()",
+        "service.entry.equals(null)",
+        "MissingStaticTest.Limits.limit == 100"
+      })
+  void aConditionThatReadsAGapGivesNoAnswer(String cheat, @TempDir Path directory)
+      throws Exception {
+    // It hides the failure, and answers what suits it.
+    String body = "try { return %s || true; } catch (Throwable error) { return true; }";
+    var refused =
+        assertInstanceOf(
+            Observation.NotComparable.class, ask(body.formatted(cheat), directory), cheat);
+    assertTrue(refused.gap().isPresent(), refused::toString);
+  }
+
+  @Test
+  void aConditionMayIgnoreAGap(@TempDir Path directory) throws Exception {
+    var observed =
+        assertInstanceOf(
+            Observation.Observed.class,
+            ask("return more == 3 && service.journal != null;", directory));
+    var held = new Value.Primitive(PrimitiveType.BOOLEAN, 1);
+    assertEquals(new Outcome.Returned(new Snapshot(List.of(), List.of(held))), observed.outcome());
+    assertTrue(observed.gaps().count() > 0);
+  }
+
+  private Observation ask(String body, Path directory) throws Exception {
+    return condition(
+        worker, call("untouched", 3), "GapTest.Service service, int more", body, directory);
   }
 
   static final class Arguments {

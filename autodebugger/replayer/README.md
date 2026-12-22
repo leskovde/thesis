@@ -42,6 +42,11 @@ in the trace model, so replay cannot detect a caller manually rewriting the reco
 This second policy weakens the evidence. It does not assert that reordering
 interactions preserves their real-world semantics.
 
+`property` and `relation` run a trusted judgement, `condition` an untrusted
+[condition](../condition/README.md). All three go through `Predicate.ask`, which gives no
+answer after a gap was read, a crossing was met, or if the restored state is in doubt. New
+protections belong there.
+
 ## Isolation and effects
 
 Only JDK 17 and 21 are supported. Before launch the parent checks its runtime

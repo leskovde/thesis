@@ -130,6 +130,9 @@ judgements. The [contrast rows](results/contrasts.tsv) give every baseline
 and flip, including the complete misleading cases. Match on seed, judgement
 and invoice number. Trial numbers start at 1.
 
+The search has changed since: it keeps objects of the JDK whole, and a crash of both versions on a
+created input is no longer agreement. The numbers below are of the older search and were not repeated.
+
 Only accepted one-minimal changes count towards the four invoice categories.
 An invoice can have both a useful member and a misleading one. The final two
 columns count changes, not invoices.

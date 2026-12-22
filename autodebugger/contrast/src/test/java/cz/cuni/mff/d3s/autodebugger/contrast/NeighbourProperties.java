@@ -26,7 +26,7 @@ class NeighbourProperties {
     assertEquals(neighbours, Neighbours.generate(source, List.of(), seed).toList());
     for (Neighbours.Neighbour n : neighbours) {
       assertEquals(Origin.INVENTED, n.origin());
-      assertEquals(List.of(n.edit()), Difference.between(source.before(), n.before()).edits());
+      assertEquals(n.edits(), Difference.between(source.before(), n.before()).edits());
     }
   }
 
@@ -91,7 +91,7 @@ class NeighbourProperties {
               .filter(candidate -> candidate.before().equals(after))
               .findFirst()
               .orElseThrow();
-      assertEquals("static[A::value]", n.edit().path());
+      assertEquals("static[A::value]", n.place());
       assertEquals(recording.isEmpty() ? Origin.INVENTED : Origin.OBSERVED_VALUE, n.origin());
     }
   }

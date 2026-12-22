@@ -18,10 +18,10 @@ import java.util.List;
 import java.util.zip.CRC32C;
 import java.util.zip.CheckedInputStream;
 
-/** Reads ADCE version 3, described in {@code README.md}. Any malformed input is an IOException. */
+/** Reads ADCE version 4, described in {@code README.md}. Any malformed input is an IOException. */
 public final class EvidenceReader {
   public static final int MAGIC = 0x41444345;
-  public static final int VERSION = 3;
+  public static final int VERSION = 4;
   public static final int MAX_ITEMS = 500_000;
   public static final int MAX_DEPTH = 64;
 
@@ -91,6 +91,12 @@ public final class EvidenceReader {
       case 4 ->
           new Claim.ChangesExactly(
               in.readInt(), in.readInt(), list(in::readLong), list(in::readLong));
+      case 6 ->
+          new Claim.Refutes(
+              in.readInt(),
+              change(),
+              new Claim.Condition(text(), new MethodRef(text(), text(), text()), text()),
+              in.readBoolean());
       default -> throw unknown();
     };
   }

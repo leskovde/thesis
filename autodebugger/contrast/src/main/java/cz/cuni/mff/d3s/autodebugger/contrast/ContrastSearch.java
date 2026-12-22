@@ -159,7 +159,8 @@ public final class ContrastSearch {
               source,
               nearest,
               () -> trials.size() < limits.replays(),
-              (origin, donor, edits, state) -> run(origin, donor, edits, state));
+              (origin, donor, edits, state) -> run(origin, donor, edits, state),
+              this::impossible);
       Stop stop = nearest.isEmpty() ? search.neighbours(recording, limits.seed()) : search.donors();
       var selected =
           search.found.stream()
@@ -178,9 +179,12 @@ public final class ContrastSearch {
       var candidates = Neighbours.generate(source, recording, limits.seed()).iterator();
       while (trials.size() < limits.replays() && candidates.hasNext()) {
         Neighbours.Neighbour n = candidates.next();
-        Trial trial = run(n.origin(), n.donorId(), List.of(n.edit()), n.before());
+        Trial trial = run(n.origin(), n.donorId(), n.edits(), n.before());
         if (trial.verdict() == Verdict.HIT)
-          return new Result(Status.ONE_MINIMAL, Optional.of(trial), trials);
+          return new Result(
+              n.edits().size() == 1 ? Status.ONE_MINIMAL : Status.BEST_FOUND,
+              Optional.of(trial),
+              trials);
       }
     }
     for (Donors.Ranked donor : nearest) {
@@ -190,13 +194,16 @@ public final class ContrastSearch {
       Minimizer minimizer =
           new Minimizer(
               limits.replays() - first,
-              indices ->
-                  run(
-                          Origin.DONOR,
-                          OptionalLong.of(donor.call().id()),
-                          indices.stream().map(plan.edits()::get).toList(),
-                          plan.apply(indices))
-                      .verdict());
+              indices -> {
+                OptionalLong id = OptionalLong.of(donor.call().id());
+                List<Edit> edits = indices.stream().map(plan.edits()::get).toList();
+                Snapshot state = plan.apply(indices);
+                Trial trial =
+                    plan.keepsObjectsWhole(indices)
+                        ? run(Origin.DONOR, id, edits, state)
+                        : impossible(id, edits, state);
+                return trial.verdict();
+              });
       Minimizer.Result result = minimizer.minimize(plan.indices());
       if (result.indices().isEmpty()) continue;
       // Each accepted reduction strictly decreases cardinality. The final hit is the smallest.
@@ -230,6 +237,15 @@ public final class ContrastSearch {
         && OutcomeClass.exact().same(actual.outcome(), control.outcome())) {
       run(control, Origin.INVERSE, id, List.of(experiment.inverse()), experiment.changed());
     }
+  }
+
+  /** Counted like a replay, so that a search among such states ends, but the program never runs. */
+  private Trial impossible(OptionalLong donor, List<Edit> edits, Snapshot before) {
+    Replay.Result none =
+        new Replay.NotComparable("the edits change only a part of an object of the JDK");
+    Trial trial = new Trial(Origin.DONOR, donor, edits, before, none, Verdict.NOT_COMPARABLE);
+    trials.add(trial);
+    return trial;
   }
 
   private Trial run(Origin origin, OptionalLong donor, List<Edit> edits, Snapshot before) {

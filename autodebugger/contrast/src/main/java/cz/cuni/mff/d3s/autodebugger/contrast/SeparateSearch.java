@@ -14,18 +14,28 @@ final class SeparateSearch {
     Trial measure(Origin origin, OptionalLong donor, List<Edit> edits, Snapshot state);
   }
 
+  interface Refuse {
+    Trial impossible(OptionalLong donor, List<Edit> edits, Snapshot state);
+  }
+
   private final CallRecord source;
   private final BooleanSupplier available;
   private final Run run;
+  private final Refuse refuse;
   private final List<Plan> plans;
   final List<Contrast> found = new ArrayList<>();
   private final List<List<Site>> supports = new ArrayList<>();
 
   SeparateSearch(
-      CallRecord source, List<Donors.Ranked> donors, BooleanSupplier available, Run run) {
+      CallRecord source,
+      List<Donors.Ranked> donors,
+      BooleanSupplier available,
+      Run run,
+      Refuse refuse) {
     this.source = source;
     this.available = available;
     this.run = run;
+    this.refuse = refuse;
     plans = donors.stream().map(d -> new Plan(d.call())).toList();
   }
 
@@ -42,12 +52,13 @@ final class SeparateSearch {
           new Minimizer(
               Integer.MAX_VALUE,
               indices -> {
+                OptionalLong id = OptionalLong.of(donor.id());
+                List<Edit> edits = indices.stream().map(diff.edits()::get).toList();
+                Snapshot state = diff.apply(indices);
                 Trial trial =
-                    run.measure(
-                        Origin.DONOR,
-                        OptionalLong.of(donor.id()),
-                        indices.stream().map(diff.edits()::get).toList(),
-                        diff.apply(indices));
+                    diff.keepsObjectsWhole(indices)
+                        ? run.measure(Origin.DONOR, id, edits, state)
+                        : refuse.impossible(id, edits, state);
                 if (trial.verdict() == Verdict.HIT) hits.put(indices, trial);
                 return trial.verdict();
               },
@@ -127,16 +138,13 @@ final class SeparateSearch {
     var candidates = Neighbours.generate(source, recording, seed).iterator();
     while (available.getAsBoolean() && candidates.hasNext()) {
       var candidate = candidates.next();
-      if (blocked.contains(candidate.edit().path())) continue;
+      if (blocked.contains(candidate.place())) continue;
       Trial trial =
           run.measure(
-              candidate.origin(),
-              candidate.donorId(),
-              List.of(candidate.edit()),
-              candidate.before());
+              candidate.origin(), candidate.donorId(), candidate.edits(), candidate.before());
       if (trial.verdict() == Verdict.HIT) {
-        found.add(new Contrast(trial, true));
-        blocked.add(candidate.edit().path());
+        found.add(new Contrast(trial, candidate.edits().size() == 1));
+        blocked.add(candidate.place());
       }
     }
     return available.getAsBoolean() ? Stop.NEIGHBOURS_FINISHED : Stop.REPLAY_LIMIT;

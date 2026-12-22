@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.evidence;
 
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
+import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
@@ -45,6 +46,10 @@ public sealed interface Rule {
       if (!(result instanceof Trial.Observed other)
           || !Behaviour.isComplete(other.outcome())
           || !other.after().isComplete()) return Verdict.NOT_COMPARABLE;
+      // Two versions that fail alike on an invented input show that the input is nonsense, at best.
+      if (actual.outcome() instanceof Outcome.Threw
+          && other.outcome() instanceof Outcome.Threw
+          && !CanonicalForm.equivalent(before, call.before())) return Verdict.NOT_COMPARABLE;
       return Behaviour.of(actual.outcome(), actual.after())
               .equals(Behaviour.of(other.outcome(), other.after()))
           ? Verdict.HIT

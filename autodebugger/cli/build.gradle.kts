@@ -5,6 +5,7 @@ application {
 }
 dependencies {
     implementation(project(":server"))
+    implementation(project(":condition"))
     implementation(project(":fixcheck"))
     implementation(project(":gate"))
     implementation(libs.picocli)

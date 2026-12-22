@@ -69,11 +69,26 @@ public final class Replayer implements AutoCloseable {
   }
 
   public Observation property(CallRecord execution, JavaProperty property) {
-    return execute(execution, null, CrossingPolicy.STRICT, Objects.requireNonNull(property));
+    return execute(execution, null, CrossingPolicy.STRICT, Objects.requireNonNull(property), null);
+  }
+
+  /**
+   * Whether an untrusted condition holds before this call. The answer is a returned boolean, or an
+   * exception if the condition threw one. If the program itself runs from this state, anything not
+   * comparable means that the condition broke a rule, or that it needs something that was not
+   * recorded. Only then a gap is named.
+   */
+  public Observation condition(Neighbour neighbour, JavaCondition condition) {
+    return execute(
+        neighbour.original(),
+        neighbour.before(),
+        CrossingPolicy.STRICT,
+        null,
+        Objects.requireNonNull(condition));
   }
 
   private Observation execute(CallRecord call, @Nullable Snapshot changed, CrossingPolicy policy) {
-    return execute(call, changed, policy, null);
+    return execute(call, changed, policy, null, null);
   }
 
   public record Execution(Observation observation, Set<MethodRef> entered) {
@@ -92,20 +107,26 @@ public final class Replayer implements AutoCloseable {
     if (proposed.policy() != CrossingPolicy.STRICT)
       throw new IllegalArgumentException("Expected strict replay");
     return measure(
-            original, null, CrossingPolicy.STRICT, Objects.requireNonNull(predicate), proposed)
+            original,
+            null,
+            CrossingPolicy.STRICT,
+            Objects.requireNonNull(predicate),
+            proposed,
+            null)
         .observation();
   }
 
   public Execution measure(CallRecord call) {
-    return measure(call, null, CrossingPolicy.STRICT, null, null);
+    return measure(call, null, CrossingPolicy.STRICT, null, null, null);
   }
 
   private Observation execute(
       CallRecord call,
       @Nullable Snapshot changed,
       CrossingPolicy policy,
-      @Nullable JavaProperty property) {
-    return measure(call, changed, policy, property, null).observation();
+      @Nullable JavaProperty property,
+      @Nullable JavaCondition condition) {
+    return measure(call, changed, policy, property, null, condition).observation();
   }
 
   private synchronized Execution measure(
@@ -113,7 +134,8 @@ public final class Replayer implements AutoCloseable {
       @Nullable Snapshot changed,
       CrossingPolicy policy,
       @Nullable JavaProperty property,
-      Observation.@Nullable Observed proposed) {
+      Observation.@Nullable Observed proposed,
+      @Nullable JavaCondition condition) {
     if (closed) throw new IllegalStateException("Closed replayer");
     Optional<String> refusal = Losses.refusal(call);
     if (refusal.isPresent()) return new Execution(refusal.get(), policy);
@@ -125,7 +147,9 @@ public final class Replayer implements AutoCloseable {
       Process worker = Objects.requireNonNull(process);
       Future<Execution> response =
           io.submit(
-              () -> exchange(worker, first, payload, replacement, policy, property, proposed));
+              () ->
+                  exchange(
+                      worker, first, payload, replacement, policy, property, proposed, condition));
       return response.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException e) {
       stop();
@@ -191,7 +215,8 @@ public final class Replayer implements AutoCloseable {
       byte @Nullable [] replacement,
       CrossingPolicy policy,
       @Nullable JavaProperty property,
-      Observation.@Nullable Observed proposed)
+      Observation.@Nullable Observed proposed,
+      @Nullable JavaCondition condition)
       throws IOException {
     DataOutputStream out = new DataOutputStream(worker.getOutputStream());
     if (first) {
@@ -221,6 +246,8 @@ public final class Replayer implements AutoCloseable {
       out.writeBoolean(proposed != null);
       if (proposed != null) Protocol.reply(out, proposed);
     }
+    out.writeBoolean(condition != null);
+    if (condition != null) condition.write(out);
     out.flush();
     var in = new DataInputStream(worker.getInputStream());
     var result = Protocol.receive(in, policy);

@@ -45,12 +45,14 @@ public final class Worker {
               : null;
       Observation proposed =
           property != null && in.readBoolean() ? Protocol.receive(in, policy) : null;
+      JavaCondition condition = in.readBoolean() ? JavaCondition.read(in) : null;
       BitSet entered = new BitSet();
       FutureTask<Observation> task =
           new FutureTask<>(
               () ->
                   observe(
-                      urls, boundary, watched, entered, call, before, policy, property, proposed));
+                      urls, boundary, watched, entered, call, before, policy, property, proposed,
+                      condition));
       new Thread(null, task, "replay", 0, false).start();
       Protocol.reply(out, guard.check(task.get()));
       out.writeInt(entered.cardinality());
@@ -68,7 +70,8 @@ public final class Worker {
       Snapshot before,
       CrossingPolicy policy,
       @Nullable JavaProperty property,
-      @Nullable Observation proposed) {
+      @Nullable Observation proposed,
+      @Nullable JavaCondition condition) {
     Properties properties = System.getProperties();
     Locale locale = Locale.getDefault();
     TimeZone zone = TimeZone.getDefault();
@@ -90,14 +93,16 @@ public final class Worker {
       try (ApplicationLoader loader =
           new ApplicationLoader(
               urls,
-              property == null ? call.method() : property.method(),
+              property != null
+                  ? property.method()
+                  : condition != null ? condition.method() : call.method(),
               methods,
-              property == null ? call.interactions() : List.of(),
+              property == null && condition == null ? call.interactions() : List.of(),
               policy,
               watched,
               entered)) {
         Thread.currentThread().setContextClassLoader(loader);
-        return run(call, before, loader, policy, property, proposed);
+        return run(call, before, loader, policy, property, proposed, condition);
       }
     } catch (Throwable failure) {
       return new Observation.NotComparable(failure.toString(), policy);
@@ -114,12 +119,16 @@ public final class Worker {
       ApplicationLoader loader,
       CrossingPolicy policy,
       @Nullable JavaProperty property,
-      @Nullable Observation proposed)
+      @Nullable Observation proposed,
+      @Nullable JavaCondition condition)
       throws ReflectiveOperationException {
     try {
-      return property == null
-          ? Invocation.run(call, before, loader, policy)
-          : property.invoke(call, loader, proposed);
+      if (property != null) return property.invoke(call, loader, proposed);
+      if (condition != null) {
+        loader.host(condition, call.method());
+        return condition.ask(call, before, loader);
+      }
+      return Invocation.run(call, before, loader, policy);
     } catch (Throwable failure) {
       // Whatever went wrong after a gap was read, the gap is the reason.
       if (loader.gaps.touched().isEmpty()) throw failure;

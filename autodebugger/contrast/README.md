@@ -97,6 +97,13 @@ cycles and back-links to matched source objects. Applying a subset retains the s
 of matched objects unless independently edited and drops unreachable objects. Applying all
 edits reconstructs the donor up to canonical equivalence. There may be shorter alignments.
 
+Edits of one JDK object belong together (`Difference.units`). A list has a size and an array, a tree map
+has an order: changing a part gives a state that cannot exist. A trial that would do so is not run and
+counts as NOT_COMPARABLE, so a contrast that needs several such edits is never called one-minimal.
+Elements that a list merely holds stay separate, and so do entries of hash maps. `Neighbours` changes
+such objects by whole units of a donor, or by removing the last element of an `ArrayList`. Not covered:
+keys whose order an application class defines, and rules that an application class has for itself.
+
 A snapshot can be structurally valid but violate JVM types, container constraints or program
 invariants. The replay adapter must reject failed reconstruction. Only the replayed record's `before`
 changes. Its recorded outcome and after-state are historical. The adapter runs each experiment

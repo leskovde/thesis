@@ -9,8 +9,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 /**
@@ -85,6 +90,25 @@ public final class Difference {
 
   public List<Integer> indices() {
     return IntStream.range(0, edits.size()).boxed().toList();
+  }
+
+  /** Edits that only make sense together, because they change parts of one JDK object. */
+  public List<List<Integer>> units() {
+    Internals internals = new Internals(base);
+    Map<Integer, List<Integer>> units = new LinkedHashMap<>();
+    for (int i = 0; i < patches.size(); i++) {
+      int part = internals.of(patches.get(i).owner());
+      // An edit elsewhere is a unit of its own, under a number that no part has.
+      units.computeIfAbsent(part < 0 ? -1 - i : part, k -> new ArrayList<>()).add(i);
+    }
+    return List.copyOf(units.values());
+  }
+
+  /** False if a JDK object would be changed in part, which gives a state that cannot exist. */
+  boolean keepsObjectsWhole(Collection<Integer> indices) {
+    Set<Integer> selected = new HashSet<>(indices);
+    return units().stream()
+        .allMatch(unit -> selected.containsAll(unit) || Collections.disjoint(selected, unit));
   }
 
   /** Indices refer to edits(), independent of selection order and any earlier insertion/removal. */
