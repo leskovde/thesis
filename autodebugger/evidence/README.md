@@ -1,0 +1,111 @@
+# Evidence
+
+The format in which a tool writes down what it claims about recorded calls, and an independent
+checker for it. The checker depends on `trace-model` and `trace-store` only. It shares no code with
+the search (`contrast`), its driver (`experiment`) or `replayer`.
+
+```java
+Evidence evidence = EvidenceReader.read(path);
+Report testimony = Checker.check(evidence);          // believes the trials
+Report confirmed = Checker.check(evidence, rerun);   // runs every usable trial again
+```
+
+`Checker.main(file)` does the first, `IsolatedRerun.main(file, class path)` in `experiment` the second.
+Both print the report and exit with 0 only if every claim is accepted.
+
+## What the checker does
+
+1. JUDGE: evaluates the rule on every trial and compares the verdict with the stated one.
+2. RERUN, if it was given a `Rerun`: runs every trial with a complete outcome again and compares the
+   outcome and the state after. Trials that show nothing (`NotComparable`) support nothing.
+3. Two trials of one call from one state with different behaviour are a contradiction.
+   Any fault in steps 1 to 3 rejects every claim.
+4. Applies the rules of [proofs](../proofs/README.md#rules) to each claim. It computes every state
+   that a claim is about from the record and the edits, and looks for a trial of that state.
+
+| Answer | Meaning |
+|---|---|
+| `ACCEPTED` | the claim follows from strict trials, by rules that are proven sound **in the model** |
+| `RELAXED_ONLY` | it follows only with trials that skipped or reordered crossings (`MATCH_RECORDED`). **No proof covers this.** |
+| `REJECTED` | it does not follow. It may still be true. |
+
+A report without RERUN begins with `NOTHING WAS RUN AGAIN: the trials are taken as testimony`, and each
+accepted claim says `IF THE TESTIMONY IS TRUE`. This matters: a forger who invents a consistent trial
+gets a false claim past the rules. Only the rerun finds it (`AttackTest`).
+
+## Why edits are explicit
+
+Version 1 named edits by their index in a plan that `Difference` computes, so a checker had to trust or
+rebuild that algorithm. In version 2 a claim holds its edits in full: a path of slots to the changed
+object, the slot, the values before and after, and the objects that are brought in. How they were found
+does not matter. A trial holds its state and says nothing about edits.
+
+Left out compared with version 1: the calls that were only searched (they support no claim), best
+index, status, strength, limits (now a free-text note) and paths as text (the report renders them).
+
+## ADCE version 2
+
+Integers are big-endian; `i` has 32 bits, `l` 64, `b` 8. `text` is an `i` count of UTF-16 units, then the
+units. `list(T)` is an `i` count up to 500,000, then the items. `blob(T)` is an `i` length up to
+16,777,216, then a [trace-store v2 payload](../trace-store/README.md).
+
+```text
+file    = "ADCE" i(2) i(2) list(text version) list(blob(Call)) rule list(trial) list(claim)
+          text(notes) i(CRC32C of all bytes before it) EOF
+trial   = i(version) l(call) blob(Snapshot state) text(policy) result text(verdict) text(note)
+result  = b(0) blob(Outcome) blob(Snapshot after) | b(1) text(reason)
+claim   = b(0) i(version) l(call)                         reproduces
+        | b(1) i(version) change                          flips
+        | b(2) i(version) change                          flips, and no single edit can be left out
+        | b(3) i(version) change l(other call)            flips, and the reverse unflips another call
+        | b(4) i(from) i(to) list(l call) list(l changed) exactly these calls change
+change  = l(call) blob(Snapshot joint) list(edit)
+edit    = b(0) list(i owner) i(slot) list(value old) list(value new) | b(1) list(i owner) text text
+value   = b(0) | b(1) text(primitive type) l(bits) | b(2) i(node)
+rule    = b(0) returns | b(1) blob(Outcome) same as | b(2) expression, an int
+expression = b(0) i | b(1) i(root) text(class) text(field) | b(2) sum | b(3) quotient | b(4) if zero
+```
+
+Versions are indices into the list of names. `joint` is the canonical state before the call, followed by
+imported objects. Slots are those of `Snapshot.references`: fields in order, elements, keys and values in
+turn. An owner path starts with an entry point; the one after the last holds the static fields. Edits
+of one object are listed by ascending slot, and all slots are those of `joint`. Policies are `STRICT` and
+`MATCH_RECORDED`; verdicts are `HIT`, `MISS` and `NOT_COMPARABLE`. `note` and `notes` are for readers.
+
+Files contain unredacted recorded state. The checksum finds accidents, not forgery.
+
+## How it is checked
+
+- The rules agree with the compiled, proven `check` on 6,000 generated pieces of evidence, half of them
+  spoiled, with accepted and rejected ones for every kind of claim (`proofs`, `CheckerConformanceTest`).
+  The one refusal that the model lacks is that of edits no Java object could take, such as removing a
+  field. It only makes the checker stricter.
+- `experiment`, `AttackTest`, forges real evidence of three searches in a real child JVM.
+
+| Attack | Tried | Accepted as testimony | Accepted after the rerun |
+|---|---:|---:|---:|
+| drop a trial that the claim needs | 19 | 0 | 0 |
+| change the state of a needed trial | 19 | 0 | 0 |
+| give a needed trial to another call | 14 | 0 | 0 |
+| swap a verdict | 152 | 0 | 0 |
+| raise the strength, or claim what was not tried | 25 | 0 | 0 |
+| change, add or remove an edit | 132 | 0 | 0 |
+| contradict a trial | 3 | 0 | 0 |
+| change what a trial showed, with a fitting verdict | 152 | **125** | 0 |
+| a false claim with an invented trial | 1 | **1** | 0 |
+
+## What has to be trusted
+
+| Part | Lines of code |
+|---|---:|
+| this module | 825 (1,130 with comments) |
+| of which rules, states and behaviour (compared with the model) | 327 |
+| `trace-model` | 269 |
+| `EventCodec` in `trace-store` | 358 |
+| **testimony only** | **1,452** |
+| RERUN also: `replayer`, `boundary`, the adapter | 1,588 |
+
+Counted without blank lines, comments, imports and package lines (`boundary` without blank lines only).
+The search, 944 lines, is not trusted. Beyond the code: the recorder that wrote the calls, the JVM, the
+class path given to the rerun, and that the `Rule` expresses what the reader means. The checker cannot
+tell whether the named version is the program that was run; the rerun uses the one it is given.

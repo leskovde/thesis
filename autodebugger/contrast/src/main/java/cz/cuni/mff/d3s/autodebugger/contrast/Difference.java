@@ -20,7 +20,15 @@ import java.util.stream.IntStream;
  * edge imports its reachable dependencies atomically. Edits to unreachable nodes have no effect.
  */
 public final class Difference {
-  private record Patch(int owner, int offset, int removed, List<Value> added, Edit edit) {}
+  private record Patch(
+      int owner, List<Integer> path, int offset, int removed, List<Value> added, Edit edit) {}
+
+  /**
+   * Where an edit applies, without reference to this class: the slots that lead from an entry point
+   * to the changed object (none for the entry points themselves, and the one after the last root
+   * for the static fields), then the values from this slot on, before and after.
+   */
+  public record Place(List<Integer> owner, int slot, List<Value> from, List<Value> to) {}
 
   private final Snapshot base;
   private final List<Patch> patches;
@@ -38,6 +46,21 @@ public final class Difference {
 
   public List<Edit> edits() {
     return edits;
+  }
+
+  /** The canonical source followed by the objects that edits refer to. */
+  public Snapshot joint() {
+    return base;
+  }
+
+  public Place place(int index) {
+    Patch patch = patches.get(index);
+    List<Value> slots = Graph.slots(base, patch.owner());
+    return new Place(
+        patch.path(),
+        patch.offset(),
+        slots.subList(patch.offset(), patch.offset() + patch.removed()),
+        patch.added());
   }
 
   public List<Integer> indices() {
@@ -99,7 +122,7 @@ public final class Difference {
   }
 
   // Keep the traversal tree linear in depth. Render a path only when emitting an edit.
-  private record Pair(int source, int donor, int parent, String step) {}
+  private record Pair(int source, int donor, int parent, int slot, String step) {}
 
   private static final class Builder {
     private final Snapshot a;
@@ -114,8 +137,8 @@ public final class Difference {
       this.b = b;
       target = new int[b.nodes().size()];
       Arrays.fill(target, -1);
-      queue.add(new Pair(Graph.ROOTS, Graph.ROOTS, -1, ""));
-      queue.add(new Pair(Graph.STATICS, Graph.STATICS, -1, ""));
+      queue.add(new Pair(Graph.ROOTS, Graph.ROOTS, -1, -1, ""));
+      queue.add(new Pair(Graph.STATICS, Graph.STATICS, -1, a.roots().size(), ""));
     }
 
     Difference build() {
@@ -147,6 +170,14 @@ public final class Difference {
       return String.join("", steps);
     }
 
+    private List<Integer> slots(Pair pair) {
+      ArrayDeque<Integer> slots = new ArrayDeque<>();
+      for (Pair p = pair; ; p = queue.get(p.parent())) {
+        if (p.slot() >= 0) slots.addFirst(p.slot());
+        if (p.parent() < 0) return List.copyOf(slots);
+      }
+    }
+
     private String step(int owner, int slot) {
       if (owner == Graph.STATICS) return Graph.path(a.statics().get(slot));
       return owner == Graph.ROOTS ? Graph.root(slot) : Graph.suffix(a.nodes().get(owner), slot);
@@ -160,7 +191,8 @@ public final class Difference {
           && Graph.compatible(a.nodes().get(x.node()), b.nodes().get(y.node()))) {
         used.set(x.node());
         target[y.node()] = x.node();
-        queue.add(new Pair(x.node(), y.node(), parent, step(queue.get(parent).source(), slot)));
+        queue.add(
+            new Pair(x.node(), y.node(), parent, slot, step(queue.get(parent).source(), slot)));
       }
     }
 
@@ -186,7 +218,8 @@ public final class Difference {
                         field.name(),
                         from.stream().findFirst(),
                         to.stream().findFirst());
-            patches.add(new Patch(Graph.STATICS, i, from.size(), to, edit));
+            patches.add(
+                new Patch(Graph.STATICS, slots(queue.get(index)), i, from.size(), to, edit));
           }
         }
         if (order <= 0) i++;
@@ -206,7 +239,13 @@ public final class Difference {
           && b.nodes().get(pair.donor()) instanceof HeapNode.Text y) {
         if (!matching && !x.equals(y))
           patches.add(
-              new Patch(owner, 0, 0, List.of(), new Edit.Text(path(pair), x.value(), y.value())));
+              new Patch(
+                  owner,
+                  slots(pair),
+                  0,
+                  0,
+                  List.of(),
+                  new Edit.Text(path(pair), x.value(), y.value())));
         return;
       }
       List<Value> left = Graph.slots(a, owner);
@@ -239,7 +278,7 @@ public final class Difference {
           List<Value> added = translate(to);
           if (!from.equals(added)) {
             Edit edit = describe(pair, insert ? j : i, from, added);
-            patches.add(new Patch(owner, i, from.size(), added, edit));
+            patches.add(new Patch(owner, slots(pair), i, from.size(), added, edit));
           }
         }
         i += from.size();
