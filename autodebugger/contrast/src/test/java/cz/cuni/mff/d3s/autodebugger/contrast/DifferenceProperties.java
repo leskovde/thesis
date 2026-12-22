@@ -77,7 +77,11 @@ class DifferenceProperties {
             default -> new HeapNode.Array("A", slots);
           });
     }
-    return new Snapshot(nodes, values(random, n));
+    List<Snapshot.StaticField> fields = new ArrayList<>();
+    for (Value value : values(random, n)) {
+      fields.add(new Snapshot.StaticField("C" + random.nextInt(2), "f" + fields.size(), value));
+    }
+    return new Snapshot(nodes, values(random, n), fields);
   }
 
   private static List<Value> values(Random random, int n) {

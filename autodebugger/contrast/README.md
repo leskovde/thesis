@@ -133,3 +133,9 @@ case from 13 to 16. It remains a test-only comparison. With a 13-replay budget,
 those extra probes could cost a minimality certificate. These small examples test behaviour. They show no replay-count advantage on singleton causes.
 The independent handling faults need two changes. The promotion case checks that a donor's
 clock cannot leak into a trial. No production JVM isolation or field performance was measured.
+
+Static fields use `static[declaring.Class::name]` paths and share the argument graph.
+Matching and distance merge the two sorted sets by qualified name. A missing field
+costs one mismatch, as does a changed field value. Difference represents changes of
+recording coverage explicitly. Only donors with the same captured field names can
+supply a plan. Neighbours never insert or delete a static entry point.

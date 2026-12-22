@@ -7,9 +7,28 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class Graph {
+  static final int STATICS = -2;
   static final int ROOTS = -1;
 
   private Graph() {}
+
+  static String path(Snapshot.StaticField field) {
+    return "static[" + field.declaringClass() + "::" + field.name() + "]";
+  }
+
+  static Snapshot.StaticField withValue(Snapshot.StaticField field, Value value) {
+    return new Snapshot.StaticField(field.declaringClass(), field.name(), value);
+  }
+
+  // Sorted by the trace model. A missing field is distinct from a recorded null.
+  static int compareFields(Snapshot a, int i, Snapshot b, int j) {
+    if (i == a.statics().size()) return 1;
+    if (j == b.statics().size()) return -1;
+    Snapshot.StaticField x = a.statics().get(i);
+    Snapshot.StaticField y = b.statics().get(j);
+    int order = x.declaringClass().compareTo(y.declaringClass());
+    return order != 0 ? order : x.name().compareTo(y.name());
+  }
 
   static String root(int index) {
     return index == 0 ? "receiver" : "arg[" + (index - 1) + "]";
@@ -29,6 +48,7 @@ final class Graph {
   }
 
   static List<Value> slots(Snapshot graph, int owner) {
+    if (owner == STATICS) return graph.statics().stream().map(Snapshot.StaticField::value).toList();
     return owner == ROOTS ? graph.roots() : Snapshot.references(graph.nodes().get(owner));
   }
 

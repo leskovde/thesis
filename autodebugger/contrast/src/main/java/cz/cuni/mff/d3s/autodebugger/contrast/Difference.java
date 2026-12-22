@@ -54,10 +54,28 @@ public final class Difference {
     }
     List<HeapNode> nodes = new ArrayList<>(base.nodes());
     List<Value> roots = base.roots();
+    List<Snapshot.StaticField> statics = new ArrayList<>(base.statics());
+    int shift = 0;
     int next = selected.nextSetBit(0);
     while (next >= 0) {
       Patch first = patches.get(next);
       int owner = first.owner();
+      if (owner == Graph.STATICS) {
+        int at = first.offset() + shift;
+        if (first.edit() instanceof Edit.StaticField field) {
+          if (field.to().isPresent()) {
+            statics.add(
+                at,
+                new Snapshot.StaticField(field.declaringClass(), field.name(), field.to().get()));
+            shift++;
+          } else {
+            statics.remove(at);
+            shift--;
+          }
+        } else statics.set(at, Graph.withValue(statics.get(at), first.added().get(0)));
+        next = selected.nextSetBit(next + 1);
+        continue;
+      }
       if (first.edit() instanceof Edit.Text text) {
         nodes.set(owner, new HeapNode.Text(text.to()));
         next = selected.nextSetBit(next + 1);
@@ -77,7 +95,7 @@ public final class Difference {
       if (owner == Graph.ROOTS) roots = changed;
       else nodes.set(owner, Graph.rebuild(nodes.get(owner), changed));
     }
-    return CanonicalForm.of(new Snapshot(nodes, roots));
+    return CanonicalForm.of(new Snapshot(nodes, roots, statics));
   }
 
   // Keep the traversal tree linear in depth. Render a path only when emitting an edit.
@@ -97,6 +115,7 @@ public final class Difference {
       target = new int[b.nodes().size()];
       Arrays.fill(target, -1);
       queue.add(new Pair(Graph.ROOTS, Graph.ROOTS, -1, ""));
+      queue.add(new Pair(Graph.STATICS, Graph.STATICS, -1, ""));
     }
 
     Difference build() {
@@ -113,7 +132,7 @@ public final class Difference {
         }
       }
       for (int i = 0; i < queue.size(); i++) walk(i, false);
-      return new Difference(new Snapshot(nodes, a.roots()), patches);
+      return new Difference(new Snapshot(nodes, a.roots(), a.statics()), patches);
     }
 
     private List<Value> translate(List<Value> slots) {
@@ -129,6 +148,7 @@ public final class Difference {
     }
 
     private String step(int owner, int slot) {
+      if (owner == Graph.STATICS) return Graph.path(a.statics().get(slot));
       return owner == Graph.ROOTS ? Graph.root(slot) : Graph.suffix(a.nodes().get(owner), slot);
     }
 
@@ -144,9 +164,43 @@ public final class Difference {
       }
     }
 
+    private void walkStatics(int index, boolean matching) {
+      int i = 0;
+      int j = 0;
+      while (i < a.statics().size() || j < b.statics().size()) {
+        int order = Graph.compareFields(a, i, b, j);
+        if (matching) {
+          if (order == 0) match(a.statics().get(i).value(), b.statics().get(j).value(), index, i);
+        } else {
+          Snapshot.StaticField field = order > 0 ? b.statics().get(j) : a.statics().get(i);
+          List<Value> from = order > 0 ? List.of() : List.of(a.statics().get(i).value());
+          List<Value> to = order < 0 ? List.of() : translate(List.of(b.statics().get(j).value()));
+          if (!from.equals(to)) {
+            String location = Graph.path(field);
+            Edit edit =
+                order == 0
+                    ? valueEdit(location, from.get(0), to.get(0))
+                    : new Edit.StaticField(
+                        location,
+                        field.declaringClass(),
+                        field.name(),
+                        from.stream().findFirst(),
+                        to.stream().findFirst());
+            patches.add(new Patch(Graph.STATICS, i, from.size(), to, edit));
+          }
+        }
+        if (order <= 0) i++;
+        if (order >= 0) j++;
+      }
+    }
+
     private void walk(int index, boolean matching) {
       Pair pair = queue.get(index);
       int owner = pair.source();
+      if (owner == Graph.STATICS) {
+        walkStatics(index, matching);
+        return;
+      }
       if (owner != Graph.ROOTS
           && a.nodes().get(owner) instanceof HeapNode.Text x
           && b.nodes().get(pair.donor()) instanceof HeapNode.Text y) {

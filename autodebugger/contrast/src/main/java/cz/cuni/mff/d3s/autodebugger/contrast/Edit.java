@@ -15,6 +15,11 @@ public sealed interface Edit {
 
   record Text(String path, String from, String to) implements Edit {}
 
+  /** A change in the set of fields recorded. */
+  record StaticField(
+      String path, String declaringClass, String name, Optional<Value> from, Optional<Value> to)
+      implements Edit {}
+
   enum Action {
     CLEAR,
     SET,

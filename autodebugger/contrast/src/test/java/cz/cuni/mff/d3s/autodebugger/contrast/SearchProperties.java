@@ -28,7 +28,12 @@ class SearchProperties {
     slots.add(self);
     slots.add(number(random.nextInt()));
     nodes.add(new HeapNode.Array("A", slots));
-    return new Snapshot(nodes, List.of(new Value.Null(), self));
+    return new Snapshot(
+        nodes,
+        List.of(new Value.Null(), self),
+        List.of(
+            new Snapshot.StaticField("C", "current", self),
+            new Snapshot.StaticField("C", "epoch", number(random.nextInt()))));
   }
 
   @Property(tries = 300)

@@ -34,6 +34,7 @@ public final class Donors {
       if (call.id() == source.id()
           || !source.method().equals(call.method())
           || !complete(call)
+          || !sameCoverage(base, call.before())
           || target.judge(call.before(), call.outcome()) != ContrastSearch.Verdict.HIT) continue;
       long d = canonicalDistance(base, CanonicalForm.of(call.before()));
       if (d > maxDistance || d == 0) continue;
@@ -41,6 +42,14 @@ public final class Donors {
       if (heap.size() > limit) heap.remove();
     }
     return heap.stream().sorted(ORDER).toList();
+  }
+
+  // Adding or removing a recorded entry point changes what was captured.
+  private static boolean sameCoverage(Snapshot a, Snapshot b) {
+    if (a.statics().size() != b.statics().size()) return false;
+    for (int i = 0; i < a.statics().size(); i++)
+      if (Graph.compareFields(a, i, b, i) != 0) return false;
+    return true;
   }
 
   static boolean complete(CallRecord call) {
@@ -66,6 +75,14 @@ public final class Donors {
 
   private static long canonicalDistance(Snapshot a, Snapshot b) {
     long d = mismatches(a.roots(), b.roots());
+    int left = 0;
+    int right = 0;
+    while (left < a.statics().size() || right < b.statics().size()) {
+      int order = Graph.compareFields(a, left, b, right);
+      if (order != 0 || !a.statics().get(left).equals(b.statics().get(right))) d++;
+      if (order <= 0) left++;
+      if (order >= 0) right++;
+    }
     for (int i = 0; i < Math.max(a.nodes().size(), b.nodes().size()); i++) {
       if (i >= a.nodes().size()) d += 1L + Snapshot.references(b.nodes().get(i)).size();
       else if (i >= b.nodes().size()) d += 1L + Snapshot.references(a.nodes().get(i)).size();

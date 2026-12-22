@@ -44,6 +44,8 @@ public final class Neighbours {
       Difference plan = Difference.between(base, call.before());
       for (int i = 0; i < plan.edits().size(); i++) {
         Edit edit = plan.edits().get(i);
+        // Changing recording coverage is not a state intervention.
+        if (edit instanceof Edit.StaticField) continue;
         Observed observation = new Observed(call, i, edit);
         // Equal reference numbers in different plans can name different imports.
         if (importsNode(edit, base.nodes().size())) seen.add(observation);
@@ -95,7 +97,7 @@ public final class Neighbours {
 
   private static List<Mutation> invent(Snapshot base) {
     List<Mutation> choices = new ArrayList<>();
-    for (int owner = Graph.ROOTS; owner < base.nodes().size(); owner++) {
+    for (int owner = Graph.STATICS; owner < base.nodes().size(); owner++) {
       List<Value> slots = Graph.slots(base, owner);
       for (int i = 0; i < slots.size(); i++) {
         Value old = slots.get(i);
@@ -110,7 +112,7 @@ public final class Neighbours {
           choices.add(new Mutation(owner, i, List.of(new Value.Null()), "", 2));
         }
       }
-      if (owner == Graph.ROOTS) continue;
+      if (owner < 0) continue;
       HeapNode node = base.nodes().get(owner);
       if (node instanceof HeapNode.Text text) {
         String value = text.value();
@@ -185,6 +187,7 @@ public final class Neighbours {
   private static Neighbour apply(Snapshot base, Mutation m) {
     List<HeapNode> nodes = new ArrayList<>(base.nodes());
     List<Value> roots = base.roots();
+    List<Snapshot.StaticField> statics = new ArrayList<>(base.statics());
     if (m.slot() < 0) nodes.set(m.owner(), new HeapNode.Text(m.text()));
     else {
       List<Value> slots = new ArrayList<>(Graph.slots(base, m.owner()));
@@ -192,9 +195,11 @@ public final class Neighbours {
       else if (slots.isEmpty()) slots.addAll(m.replacement());
       else slots.set(m.slot(), m.replacement().get(0));
       if (m.owner() == Graph.ROOTS) roots = slots;
+      else if (m.owner() == Graph.STATICS)
+        statics.set(m.slot(), Graph.withValue(statics.get(m.slot()), slots.get(m.slot())));
       else nodes.set(m.owner(), Graph.rebuild(nodes.get(m.owner()), slots));
     }
-    Snapshot changed = CanonicalForm.of(new Snapshot(nodes, roots));
+    Snapshot changed = CanonicalForm.of(new Snapshot(nodes, roots, statics));
     Difference plan = Difference.between(base, changed);
     return new Neighbour(Origin.INVENTED, OptionalLong.empty(), plan.edits().get(0), changed);
   }
