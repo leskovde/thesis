@@ -18,6 +18,7 @@ final class Memory {
   private static final class Initialization {
     static final Object UNSAFE;
     static final Method PENDING;
+    static final Method FIND_LOADED;
 
     static {
       try {
@@ -26,9 +27,19 @@ final class Memory {
         field.setAccessible(true);
         UNSAFE = field.get(null);
         PENDING = type.getMethod("shouldBeInitialized", Class.class);
+        FIND_LOADED = ClassLoader.class.getDeclaredMethod("findLoadedClass", String.class);
+        FIND_LOADED.setAccessible(true);
       } catch (ReflectiveOperationException e) {
         throw new IllegalStateException("Cannot check class initialization", e);
       }
+    }
+  }
+
+  static @Nullable Class<?> loaded(ClassLoader loader, String name) {
+    try {
+      return (Class<?>) Initialization.FIND_LOADED.invoke(loader, name);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("Cannot check if " + name + " is loaded", e);
     }
   }
 
