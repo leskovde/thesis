@@ -250,8 +250,8 @@ that shows in 298 of 300 runs. This is the best case, since the exact condition 
 **The experiment that decides.** Real Java bugs; several agents write patches; keep those that pass the
 visible tests; label them with the developers' fix. Compare how many wrong ones are rejected, and how
 many right ones wrongly, by (a) tests only, (b) a Kiro-style condition with generated inputs, (c) ours.
-**If (c) does not reject clearly more than (b), drop the claim.** For comparison, one study puts the
-share of wrong patches among those that pass on SWE-bench at 7.8 % (arXiv 2503.15223). Main risk:
+**If (c) does not reject clearly more than (b), drop the claim.** For comparison, one study estimates
+that 11.0 % of the patches that pass on SWE-bench are wrong (arXiv 2503.15223). Main risk:
 benchmark bugs are in libraries without a running program, so real workloads have to be found or built,
 and a workload we write ourselves is not "real traffic".
 
