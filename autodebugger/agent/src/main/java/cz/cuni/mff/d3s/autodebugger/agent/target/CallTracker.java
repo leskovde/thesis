@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
 import cz.cuni.mff.d3s.autodebugger.agent.boot.Bridge;
+import cz.cuni.mff.d3s.autodebugger.agent.capture.Earlier;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.GraphCapture;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.Memory;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.RawGraph;
@@ -406,7 +407,7 @@ final class CallTracker implements Bridge.Hooks {
     private final @Nullable Object[] arguments;
     private final ThreadCalls calls;
     private final Thread thread = Thread.currentThread();
-    private final RawGraph before;
+    private final Earlier before;
 
     /** Guarded by itself: the session may end while the call is adding to it. */
     private final List<RawCrossing> crossings = new ArrayList<>();
@@ -432,7 +433,7 @@ final class CallTracker implements Bridge.Hooks {
       this.self = self;
       this.arguments = arguments;
       this.calls = calls;
-      this.before = state(self);
+      this.before = state(self, probe.latest(self));
       if (!Surroundings.hasPlainProperties()) {
         losses.add(
             new Loss(
@@ -442,8 +443,8 @@ final class CallTracker implements Bridge.Hooks {
       }
     }
 
-    private RawGraph state(@Nullable Object receiver) {
-      GraphCapture graph = graph();
+    private Earlier state(@Nullable Object receiver, @Nullable Earlier previous) {
+      GraphCapture graph = graph().following(previous, receiver);
       if (target != null) {
         graph.knowing(target);
       }
@@ -453,7 +454,9 @@ final class CallTracker implements Bridge.Hooks {
           graph.staticRoot(read, target);
         }
       }
-      return graph.finish();
+      Earlier state = graph.finishForSharing();
+      probe.latest(receiver, state);
+      return state;
     }
 
     void add(RawCrossing made) {
@@ -577,7 +580,8 @@ final class CallTracker implements Bridge.Hooks {
         @Nullable Object constructed, @Nullable Object result, @Nullable Throwable thrown) {
       // A constructor that throws has constructed nothing, even if a part of the object exists.
       Object receiver = probe.method().isConstructor() ? constructed : self;
-      RawGraph after = state(probe.method().isConstructor() && thrown != null ? null : receiver);
+      RawGraph after =
+          state(probe.method().isConstructor() && thrown != null ? null : receiver, before).graph();
       return report(outcome(probe.resultKind(), target, result, thrown), after);
     }
 
@@ -609,7 +613,7 @@ final class CallTracker implements Bridge.Hooks {
             0,
             caller,
             ambient,
-            before,
+            before.graph(),
             List.copyOf(crossings),
             outcome,
             after,

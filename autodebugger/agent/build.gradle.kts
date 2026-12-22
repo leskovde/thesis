@@ -56,6 +56,11 @@ tasks.processResources { from(agentJar) }
 tasks.test {
     // Several tests at once hold a whole recording each.
     maxHeapSize = "1g"
+    // In a target, the agent opens these by itself. Here the copying code is also tested directly.
+    jvmArgs(
+        "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    )
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
     systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")

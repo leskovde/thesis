@@ -5,7 +5,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.locks.LockSupport;
 
 /** Times calls with a small and a medium object graph; {@code small N} answers with ns per call. */
@@ -38,6 +40,24 @@ public final class Bench {
     }
   }
 
+  /** Like a service that holds all its data: much state, of which a call changes little. */
+  static final class Shelf {
+    final Map<String, Order> orders = new HashMap<>();
+    int calls;
+
+    Shelf() {
+      for (int i = 0; i < 400; i++) {
+        orders.put("order " + i, new Order(i));
+      }
+    }
+
+    long find(String key) {
+      calls++;
+      Order order = orders.get(key);
+      return order == null ? 0 : order.amount;
+    }
+  }
+
   static long sum(List<Order> orders) {
     long sum = 0;
     for (Order order : orders) {
@@ -50,6 +70,7 @@ public final class Bench {
     BufferedReader input =
         new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
     Counter counter = new Counter();
+    Shelf shelf = new Shelf();
     List<Order> orders = new ArrayList<>();
     for (int i = 0; i < 50; i++) {
       orders.add(new Order(i));
@@ -62,7 +83,12 @@ public final class Bench {
       for (int batch = 0; batch < perCall.length; batch++) {
         long start = System.nanoTime();
         for (int i = 0; i < BATCH; i++) {
-          sink += words[0].equals("small") ? counter.add(i) : sum(orders);
+          sink +=
+              switch (words[0]) {
+                case "small" -> counter.add(i);
+                case "medium" -> sum(orders);
+                default -> shelf.find("order " + i);
+              };
         }
         perCall[batch] = (System.nanoTime() - start) / BATCH;
         // Lets the writer catch up, so that the time of the call itself is measured.

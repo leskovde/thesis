@@ -1,13 +1,17 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
 import cz.cuni.mff.d3s.autodebugger.agent.boot.Bridge;
+import cz.cuni.mff.d3s.autodebugger.agent.capture.Earlier;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.StaticRead;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import org.jspecify.annotations.Nullable;
 
 /** Recording installed on one method, with its call budget and its count of dropped calls. */
 final class Probe implements Site {
@@ -20,6 +24,13 @@ final class Probe implements Site {
   private final char resultKind;
   private final int callsPerSecond;
   private final Map<String, AtomicLong> dropped = new ConcurrentHashMap<>();
+
+  /**
+   * The latest copies of the state, by receiver, so that a few receivers in turn do not disturb
+   * each other. Weak, so that idle probes do not fill the target's heap.
+   */
+  private final AtomicReferenceArray<@Nullable WeakReference<Earlier>> latest =
+      new AtomicReferenceArray<>(8);
 
   private volatile boolean armed;
 
@@ -56,6 +67,19 @@ final class Probe implements Site {
 
   char resultKind() {
     return resultKind;
+  }
+
+  @Nullable Earlier latest(@Nullable Object receiver) {
+    WeakReference<Earlier> copy = latest.get(slot(receiver));
+    return copy == null ? null : copy.get();
+  }
+
+  void latest(@Nullable Object receiver, Earlier copy) {
+    latest.set(slot(receiver), new WeakReference<>(copy));
+  }
+
+  private static int slot(@Nullable Object receiver) {
+    return System.identityHashCode(receiver) & 7;
   }
 
   boolean isArmed() {

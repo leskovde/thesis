@@ -10,6 +10,7 @@ import java.io.FilterOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,7 +27,7 @@ public final class GraphCapture {
   private final List<Slot> constants = new ArrayList<>();
 
   /** Objects by node index; a node that is still null is waiting to be expanded. */
-  private final List<Object> objects = new ArrayList<>();
+  private final List<@Nullable Object> objects = new ArrayList<>();
 
   private final List<RawGraph.@Nullable Node> nodes = new ArrayList<>();
   private int[] parents = new int[16];
@@ -36,6 +37,16 @@ public final class GraphCapture {
   private final List<Value> roots = new ArrayList<>();
   private final List<Snapshot.StaticField> statics = new ArrayList<>();
   private final List<RawGraph.Gap> gaps = new ArrayList<>();
+
+  /** Node indices in the order of discovery. */
+  private int[] order = new int[16];
+
+  private int found;
+
+  /** Where numbers are taken from, if this copies the state of the same receiver again. */
+  private @Nullable Earlier earlier;
+
+  private @Nullable Earlier previous;
 
   /** Nodes plus elements copied so far. */
   private long used;
@@ -113,13 +124,42 @@ public final class GraphCapture {
     return this;
   }
 
-  /** Copies everything reachable and returns it. */
-  public RawGraph finish() {
-    for (int i = 0; i < objects.size(); i++) {
-      if (nodes.get(i) == null) {
-        nodes.set(i, expand(i, objects.get(i)));
+  /**
+   * Shares nodes with an earlier copy where the contents are the same. Must come before any root.
+   *
+   * @param receiver the object that will be the first root
+   */
+  public GraphCapture following(@Nullable Earlier copy, @Nullable Object receiver) {
+    previous = copy;
+    if (copy != null && copy.startsWith(receiver)) {
+      earlier = copy;
+      for (int i = copy.graph.size(); i > 0; i--) {
+        objects.add(null);
+        nodes.add(null);
       }
     }
+    return this;
+  }
+
+  /** Copies everything reachable, for {@link #following} later. */
+  public Earlier finishForSharing() {
+    RawGraph graph = finish();
+    int[] hashes = new int[found];
+    for (int i = 0; i < found; i++) {
+      hashes[i] = System.identityHashCode(objects.get(i));
+    }
+    return new Earlier(graph, hashes);
+  }
+
+  /** Copies everything reachable and returns it. */
+  public RawGraph finish() {
+    for (int i = 0; i < found; i++) {
+      int index = order[i];
+      if (nodes.get(index) == null) {
+        nodes.set(index, expand(index, Objects.requireNonNull(objects.get(index))));
+      }
+    }
+    fillHoles();
     if (over > 0) {
       gaps.add(
           new RawGraph.Gap(
@@ -134,7 +174,55 @@ public final class GraphCapture {
         nodes.toArray(new RawGraph.Node[0]),
         parents,
         positions,
-        gaps);
+        gaps,
+        previous == null ? null : previous.graph);
+  }
+
+  /** Moves the last nodes to the numbers whose earlier objects were not met again. */
+  private void fillHoles() {
+    if (found == nodes.size()) {
+      return;
+    }
+    int[] moved = new int[nodes.size()];
+    int hole = 0;
+    for (int from = found; from < nodes.size(); from++) {
+      if (objects.get(from) != null) {
+        while (objects.get(hole) != null) {
+          hole++;
+        }
+        moved[from] = hole;
+        objects.set(hole, objects.get(from));
+        nodes.set(hole, nodes.get(from));
+        parents[hole] = parents[from];
+        positions[hole] = positions[from];
+      }
+    }
+    nodes.subList(found, nodes.size()).clear();
+    objects.subList(found, objects.size()).clear();
+    for (int i = 0; i < found; i++) {
+      Objects.requireNonNull(nodes.get(i)).renumber(moved, found);
+      parents[i] = renumbered(parents[i], moved, found);
+    }
+    roots.replaceAll(value -> renumbered(value, moved, found));
+    statics.replaceAll(
+        field ->
+            new Snapshot.StaticField(
+                field.declaringClass(), field.name(), renumbered(field.value(), moved, found)));
+    gaps.replaceAll(
+        gap -> new RawGraph.Gap(gap.kind(), renumbered(gap.node(), moved, found), gap.detail()));
+    if (over > 0) {
+      firstOver = renumbered(firstOver, moved, found);
+    }
+  }
+
+  static int renumbered(int node, int[] moved, int size) {
+    return node < size ? node : moved[node];
+  }
+
+  private static Value renumbered(Value value, int[] moved, int size) {
+    return value instanceof Value.Ref ref
+        ? new Value.Ref(renumbered(ref.node(), moved, size))
+        : value;
   }
 
   private int discover(@Nullable Object object, int parent, int position) {
@@ -147,17 +235,35 @@ public final class GraphCapture {
     }
     Shape shape = shapes.of(object.getClass());
     register(shape);
-    int index = objects.size();
-    if (index == parents.length) {
-      parents = Arrays.copyOf(parents, index * 2);
-      positions = Arrays.copyOf(positions, index * 2);
+    int index = number(object);
+    if (index >= parents.length) {
+      int length = Math.max(index + 1, parents.length * 2);
+      parents = Arrays.copyOf(parents, length);
+      positions = Arrays.copyOf(positions, length);
     }
+    if (found == order.length) {
+      order = Arrays.copyOf(order, found * 2);
+    }
+    order[found++] = index;
     parents[index] = parent;
     positions[index] = position;
     seen.putIfAbsent(object, index);
-    objects.add(object);
-    nodes.add(leaf(shape, object, index));
+    objects.set(index, object);
+    nodes.set(index, leaf(shape, object, index));
     return index;
+  }
+
+  /** A free number, if possible the one that the object had before. */
+  private int number(Object object) {
+    if (earlier != null) {
+      int before = earlier.numberOf(System.identityHashCode(object));
+      if (before >= 0 && objects.get(before) == null) {
+        return before;
+      }
+    }
+    objects.add(null);
+    nodes.add(null);
+    return objects.size() - 1;
   }
 
   /** The finished node, or null when the object has contents to copy. */
@@ -197,6 +303,11 @@ public final class GraphCapture {
       // The field gives the identity, but the program can change the contents: keep both.
       addStatic(slot, new Value.Ref(index));
     }
+    if (shape.isStream && endsInHandle(object, new ArrayList<>())) {
+      // Nothing can use such a stream without the file or socket, and its buffers are large.
+      gaps.add(new RawGraph.Gap(Loss.Kind.UNSUPPORTED_OBJECT, index, Shape.HANDLE));
+      return new RawGraph.Leaf(new HeapNode.Opaque(shape.name, Shape.HANDLE));
+    }
     if (shape.kind == Shape.Kind.OPAQUE) {
       gaps.add(new RawGraph.Gap(shape.lossKind, index, shape.reason));
       return new RawGraph.Leaf(new HeapNode.Opaque(shape.name, shape.reason));
@@ -209,6 +320,27 @@ public final class GraphCapture {
       gaps.add(new RawGraph.Gap(shape.lossKind, index, shape.caveat));
     }
     return null;
+  }
+
+  /** Follows the streams that a JDK stream wraps. The console does not count. */
+  private boolean endsInHandle(Object stream, List<Object> visited) {
+    for (Object seenBefore : visited) {
+      if (seenBefore == stream) {
+        return false;
+      }
+    }
+    visited.add(stream);
+    for (Slot slot : shapes.of(stream.getClass()).fields) {
+      Object next = slot.isReference() ? slot.reference(stream) : null;
+      if (next == null || next == FileDescriptor.out || next == FileDescriptor.err) {
+        continue;
+      }
+      Shape shape = shapes.of(next.getClass());
+      if (shape.reason.equals(Shape.HANDLE) || (shape.isStream && endsInHandle(next, visited))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

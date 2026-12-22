@@ -158,6 +158,8 @@ class ReplayTest {
       classPath = target.classPath();
     }
     assertEquals(truth.size(), summary.recordedCalls() + summary.droppedCalls());
+    // Usually nothing is dropped; a busy machine may fall behind.
+    assertTrue(summary.droppedCalls() * 4 < truth.size(), summary::toString);
 
     List<String> unexplained = new ArrayList<>(truth.stream().map(ReplayTest::text).toList());
     Map<String, Integer> verdicts = new TreeMap<>();

@@ -59,7 +59,7 @@ final class Session implements Weaver.Listener {
   private Session(Instrumentation instrumentation, RecorderConfig config, boolean attached) {
     this.instrumentation = instrumentation;
     // At most about a sixteenth of the heap may be taken by calls that wait to be written.
-    this.outbox = new Outbox(config.budgets().queueSize(), Runtime.getRuntime().maxMemory() / 256);
+    this.outbox = new Outbox(config.budgets().queueSize(), Runtime.getRuntime().maxMemory() / 16);
     this.tracker = new CallTracker(outbox, config.budgets().nodesPerSnapshot());
     this.weaver = new Weaver(tracker, config.budgets().callsPerSecond(), this);
     tracker.warmUp();
