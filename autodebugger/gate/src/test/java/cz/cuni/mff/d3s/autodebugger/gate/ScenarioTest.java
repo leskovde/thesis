@@ -114,6 +114,15 @@ class ScenarioTest {
                         && t.rejected() >= 5
                         && t.rejectedMutations() > 0));
 
+    var batch = CallGenerator.generate(calls.read(), List.of(OLD), TIMEOUT, 5, 1);
+    var counts = batch.summary().methods().get(0);
+    assertEquals(5, counts.examples().size());
+    assertEquals(allowed.report().facts().rows().size(), counts.generated(), counts::toString);
+    assertTrue(counts.novel() > 100, counts::toString);
+    var onGenerated = correct.check(batch, contracts).report();
+    assertEquals(ACCEPT, onGenerated.verdict().decision(), () -> onGenerated.verdict().toString());
+    assertTrue(onGenerated.totals().changed() > 0);
+
     var wrong =
         overlay(TOTALS, round, "line.netHellers() + (order.payment()==Payment.CASH ? 1 : 0)");
     var comparison =

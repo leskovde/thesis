@@ -20,13 +20,16 @@ import picocli.CommandLine.*;
     mixinStandardHelpOptions = true,
     description = "Check contracts and a change permission against recorded calls.")
 final class GateCommand implements Callable<Integer> {
-  @Parameters(index = "0")
+  @Option(names = "--input", description = "Read the whole request from JSON and emit JSON")
+  @Nullable Path input;
+
+  @Parameters(index = "0", arity = "0..1")
   Path trace = Path.of("");
 
-  @Option(names = "--old", required = true)
+  @Option(names = "--old")
   String oldPath = "";
 
-  @Option(names = "--new", required = true)
+  @Option(names = "--new")
   String newPath = "";
 
   @Option(
@@ -72,12 +75,45 @@ final class GateCommand implements Callable<Integer> {
   @Option(names = "--output", description = "New evidence file (default <trace>.gate.adce)")
   @Nullable Path output;
 
+  @Option(
+      names = "--generate",
+      description = "Generate inputs using the first 1 to 5 calls per method")
+  @Nullable Integer generate;
+
+  @Option(names = "--seed", description = "Deterministic seed for --generate (default 1)")
+  @Nullable Long seed;
+
   @Option(names = "--json")
   boolean json;
 
   @Override
   public Integer call() throws IOException, ClassNotFoundException {
-    Path file = output == null ? Path.of(trace + ".gate.adce") : output;
+    Path request = input;
+    if (request != null) {
+      if (generate != null
+          || seed != null
+          || !trace.toString().isEmpty()
+          || !oldPath.isEmpty()
+          || !newPath.isEmpty()
+          || !predicates.isEmpty()
+          || !methods.isEmpty()
+          || !before.isEmpty()
+          || !after.isEmpty()
+          || !grants.isEmpty()
+          || known != null
+          || saveKnown != null
+          || output != null)
+        throw new IllegalArgumentException("--input replaces all gate options except --json");
+      return GateInput.load(request).call();
+    }
+    if (trace.toString().isEmpty() || oldPath.isEmpty() || newPath.isEmpty())
+      throw new IllegalArgumentException("Gate needs a recording, old and new paths");
+    if (seed != null && generate == null)
+      throw new IllegalArgumentException("--seed needs --generate");
+    Path file =
+        output == null
+            ? Path.of(trace + (generate == null ? ".gate.adce" : ".generated.gate.adce"))
+            : output;
     if (Files.exists(file)) throw new FileAlreadyExistsException(file.toString());
     var old = Main.Execution.files(oldPath);
     var next = Main.Execution.files(newPath);
@@ -118,10 +154,18 @@ final class GateCommand implements Callable<Integer> {
     var policy =
         new Contracts(
             rules.contracts(before), proposed.contracts(after), rules.permissions(grants));
-    var result =
-        new Gate(old, next, extra, Duration.ofSeconds(30))
-            .check(Calls.from(trace, recording), policy, history);
-    if (!traceDigest.equals(result.report().binding().recording()))
+    var gate = new Gate(old, next, extra, Duration.ofSeconds(30));
+    Calls calls = Calls.from(trace, recording);
+    Integer limit = generate;
+    if (limit != null) {
+      Long requestedSeed = seed;
+      calls =
+          CallGenerator.generate(
+              recording, old, gate.timeout(), limit, requestedSeed == null ? 1 : requestedSeed);
+    }
+    var result = gate.check(calls, policy, history);
+    if (!traceDigest.equals(
+        limit == null ? result.report().binding().recording() : Binding.file(trace)))
       throw new IOException("Recording changed while checking");
     EvidenceWriter.write(file, result.evidence());
     Gate.Report report = result.report();
@@ -131,8 +175,20 @@ final class GateCommand implements Callable<Integer> {
       report.facts().rows().forEach(r -> lines.add(r.key()));
       Files.write(save, lines, StandardOpenOption.CREATE_NEW);
     }
-    if (json) System.out.println(Json.encode(Map.of("file", file.toString(), "report", report)));
-    else show(report, file);
+    if (json) {
+      Map<String, Object> response = new LinkedHashMap<>();
+      response.put("file", file.toString());
+      response.put("report", report);
+      if (calls instanceof CallGenerator.Batch batch) {
+        response.put("generation", batch.summary());
+        response.put("sourceDigest", traceDigest);
+      }
+      System.out.println(Json.encode(response));
+    } else {
+      if (calls instanceof CallGenerator.Batch batch)
+        System.out.println(Main.safe(batch.summary()));
+      show(report, file);
+    }
     return report.verdict().decision() == Policy.Vote.ACCEPT ? 0 : 4;
   }
 

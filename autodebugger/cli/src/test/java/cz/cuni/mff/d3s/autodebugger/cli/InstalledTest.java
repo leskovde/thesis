@@ -318,6 +318,32 @@ class InstalledTest {
     assertTrue(noop.contains("left 2 calls unchanged"), noop);
     assertTrue(accepted.contains("\"changed\":1"), accepted);
     assertTrue(run("check", pair + ".gate.adce", "--old", old, "--new", next).contains("ACCEPTED"));
+    var input = dir.resolve("gate.json");
+    String config =
+        """
+      {"recording":"pair.adbg","old":["old"],"new":["new"],"methods":["Batch#process"],
+       "before":["Batch#process=Batch$Rules#keepsResult"],
+       "after":["Batch#process=Batch$Rules#keepsResult"],
+       "permissions":[{"method":"Batch#process","relation":"Batch$Rules#increment","allow":["after/arg[0][0]"]}],
+       "output":"from-json.adce"}
+      """;
+    Files.writeString(input, config);
+    var response = run("gate", "--input", input.toString());
+    assertTrue(response.contains("\"decision\":\"ACCEPT\""), response);
+    assertTrue(Files.mismatch(dir.resolve("from-json.adce"), Path.of(pair + ".gate.adce")) == -1);
+    Files.writeString(
+        input,
+        config
+            .replace("from-json.adce", "generated.adce")
+            .replace("\"new\":[\"new\"]", "\"new\":[\"old\"],\"generate\":1,\"seed\":1"));
+    var generated = run("gate", "--input", input.toString());
+    assertTrue(generated.contains("\"decision\":\"ACCEPT\""), generated);
+    assertTrue(generated.contains("\"generated\":2"), generated);
+    assertTrue(generated.contains("\"novel\":1"), generated);
+    Files.writeString(input, config.replace("permissions", "permissons"));
+    assertThrows(IllegalArgumentException.class, () -> GateInput.load(input));
+    Files.writeString(input, config.replace("\"old\":", "\"old\":[],\"old\":"));
+    assertThrows(IOException.class, () -> GateInput.load(input));
     var history = dir.resolve("known");
     assertEquals(3, Files.readAllLines(history).size());
     String again = FixTrace.write(dir.resolve("updated.adbg"), 2, 0, true);

@@ -17,8 +17,9 @@ public record Scope(List<String> paths) {
   }
 
   public boolean sameElsewhere(Outcome old, Snapshot left, Outcome proposed, Snapshot right) {
-    if (!project(left, "after/").equals(project(right, "after/"))) return false;
-    if (paths.contains("outcome")) return true;
+    if (!left.equals(right) && !project(left, "after/").equals(project(right, "after/")))
+      return false;
+    if (paths.contains("outcome") || old.equals(proposed)) return true;
     if (old instanceof Outcome.Returned a && proposed instanceof Outcome.Returned b)
       return project(a.result(), "outcome/return").equals(project(b.result(), "outcome/return"));
     if (old instanceof Outcome.Threw a && proposed instanceof Outcome.Threw b)

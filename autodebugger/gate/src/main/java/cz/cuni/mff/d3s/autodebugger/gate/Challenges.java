@@ -59,7 +59,11 @@ final class Challenges {
     var result = evaluate(original, next);
     observed++;
     if (added) {
-      var baseline = original.equals(next) ? result : evaluate(original, original);
+      // Predicates see the input, outcome and exit state, not the interaction log.
+      var baseline =
+          original.outcome().equals(next.outcome()) && original.after().equals(next.after())
+              ? result
+              : evaluate(original, original);
       if (baseline.answer() == DOES_NOT_HOLD) rejected++;
       if (baseline.answer() == NO_ANSWER) unanswered++;
       if (observed <= 3) {

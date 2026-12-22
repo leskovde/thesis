@@ -29,6 +29,65 @@ method. A JVM descriptor, as in `shop.Discount#band(I)I`, always identifies one 
 even for a method with no calls. Repeat `--before` and `--after` to give the complete old and
 new sets of contracts. A refactoring omits `--permission` and `--allow`.
 
+## One JSON request
+
+`autodebugger gate --input request.json` reads one object and emits JSON. This replaces all
+other options except `--json`. Paths are relative to the request file. Class paths are arrays
+in search order. Only `recording`, `old` and `new` are required. Unknown and duplicate keys fail.
+The string forms of methods, contracts and pins match the command line.
+
+```json
+{
+  "recording": "orders.adbg",
+  "old": ["app.jar"],
+  "new": ["fixed", "app.jar"],
+  "predicates": ["rules.jar"],
+  "methods": ["shop.Calculator#totals"],
+  "before": ["shop.Calculator#totals=rules.Checks#balanced"],
+  "after": ["shop.Calculator#totals=rules.Checks#balanced", "shop.Calculator#totals=rules.Checks#correct"],
+  "permissions": [
+    {"method": "shop.Calculator#totals", "relation": "rules.Checks#repair", "allow": ["outcome/return"]}
+  ],
+  "output": "orders.adce",
+  "saveKnown": "accepted.txt"
+}
+```
+
+Add `"known": "accepted.txt"` to a later request. Give each run new output files.
+
+## Generated calls for arm C
+
+Add `"generate": 5, "seed": 1` to the request, or `--generate 5 --seed 1` on the command line.
+The limit is 1–5, and the default generator seed is 1. Without `generate` the gate uses
+recorded calls. The default generated evidence path is `<trace>.generated.gate.adce`.
+
+For each method, use the number of selected recorded calls as the budget, with at least one
+more draw than the number of examples. Use only its first few calls as templates. Other calls
+contribute no values, outcomes or examples. The boundary catalogue and declarations of losses
+still apply. Try the examples first, then edit one to three argument slots per draw. Keep the
+receiver, ambient settings, recorded answers to crossings, types and graph structure. An object
+shared with an argument changes through all its aliases. Vary primitives around their current
+values, zero, multiples of ten and wider ranges up to 4095. Bound integral fields ending in
+`Percent` to 0–100. Also try enum constants from the old classes, days 1–28, instants within
+a week and digit changes in structured strings. This gives nested arguments, collections
+and service objects a working starting point and reaches values outside the examples.
+
+Run candidates in the old worker, without consulting the proposal or any predicate. Keep only
+normal returns. Replace throws and failed attempts before admitting calls to the gate. This
+excludes exceptional paths from C. A normal return does not prove that the argument is realistic.
+Try up to 12 draws to find an input not seen yet. After 12 consecutive failures retry a
+previously successful input when available. Retire a template after a worker crash or timeout.
+The draw limit is the larger of 64 and ten times the budget, plus those retries. Record the
+actual old result and state after, then run the ordinary gate, including its independent strict
+baseline replay. A failure at that point always counts. A shortfall after the bounded search
+stops the gate and must be reported separately as a generation failure.
+
+The JSON `generation` summary gives example IDs, requested and generated counts, distinct
+input snapshots, distinct snapshots outside the examples (`novel`), old throws and unavailable
+observations, plus generation time. Repeats equal `generated - distinct`. The report binds the
+generated batch. `sourceDigest` identifies the original file. The generated inputs and their
+observed old behaviours are included in evidence. The checker cannot certify sampling fairness.
+
 ## Contracts and permission
 
 A contract is a static boolean method. A permission relates two behaviours on the same input.
