@@ -57,7 +57,7 @@ class PolicyTest {
             List.of(METHOD),
             List.of());
     var verdict = decide(all);
-    assertEquals(Decision.STOP, verdict.decision());
+    assertEquals(Policy.Decision.STOP, verdict.decision());
     assertEquals(
         List.of(
             OUTSIDE,
@@ -99,12 +99,12 @@ class PolicyTest {
                   List.of(METHOD),
                   List.of(METHOD)));
       assertEquals(
-          List.of(ok, inside).contains(r) ? Decision.ACCEPT : Decision.STOP,
+          List.of(ok, inside).contains(r) ? Policy.Decision.ACCEPT : Policy.Decision.STOP,
           decision.decision(),
           r::toString);
     }
     assertEquals(
-        Decision.STOP,
+        Policy.Decision.STOP,
         decide(new Facts(List.of(), 0, List.of(), List.of(), List.of(), List.of(), List.of()))
             .decision());
   }
