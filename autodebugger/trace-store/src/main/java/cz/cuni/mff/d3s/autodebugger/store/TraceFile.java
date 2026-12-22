@@ -13,7 +13,7 @@ import java.util.zip.CRC32C;
 /** Versioned, streaming trace files. I/O failures surface as UncheckedIOException. */
 public final class TraceFile {
   private static final int MAGIC = 0x41444247;
-  public static final int VERSION = 2;
+  public static final int VERSION = 3;
 
   private TraceFile() {}
 
@@ -60,6 +60,7 @@ public final class TraceFile {
   private static final class Writer implements TraceSink {
     private final FileChannel channel;
     private final DataOutputStream out;
+    private final EventStream events = new EventStream();
     private boolean failed;
 
     Writer(FileChannel channel) throws IOException {
@@ -75,7 +76,7 @@ public final class TraceFile {
       if (failed || !channel.isOpen()) throw new IllegalStateException("Writer failed or closed");
       byte[] bytes;
       try {
-        bytes = EventCodec.encode(event);
+        bytes = events.encode(event);
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
@@ -104,6 +105,7 @@ public final class TraceFile {
 
   private static final class Reader extends Spliterators.AbstractSpliterator<TraceEvent> {
     private final DataInputStream in;
+    private final EventStream events = new EventStream();
     private boolean header;
     private long frame;
 
@@ -133,7 +135,7 @@ public final class TraceFile {
           return false;
         }
         // EOF inside a complete, verified frame is corruption, never a torn write.
-        action.accept(EventCodec.decode(bytes));
+        action.accept(events.decode(bytes));
         frame++;
         return true;
       } catch (IOException e) {
