@@ -12,6 +12,10 @@ public interface Rerun {
     return Verdict.NOT_COMPARABLE;
   }
 
-  /** Replay the call from this state on the named version, in isolation, with this policy. */
+  /**
+   * Replay the call from this state on the named version, in isolation, with this policy. If the
+   * program reads something that the state marks as not recorded, the answer must be {@link
+   * Trial.NotComparable}. The checker cannot tell when this goes wrong.
+   */
   Trial.Result run(String version, CallRecord call, Snapshot state, Trial.Policy policy);
 }

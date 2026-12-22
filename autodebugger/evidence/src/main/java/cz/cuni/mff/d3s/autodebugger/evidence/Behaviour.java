@@ -6,6 +6,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
+import java.util.List;
 
 /**
  * What an execution showed, in canonical form, so that equal means the same. The crossings are not
@@ -20,20 +21,25 @@ record Behaviour(Outcome outcome, Snapshot after) {
     return of(call.outcome(), call.after());
   }
 
-  static boolean isComplete(CallRecord call) {
-    return call.isComplete()
-        && call.before().isComplete()
-        && call.after().isComplete()
-        && isComplete(call.outcome());
-  }
-
   /** Finished, saved without loss, and naming the exception that it holds. */
   static boolean isComplete(Outcome outcome) {
-    if (outcome instanceof Outcome.Returned returned) return returned.result().isComplete();
+    return namesWhatItHolds(outcome) && held(outcome).isComplete();
+  }
+
+  /** Finished, and an exception has the type that is said. */
+  static boolean namesWhatItHolds(Outcome outcome) {
+    return outcome instanceof Outcome.Returned
+        || (outcome instanceof Outcome.Threw threw
+            && threw.throwable().roots().get(0) instanceof Value.Ref ref
+            && threw.throwable().nodes().get(ref.node()).type().equals(threw.type()));
+  }
+
+  /** The result or the exception. */
+  static Snapshot held(Outcome outcome) {
+    if (outcome instanceof Outcome.Returned returned) return returned.result();
     return outcome instanceof Outcome.Threw threw
-        && threw.throwable().isComplete()
-        && threw.throwable().roots().get(0) instanceof Value.Ref ref
-        && threw.throwable().nodes().get(ref.node()).type().equals(threw.type());
+        ? threw.throwable()
+        : new Snapshot(List.of(), List.of());
   }
 
   static Outcome canonical(Outcome outcome) {
