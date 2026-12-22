@@ -78,11 +78,15 @@ It judges recorded outcomes. A call on which the condition throws counts against
 
 A refutation is written as [evidence](../evidence/README.md) and checked by running it all again.
 
+Fifteen faults were put by hand into this module and the parts of the replayer, checker and contrast
+search that it relies on. The first tests missed four: three in what refuses a condition or a
+refutation, one in keeping lists whole. The tests were extended and now catch all 15.
+
 ## Limits
 
 - A condition can be right about every call the program makes and still be refuted by an impossible
-  input; and it can survive while wrong on inputs that nobody records or creates.
-  [CONDITIONS](../live/CONDITIONS.md) has cases of both.
+  input; and it can survive while wrong on inputs that nobody records or creates. The second happened
+  in 7 of 36 cases in [our study](../live/CONDITIONS.md).
 - Results depend on the seed, the limits and the order of the recording, and on nothing else unless a
   replay runs into the time limit.
 - Identity hash codes are not in the boundary catalogue, so a condition can use them.

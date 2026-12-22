@@ -127,6 +127,9 @@ Run once on 2026-12-22 from commit 37625345, after a one-invoice check on seed 1
 agent ran it unchanged because the author's session had ended. Raw rows:
 [invoices](results/invoices.tsv), [contrasts](results/contrasts.tsv).
 
+The search has changed since: it keeps objects of the JDK whole, and a crash of both versions on a
+created input is no longer agreement. The numbers below are of the older search and were not repeated.
+
 | Seed | Judgement | Invoices | Payment | Amount | Both | With a misleading member | Minimal contrasts | Search trials |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
 | 2 | Fixed overlay | 20 | 20 | 1 | 1 | 5 | 26 | 960 |

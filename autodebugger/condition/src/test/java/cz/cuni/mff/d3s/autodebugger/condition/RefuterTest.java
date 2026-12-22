@@ -192,7 +192,8 @@ class RefuterTest {
     var condition = ConditionCompiler.compile(source, till.buggy, Till.TOTAL);
     var worker = new ConditionWorker(condition, till.condition);
     CallRecord call = till.calls.get(0);
-    assertThrows(RefusedCondition.class, () -> worker.ask(call, call.before()));
+    var refused = assertThrows(RefusedCondition.class, () -> worker.ask(call, call.before()));
+    assertTrue(refused.toString().contains("replaces the application class"), refused::toString);
   }
 
   @Test
@@ -248,6 +249,19 @@ class RefuterTest {
       assertFalse(report.allConfirmed(), "forgery " + i + " passed: " + report);
     }
     assertTrue(check(sound, Till.CASH).allConfirmed());
+  }
+
+  /** Honest trials about the right condition. Only its value, or only the verdict, is a lie. */
+  @Test
+  void theExactConditionCannotBeRefuted() throws Exception {
+    Evidence sound = evidence(refute(Till.CASH), Till.CASH);
+    Change change = ((Claim.Refutes) sound.claims().get(0)).change();
+    Claim.Condition exact = till.condition(Till.EXACT).pinned();
+    for (boolean holds : List.of(true, false)) {
+      Claim claim = new Claim.Refutes(0, change, exact, holds);
+      Report report = check(with(sound, sound.rule(), sound.trials(), claim), Till.EXACT);
+      assertFalse(report.allConfirmed(), report::toString);
+    }
   }
 
   /** True under another judgement, so the reader has to be told which one was used. */
@@ -315,24 +329,29 @@ class RefuterTest {
     var replay = new IsolatedReplay(program.worker(), CrossingPolicy.STRICT);
     int lists = 0;
     for (CallRecord source : cohort.with(Verdict.MISS)) {
-      for (var mode : ContrastSearch.Mode.values()) {
-        var limits = new ContrastSearch.Limits(25, 8, Long.MAX_VALUE, 71, mode);
-        PortableSearch search =
-            PortableSearch.run(
-                "buggy",
-                source,
-                till.calls,
-                (Rule.External) program.rule(),
-                replay,
-                program.runtime(),
-                limits);
-        for (Trial trial : search.evidence().trials()) {
-          if (!(trial.result() instanceof Trial.Observed seen)) continue;
-          assertWhole(trial.state());
-          lists++;
-          assertInstanceOf(Outcome.Returned.class, seen.outcome());
+      // Lists of one length differ in their items only, and could not come apart.
+      List<CallRecord> otherLength =
+          till.calls.stream().filter(c -> cents(c).length != cents(source).length).toList();
+      for (List<CallRecord> donors : List.of(till.calls, otherLength)) {
+        for (var mode : ContrastSearch.Mode.values()) {
+          var limits = new ContrastSearch.Limits(25, 8, Long.MAX_VALUE, 71, mode);
+          PortableSearch search =
+              PortableSearch.run(
+                  "buggy",
+                  source,
+                  donors,
+                  (Rule.External) program.rule(),
+                  replay,
+                  program.runtime(),
+                  limits);
+          for (Trial trial : search.evidence().trials()) {
+            if (!(trial.result() instanceof Trial.Observed seen)) continue;
+            assertWhole(trial.state());
+            lists++;
+            assertInstanceOf(Outcome.Returned.class, seen.outcome());
+          }
+          assertTrue(Checker.check(search.evidence(), program.runtime()).allAccepted());
         }
-        assertTrue(Checker.check(search.evidence(), program.runtime()).allAccepted());
       }
     }
     assertTrue(lists > 30, "" + lists);

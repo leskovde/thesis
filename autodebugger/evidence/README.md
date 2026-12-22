@@ -160,10 +160,10 @@ Files contain unredacted recorded state. The checksum finds accidents, not forge
 The last two rows of the table are the same evidence with a static field added to every state, whose content
 was not recorded. `GapsTest` compares the count with a slow definition by recursion on 20,000 random
 states, and `DeclaredGapsTest` covers the refusals above with a stand-in for the replayer.
-`condition`, `RefuterTest.forgedRefutationsAreRejected`, forges a real refutation in 12 ways: the value
+`condition`, `RefuterTest.forgedRefutationsAreRejected`, forges a real refutation in 11 ways: the value
 of the condition alone and with a fitting verdict, its source, hash and method, another judgement
-(two), the state in the trial, in the claim and in both, no trial, and a reader with another
-condition. All are rejected after the rerun. Not one is accepted without it.
+(two), the state in the trial, in the claim and in both, and no trial. The rerun rejects all, and also
+the real one if the reader has another condition or none. Without a rerun no refutation is accepted.
 
 Fourteen faults put into `Gaps`, `Rules` and `Checker` by hand were each caught by these two.
 
@@ -171,18 +171,19 @@ Fourteen faults put into `Gaps`, `Rules` and `Checker` by hand were each caught 
 
 | Part | Lines of code |
 |---|---:|
-| this module | 946 (1,317 with comments) |
-| of which rules, states and behaviour (compared with the model) | 343 |
+| this module | 1,074 (1,210 with comments) |
+| of which rules, states and behaviour (compared with the model, except `Refutes`) | 356 |
 | of which counting gaps (**not** compared with the model) | 81 |
-| `trace-model` | 269 |
+| `trace-model` | 268 |
 | `EventCodec` in `trace-store` | 358 |
-| **testimony only** | **1,573** |
-| RERUN also: `replayer`, `boundary`, the adapter | 1,779 |
+| **testimony only** | **1,700** |
+| RERUN also: `replayer`, `boundary`, the adapter | 2,122 |
 
 Counted without blank lines, comments, imports and package lines (`boundary` without blank lines only).
-The search, 944 lines, is not trusted. Beyond the code: the recorder that wrote the calls, the JVM, the
-class path given to the rerun, and that the `Rule` expresses what the reader means. The checker cannot
-tell whether the named version is the program that was run; the rerun uses the one it is given.
+The searches, 1,288 lines in `contrast` and 541 in `condition`, are not trusted. Beyond the code: the
+recorder that wrote the calls, the JVM, the class path given to the rerun, and that the `Rule` expresses
+what the reader means. The checker cannot tell whether the named version is the program that was run;
+the rerun uses the one it is given.
 
 ### External judgements
 

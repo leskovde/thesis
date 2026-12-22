@@ -45,3 +45,55 @@ Run from the Auto-Debugger root with JDK 21; the rows go to `live/build/conditio
 ```sh
 ./gradlew :live:test -PconditionSeeds=4,5 --tests '*ConditionStudyTest' --max-workers=2 --console=plain
 ```
+
+## Results
+
+Run once on 2026-12-22 from commit `6a34ec67`. Nothing was changed after seeing the rows, which are in
+[conditions.tsv](results/conditions.tsv). The four counts in it are wrong/true, right/true, wrong/false,
+right/false, then calls without a value of the condition and calls that were not comparable.
+The checker confirmed all 29 refutations in fresh child JVMs.
+
+| | By version | By property |
+|---|---:|---:|
+| Wrong conditions (9 on each of 2 seeds) | 18 | 18 |
+| refuted by a recorded call | 6 | 18 |
+| refuted by a created input | 5 | 0 |
+| **survived: missed** | **7** | 0 |
+| Exact condition refuted: false alarm | 0 of 2 | 0 of 2 |
+
+By version. "First" is the number of tries until the first disagreement; about 1,195 recorded calls come
+before the first created input. Precision and recall are on 2,390 and 2,392 held-out calls.
+
+| Condition | Seed 4 | First | Precision, recall | Seed 5 | First | Precision, recall |
+|---|---|---:|---|---|---:|---|
+| Cash | too wide, created | 1,224 | 0.991, 1 | too wide, created | 1,462 | 0.977, 1 |
+| CashFraction | too wide, created | 1,281 | 0.991, 1 | **survived** | | **0.977**, 1 |
+| CashPriceFraction | too wide, created | 1,224 | 0.991, 1 | too wide, created | 1,462 | 0.977, 1 |
+| NotCashFraction | too wide, recorded | 1 | 0, 0 | too wide, recorded | 1 | 0, 0 |
+| Always | too wide, recorded | 1 | 0.049, 1 | too wide, recorded | 1 | 0.054, 1 |
+| ExactPayable | too narrow, recorded | 29 | 1, 0.500 | too narrow, recorded | 152 | 1, 0.484 |
+| CashNetShifts | **survived** | | 1, 1 | **survived** | | 1, 1 |
+| ExactSixLines | **survived** | | 1, 1 | **survived** | | 1, 1 |
+| ExactCheap | **survived** | | 1, 1 | **survived** | | 1, 1 |
+| ExactTotals (exact) | survived | | 1, 1 | survived | | 1, 1 |
+
+By property, a recorded call refuted every wrong condition as too wide, at try 1 (NotCashFraction, Always)
+or at try 29 and 152 (the others). ExactPayable, the exact one, survived on both seeds.
+
+All created counterexamples change one quantity, 4 to 3 in INV-728 and 3 to 5 in INV-1041. The workload
+could make both orders.
+
+What this shows, and what it does not:
+
+- **Recorded calls alone would have missed 12 of the 18 by version.** Cash agreed with all 1,193 and
+  1,198 recorded calls. Created inputs refuted 5 of these 12.
+- **Created inputs did not beat more recorded calls.** The held-out recording, twice as long, contains
+  a counterexample to all 11 that were refuted, and also to CashFraction on seed 5, which survived 400
+  replays. Whether a replay budget is worth more than a longer recording is open.
+- **Survival depends on luck near the boundary.** CashFraction has the same mistake on both seeds, and
+  was refuted on one. Precision 0.977 is only a hint: the reader sees it only with a second recording.
+- **Six misses are invisible to both methods.** CashNetShifts, ExactSixLines and ExactCheap are wrong
+  only on orders that neither the recordings nor the created inputs contained. Two of them need an order
+  outside the workload; whether they are wrong *for this program as it is used* is a matter of taste.
+- One small program, one fault, and conditions written by the author of the refuter, who knew the fault.
+  The numbers say nothing about conditions from other people or AI agents.
