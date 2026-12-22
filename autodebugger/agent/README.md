@@ -92,7 +92,7 @@ copies of the state before and after agree on every node. Recordings that do not
 - A constructor recorded as the `super(...)` of another diverges, since replay makes an object of
   its own class.
 - Anything that needs a handle such as a connection.
-- Anything with a `Lambda` node, until the replayer makes them; see below.
+- Anything that reads an `Opaque` lambda; see below.
 
 ## Lambdas
 

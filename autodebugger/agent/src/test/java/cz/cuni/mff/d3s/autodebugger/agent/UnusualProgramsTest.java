@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
@@ -125,12 +126,12 @@ class UnusualProgramsTest {
             .filter(where -> where.startsWith("before"))
             .toList();
     assertEquals(
-        List.of(
-            "before/arg[0].lambda",
-            "before/arg[0].thread",
-            "before/arg[0].mutable",
-            "before/arg[0].bag"),
-        lost);
+        List.of("before/arg[0].thread", "before/arg[0].mutable", "before/arg[0].bag"), lost);
+    View unsaved = View.root(unsaveable.before(), 1);
+    // this::hashCode. It holds the object that holds it.
+    var lambda = assertInstanceOf(HeapNode.Lambda.class, unsaved.field("lambda").node());
+    assertEquals("hashCode", lambda.implementation().name());
+    assertEquals(List.of(unsaved.value()), lambda.captured());
 
     CallRecord deep = only(calls, "deep");
     assertTrue(deep.isComplete());
