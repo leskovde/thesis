@@ -16,12 +16,14 @@ import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import cz.cuni.mff.d3s.autodebugger.evidence.Verdict;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
+import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /** A search, and what it found as evidence that can be checked without this module. */
 public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
@@ -33,6 +35,62 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       Rule rule,
       IsolatedReplay replay,
       Limits limits) {
+    if (rule instanceof Rule.External)
+      throw new IllegalArgumentException("external rule requires judgement workers");
+    return run(
+        version,
+        source,
+        recording,
+        rule,
+        replay,
+        limits,
+        (before, outcome) -> ContrastSearch.Verdict.valueOf(rule.judge(before, outcome).name()));
+  }
+
+  public static PortableSearch run(
+      String version,
+      CallRecord source,
+      List<CallRecord> recording,
+      Rule.External rule,
+      IsolatedReplay replay,
+      IsolatedRerun runtime,
+      Limits limits) {
+    if (replay.policy() != cz.cuni.mff.d3s.autodebugger.replay.CrossingPolicy.STRICT)
+      throw new IllegalArgumentException("external rules require strict replay");
+    if (runtime.propertyWorker().isPresent()
+        && runtime.propertyWorker().get().worker() == replay.worker())
+      throw new IllegalArgumentException("use a separate property worker");
+    if (rule instanceof Rule.Agrees agrees
+        && (version.equals(agrees.reference())
+            || runtime.workers().get(agrees.reference()) == replay.worker()))
+      throw new IllegalArgumentException("use a separate reference worker and version");
+    Judgement judgement =
+        new Judgement() {
+          @Override
+          public ContrastSearch.Verdict judge(Snapshot before, Outcome outcome) {
+            return ContrastSearch.Verdict.NOT_COMPARABLE;
+          }
+
+          @Override
+          public ContrastSearch.Verdict execution(
+              CallRecord context, Snapshot before, Outcome outcome, Optional<Snapshot> after) {
+            if (after.isEmpty()) return ContrastSearch.Verdict.NOT_COMPARABLE;
+            Verdict verdict =
+                rule.evaluate(runtime, context, before, new Trial.Observed(outcome, after.get()));
+            return ContrastSearch.Verdict.valueOf(verdict.name());
+          }
+        };
+    return run(version, source, recording, rule, replay, limits, judgement);
+  }
+
+  private static PortableSearch run(
+      String version,
+      CallRecord source,
+      List<CallRecord> recording,
+      Rule rule,
+      IsolatedReplay replay,
+      Limits limits,
+      Judgement judgement) {
     Map<Long, CallRecord> byId = new HashMap<>();
     byId.put(source.id(), source);
     for (CallRecord call : recording) {
@@ -40,8 +98,6 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       if (prior != null && !prior.equals(call))
         throw new IllegalArgumentException("two calls have the ID " + call.id());
     }
-    Judgement judgement =
-        (before, outcome) -> ContrastSearch.Verdict.valueOf(rule.judge(before, outcome).name());
     ContrastSearch.Result result =
         ContrastSearch.find(source, recording, judgement, replay, limits);
     return new PortableSearch(result, evidence(version, source, byId, rule, limits, result));
@@ -65,7 +121,14 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       trials.add(trial(context.id(), trial));
     }
     String notes =
-        "%s %s, %s, seed %d".formatted(result.status(), result.strength(), limits, limits.seed());
+        "%s %s, %s, seed %d. Search testimony: %s (%d donor plans)"
+            .formatted(
+                result.status(),
+                result.strength(),
+                limits,
+                limits.seed(),
+                result.stop(),
+                result.donors());
     return new Evidence(List.of(version), calls, rule, trials, claims(source, byId, result), notes);
   }
 
@@ -90,13 +153,12 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       CallRecord source, Map<Long, CallRecord> byId, ContrastSearch.Result result) {
     if (result.status() == Status.BASELINE_FAILED) return List.of();
     List<Claim> claims = new ArrayList<>(List.of(new Claim.Reproduces(0, source.id())));
-    if (result.best().isPresent()) {
-      Change change = change(source, byId, result.best().get());
+    for (ContrastSearch.Contrast contrast : result.contrasts()) {
+      Change change = change(source, byId, contrast.hit());
       claims.add(
-          result.status() == Status.ONE_MINIMAL
-              ? new Claim.FlipsMinimally(0, change)
-              : new Claim.Flips(0, change));
-      if (result.strength() == Strength.REVERSED) {
+          contrast.minimal() ? new Claim.FlipsMinimally(0, change) : new Claim.Flips(0, change));
+      if (result.strength() == Strength.REVERSED
+          && result.best().orElseThrow().equals(contrast.hit())) {
         long control = result.trials().get(result.trials().size() - 1).donorId().orElseThrow();
         claims.add(new Claim.Reverses(0, change, control));
       }

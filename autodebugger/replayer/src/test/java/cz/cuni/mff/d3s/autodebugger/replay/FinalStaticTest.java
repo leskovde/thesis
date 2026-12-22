@@ -124,6 +124,62 @@ class FinalStaticTest {
     }
   }
 
+  static final class Tokens {
+    static final class Token {}
+
+    static final Token EMPTY = new Token();
+  }
+
+  static final class Consumer {
+    static boolean empty(Tokens.Token token) {
+      return token == Tokens.EMPTY;
+    }
+  }
+
+  @Test
+  void nestedTokenKeepsIdentityWithItsEnclosingClassConstant() throws Exception {
+    var call =
+        capture(Consumer.class.getDeclaredMethod("empty", Tokens.Token.class), null, Tokens.EMPTY);
+    try (var worker = worker(Set.of())) {
+      assertEquals(new Verdict.Reproduced(), worker.replay(call));
+    }
+    assertEquals(
+        new HeapNode.StaticConstant(Tokens.Token.class.getName(), Tokens.class.getName(), "EMPTY"),
+        call.before().nodes().get(0));
+  }
+
+  static final class Dormant {
+    static final class Marker {}
+
+    static final Marker EMPTY = initialize();
+
+    private static Marker initialize() {
+      throw new AssertionError("Capture initialized the enclosing class");
+    }
+  }
+
+  @Test
+  void lookingForANameDoesNotInitializeTheHolder() throws Exception {
+    // Load the holder in the recording VM, leaving its static fields uninitialized.
+    Class.forName(Dormant.class.getName(), false, getClass().getClassLoader());
+    var state =
+        ReflectiveCapture.snapshot(
+            new Class<?>[] {Dormant.Marker.class}, new Object[] {new Dormant.Marker()});
+    assertInstanceOf(HeapNode.Instance.class, state.nodes().get(0));
+  }
+
+  static final class Input {
+    static Object stream() {
+      return System.in;
+    }
+  }
+
+  @Test
+  void standardInputIsNoConstant() throws Exception {
+    var call = capture(Input.class.getDeclaredMethod("stream"), null);
+    assertInstanceOf(HeapNode.Opaque.class, Compare.state(call.outcome()).nodes().get(0));
+  }
+
   static final class Pools {
     static ForkJoinPool common() {
       return ForkJoinPool.commonPool();
@@ -131,12 +187,12 @@ class FinalStaticTest {
   }
 
   @Test
-  void commonPoolIdentityOmitsMutableParallelism() throws Exception {
+  void commonPoolIsNoConstant() throws Exception {
     var call = capture(Pools.class.getDeclaredMethod("common"), null);
-    assertInstanceOf(HeapNode.StaticConstant.class, Compare.state(call.outcome()).nodes().get(0));
+    assertInstanceOf(HeapNode.Opaque.class, Compare.state(call.outcome()).nodes().get(0));
     try (var worker = worker(Set.of())) {
       var failure = assertInstanceOf(Verdict.NotComparable.class, worker.replay(call));
-      assertTrue(failure.reason().contains("ForkJoinPool"), failure.reason());
+      assertTrue(failure.reason().contains("outcome/result"), failure.reason());
     }
   }
 }

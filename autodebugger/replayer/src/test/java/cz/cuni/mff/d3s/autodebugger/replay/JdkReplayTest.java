@@ -141,11 +141,11 @@ class JdkReplayTest {
     try (var worker = defaults()) {
       for (int mode = 0; mode < 3; mode++) {
         CallRecord call;
-        JdkProgram.recording = true;
+        System.setProperty("recording", "true");
         try {
           call = program("file", marker.toString(), mode);
         } finally {
-          JdkProgram.recording = false;
+          System.clearProperty("recording");
         }
         var failure = assertInstanceOf(Verdict.NotComparable.class, worker.replay(call));
         assertTrue(failure.reason().contains("Unsupported crossing constructor"), failure.reason());

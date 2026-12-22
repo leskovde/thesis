@@ -36,7 +36,8 @@ class RestoreTest {
     Class<?>[] types = {Pair.class, Key.class, ArrayList.class};
     Snapshot before =
         ReflectiveCapture.snapshot(types, new Object[] {pair, key, new ArrayList<>()});
-    Object[] roots = new Restore(getClass().getClassLoader()).roots(before);
+    ClassLoader loader = getClass().getClassLoader();
+    Object[] roots = new Restore(loader, new Gaps(loader)).before(before, List.of(), types);
     Pair copy = (Pair) roots[0];
     assertNotSame(key, copy.key());
     assertSame(copy.key(), roots[1]);

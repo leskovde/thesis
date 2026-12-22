@@ -37,12 +37,23 @@ final class Rules {
   private final Map<Long, CallRecord> calls = new HashMap<>();
   private final List<Seen> trials;
 
+  /** The most gaps in a state of a trial that the claim rests on. */
+  private int gaps;
+
   Rules(List<CallRecord> calls, List<Seen> trials) {
     calls.forEach(call -> this.calls.put(call.id(), call));
     this.trials = trials;
   }
 
   void check(Claim claim) throws Unsupported {
+    gaps = 0;
+    apply(claim instanceof Claim.WithGaps declared ? declared.claim() : claim);
+    int said = claim instanceof Claim.WithGaps declared ? declared.gaps() : 0;
+    require(
+        gaps == said, "a state had " + gaps + " untouched gaps, but the claim declares " + said);
+  }
+
+  private void apply(Claim claim) throws Unsupported {
     if (claim instanceof Claim.Reproduces c) reproduces(c.version(), c.call());
     else if (claim instanceof Claim.Flips c) flips(c.version(), c.change());
     else if (claim instanceof Claim.FlipsMinimally c) flipsMinimally(c.version(), c.change());
@@ -52,7 +63,7 @@ final class Rules {
 
   private void reproduces(int version, long id) throws Unsupported {
     CallRecord call = call(id);
-    require(Behaviour.isComplete(call), "the record of call " + id + " is incomplete");
+    require(Gaps.explainLosses(call), "the record of call " + id + " is incomplete");
     Behaviour recorded = Behaviour.recorded(call);
     require(
         shown(version, id, before(id), t -> t.strict() && t.behaviour().equals(recorded)),
@@ -133,6 +144,7 @@ final class Rules {
   }
 
   private boolean shown(int version, long call, Snapshot state, Predicate<Seen> wanted) {
+    gaps = Math.max(gaps, Gaps.count(state));
     return trials.stream()
         .anyMatch(
             t ->
@@ -154,6 +166,12 @@ final class Rules {
         "the change does not start from the recorded state");
     State state = new State(joint);
     require(state.fits(change.edits()), "an edit does not fit the recorded state");
+    Gaps missing = new Gaps(joint);
+    for (Edit edit : change.edits())
+      require(
+          !(edit instanceof Edit.Splice splice)
+              || !(missing.leadsToOne(splice.old()) || missing.leadsToOne(splice.now())),
+          "an edit replaces or spreads something that was not recorded");
     require(state.keepsShapes(change.edits()), IMPOSSIBLE_SHAPE);
   }
 

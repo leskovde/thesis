@@ -7,6 +7,7 @@ import java.net.*;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.FutureTask;
+import org.jspecify.annotations.Nullable;
 
 public final class Worker {
   private Worker() {}
@@ -19,6 +20,7 @@ public final class Worker {
     System.setIn(InputStream.nullInputStream());
     System.setOut(new PrintStream(OutputStream.nullOutputStream()));
     EffectGuard guard = EffectGuard.install();
+    Memory.fixIterationOrder();
     Set<MethodRef> boundary = new HashSet<>();
     for (int i = in.readInt(); i > 0; i--)
       boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
@@ -32,8 +34,13 @@ public final class Worker {
       CallRecord call = ((TraceEvent.CallRecorded) EventCodec.decode(Protocol.read(in))).call();
       Snapshot before =
           in.readBoolean() ? EventCodec.decodeSnapshot(Protocol.read(in)) : call.before();
+      JavaProperty property =
+          in.readBoolean()
+              ? new JavaProperty(
+                  new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()), in.readUTF())
+              : null;
       FutureTask<Observation> task =
-          new FutureTask<>(() -> observe(urls, boundary, call, before, policy));
+          new FutureTask<>(() -> observe(urls, boundary, call, before, policy, property));
       new Thread(null, task, "replay", 0, false).start();
       Protocol.reply(out, guard.check(task.get()));
       out.flush();
@@ -45,7 +52,8 @@ public final class Worker {
       Set<MethodRef> boundary,
       CallRecord call,
       Snapshot before,
-      CrossingPolicy policy) {
+      CrossingPolicy policy,
+      @Nullable JavaProperty property) {
     Properties properties = System.getProperties();
     Locale locale = Locale.getDefault();
     TimeZone zone = TimeZone.getDefault();
@@ -65,9 +73,14 @@ public final class Worker {
           || JdkCalls.adapts(call.method()))
         return new Observation.NotComparable("Target is itself a crossing", policy);
       try (ApplicationLoader loader =
-          new ApplicationLoader(urls, methods, call.interactions(), policy)) {
+          new ApplicationLoader(
+              urls,
+              property == null ? call.method() : property.method(),
+              methods,
+              property == null ? call.interactions() : List.of(),
+              policy)) {
         Thread.currentThread().setContextClassLoader(loader);
-        return Invocation.run(call, before, loader, policy);
+        return run(call, before, loader, policy, property);
       }
     } catch (Throwable failure) {
       return new Observation.NotComparable(failure.toString(), policy);
@@ -75,6 +88,24 @@ public final class Worker {
       System.setProperties(properties);
       Locale.setDefault(locale);
       TimeZone.setDefault(zone);
+    }
+  }
+
+  private static Observation run(
+      CallRecord call,
+      Snapshot before,
+      ApplicationLoader loader,
+      CrossingPolicy policy,
+      @Nullable JavaProperty property)
+      throws ReflectiveOperationException {
+    try {
+      return property == null
+          ? Invocation.run(call, before, loader, policy)
+          : property.invoke(call, loader);
+    } catch (Throwable failure) {
+      // Whatever went wrong after a gap was read, the gap is the reason.
+      if (loader.gaps.touched().isEmpty()) throw failure;
+      return new Observation.NotComparable(loader.gaps.reason(), policy, loader.gaps.touched());
     }
   }
 }

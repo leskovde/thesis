@@ -50,7 +50,7 @@ The caller closes the worker. Writing requires a new destination. Run
 that the source reproduces, that the best change flips it (minimally for ONE_MINIMAL), and
 that the change is reversed in a second call (for REVERSED). It holds the calls that were
 replayed, but not the other candidates. Whether the claims follow is for the independent
-checker to decide. See [evidence](../evidence/README.md) for the format (ADCE version 2),
+checker to decide. See [evidence](../evidence/README.md) for the format (ADCE version 3),
 the rules and what must be trusted.
 
 The checker is stricter than the search. The search accepts a baseline of the recorded
@@ -61,3 +61,35 @@ the seven checkout cases, whose 15 claims it accepts, with every trial run again
 Portable searches need a `Rule`, which is data. Arbitrary Java predicates remain available
 through `ContrastSearch`, but their meaning cannot be recovered from a file.
 Results under MATCH_RECORDED are reported as such and never get the proven status.
+
+## Judging a changed input
+
+Use the overload of `PortableSearch.run` taking a `Rule.External`, a strict
+`IsolatedReplay` and an `IsolatedRerun`. Pass the same kind of independently
+configured runtime to `Checker.check`. The two-argument command-line checker
+only supplies the primary program and cannot certify external judgements.
+
+* For `Rule.Agrees("last")`, give the runtime distinct workers for the primary
+  and `last` versions on their respective class paths. Both get the same trial
+  state, ambient context and exact crossing tape. Any mismatch with the tape
+  makes that run inconclusive.
+* For a Java property, construct a separate `Replayer` on the primary class path
+  plus your property classes. Bind it with `new IsolatedRerun.PropertyWorker(
+  JavaProperty.of(trustedMethod), worker)`. Supply the binding in the runtime's
+  optional second argument and use `binding.rule()` for search. Pin your own
+  trusted method independently of the file. The child checks the bytes before
+  defining the class. Only that class is hashed. Trust is required for the JVM,
+  program and all property dependencies. Use deterministic, pure properties.
+  The replay boundary catalogue and effect guard catch supported external calls
+  even if the property catches their exception. The property receives no tape
+  answers. These guards do not sandbox hostile code or detect arbitrary native
+  or indirect environmental access.
+
+A typed static boolean method takes the original arguments (without receiver)
+followed by the result, omitted for void. A thrown target is inconclusive in this
+form. The alternative signature is
+`static boolean holds(Object[] before, Object result, Throwable thrown, Object[] after)`.
+Each array contains the receiver (null for static), arguments, then static roots
+in snapshot order. The result is boxed, null for void or failure. The throwable
+is null on success. Each snapshot is rebuilt separately, preserving aliases within
+it only. A property that itself throws never counts as false.

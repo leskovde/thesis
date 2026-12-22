@@ -40,6 +40,8 @@ These words mean the same thing in code, proofs, UI and paper.
 | Verdict | `REPRODUCED`, `DIVERGED` (with first difference), or `NOT_COMPARABLE` (with reason) |
 | Neighbour | A call the tool creates by making one small change to a recorded call |
 | Contrast | Two near-identical calls with different outcomes: evidence that the change matters |
+| Condition | A predicate over the state before a call, claiming exactly when the call goes wrong |
+| Counterexample | A call, recorded or created, on which a condition and the outcome disagree |
 | Evidence | A claim plus the records and replays that support it, checkable without trusting the tool |
 
 ## Modules
@@ -148,6 +150,157 @@ Still to read: Clause and Orso, "A Technique for Enabling and Supporting Debuggi
 *Shared state.* In `warehouse`, other threads change the stock during a recorded call, so the state
 after differs although the outcome agrees. That stays `DIVERGED`. Whether a weaker, separately named
 verdict is worth having is open.
+
+## One minimal contrast is not an explanation
+
+First study with a realistic wrong answer (2026-12-22, `live/BILLING.md`): 20 wrong invoices recorded
+in a running program, judged against the fixed version and, separately, against a property. All 40
+searches ended in a one-minimal contrast that passed the independent rerun. **All 40 said the same
+thing: pay by card instead of cash.** That is true and minimal, and it only avoids the faulty branch.
+None pointed to the premature rounding of fractional amounts. Seed 1 is development data from now on.
+
+So "accepted" means *true*, not *helpful*, and the paper must measure the two separately.
+
+In the second study, all 80 searches reached their budget of 48 trials. Among the accepted
+one-minimal contrasts, both cash payment and a fractional line amount were named for 1 of 40
+invoices against the fixed version and 4 of 40 with the property. For 38 of 40 invoices, the
+property also accepted at least one misleading one-minimal change. A different price can make
+the wrong rounding land on the right crown. A single flip cannot distinguish a cause from a
+lucky value. The next section proposes testing conditions on many calls.
+
+*Prior work.* Causal Testing (Johnson, Brun and Meliou, ICSE 2020) already returns a small set of
+minimally different executions without the fault, for unit tests in Java, and reports a study with 37
+developers. Alhazen (FSE 2020) learns the circumstances of a failure from generated inputs, and DDSet
+generalises a failing input; both work on grammars. Known from search summaries only: read all three
+before claiming anything. A set of contrasts is therefore not new as an idea. What may differ is the
+object graph of a live call as the input, and that every member is checked independently.
+
+## An explanation is a condition that experiments try to refute
+
+Proposal (2026-12-22), prompted by the invoice study. "Cash instead of card flips the outcome" was
+accepted because it is true. As an *explanation* it says more: "cash invoices are wrong". That is
+false, and one correct cash invoice refutes it. So the investigator must say what it means in a form
+that can be wrong:
+
+> A **condition** is a small Java predicate over the state before a call. It claims: *a call of this
+> method goes wrong exactly when the condition holds.*
+
+The tool then tries to refute it, on recorded calls first and then on neighbours that it creates:
+
+- *Too wide*: the condition holds and the call is right. "Cash" fails here.
+- *Too narrow*: the condition does not hold and the call is wrong.
+- The most telling neighbours sit at the boundary: small edits that flip the outcome must flip the
+  condition, and the other way round. The contrast search already finds the first kind.
+
+One counterexample refutes a condition for good, and is evidence that the checker can validate.
+Surviving is never proof. It is reported as numbers: how many recorded calls and neighbours, how many
+of each outcome, how many could not be compared. A condition that only ever saw one outcome, or that
+calls the method under investigation, counts as untested.
+
+This makes the quality of an explanation measurable without a human judge: score the condition on
+calls that the investigator never saw (precision and recall against the fixed version). The question
+for the paper becomes: *how often do investigating agents give an explanation that is refuted by an
+experiment they did not run, and does running it make the final explanation right more often?* The
+answer may be no.
+
+A condition does not name the faulty line, and it explains one method's input, not where a bad state
+came from. Those need origin tracing and a fix.
+
+*Prior work* is in `RELATED_WORK.md`, "Explanations and failure conditions". In short: refuting
+conditions with generated inputs is known for grammar-based inputs (Alhazen, Avicenna), and scoring a
+condition as a predictor is too. FORECAST (Nov 2026) shows that a computed diagnosis helps repair
+agents a lot, and names experiments that alter the program state as what it lacks.
+
+## Direction: fixes that are checked against real calls
+
+Agreed with the user (2026-12-22): conditions are a stepping stone, not the end. The step after them:
+
+> An agent gets one complaint about a running program. It returns a fix, the condition that says which
+> calls were wrong, and a report on real recorded calls: the fix changed these N calls, the condition
+> explains every one of them, and at most a stated share of similar calls can still surprise you.
+
+**The parts are not new.** Poracle (TOSEM 2023) rejects patches that change behaviour where a condition
+written by the user says they must not. Kiro (Amazon, blog post of 19 Feb 2026) has the agent write the
+bug condition C, a fix property and a preservation property, and tests them on generated inputs. What we
+found in neither: inputs that are a sample of the calls of the running program, with their object graphs
+and answers from the outside world; a bound that follows from that sample; evidence checked by others.
+**Replaying recorded calls on two versions is old too** (differential unit tests, RICK, AREX, Unlogged;
+`RELATED_WORK.md`, section B). So `fixcheck` alone is engineering. What may be new is what stands on it:
+a condition that has to account for every difference, and a verdict that others can check.
+
+**What can be proven, and what cannot.**
+
+1. *Limit.* Two programs that go wrong on the same states cannot be told apart by any experiment that
+   only sees "right" or "wrong", however it chooses the next one (proven in Bend,
+   `same_wrong_states_same_output`). So a condition that is exact is all that such experiments can give.
+   The flips of a single call can give less: a counterexample shows two programs that agree on every
+   combination of a fixed set of edits and still differ on another order. More needs other information:
+   values inside the call, earlier calls, or the code. Our tool also sees the result and the state
+   after, and the law does not speak about that.
+2. *Bound.* If a condition, chosen without looking at them, agrees with n calls drawn at random, then
+   with 95 % confidence it is wrong on at most about 3/n of such calls: 0.125 % for n = 2,400. Up to a
+   constant no method can promise more from n calls. This is textbook statistics, not a contribution.
+   It needs a random sample: calls that were dropped because they are large make it void, and a
+   condition revised after a refutation needs fresh calls.
+3. *No free lunch.* A condition and a fix built on the same misunderstanding agree with each other.
+   Something outside must say that some call was wrong: a complaint, a property, a person.
+4. *Usefulness cannot be proven, only measured.*
+
+**First numbers**, from a simulation of the billing rules only (300 runs of 2,400 orders, no tool
+involved): "cash" meets a counterexample after 25 calls in the median. The plausible wrong fix repairs
+most of the 55 wrong calls, leaves 8 wrong and changes 4 that were right; against the exact condition
+that shows in 298 of 300 runs. This is the best case, since the exact condition came from the right fix.
+
+**The experiment that decides.** Real Java bugs; several agents write patches; keep those that pass the
+visible tests; label them with the developers' fix. Compare how many wrong ones are rejected, and how
+many right ones wrongly, by (a) tests only, (b) a Kiro-style condition with generated inputs, (c) ours.
+**If (c) does not reject clearly more than (b), drop the claim.** For comparison, one study estimates
+that 11.0 % of the patches that pass on SWE-bench are wrong (arXiv 2503.15223). Main risk:
+benchmark bugs are in libraries without a running program, so real workloads have to be found or built,
+and a workload we write ourselves is not "real traffic".
+
+## Proposal: a gate for changes made by agents
+
+Idea of the user (2026-12-22), after Lauren Tan's talk "All Code Is Slop (Except Mine)": where agents
+write most of the code, trust has to come from checks. Her rule is to turn every correction of an agent
+into a deterministic check. Treude (arXiv 2612.01434, 1 Dec 2026) argues that people should review the
+checks and the exceptions, not the code, and names what is missing: "To our knowledge, no general
+automated method exists for determining whether an arbitrary change introduces unspecified behavior."
+There can be no complete one. We can offer one that is exact for the calls it has seen:
+
+> A change may be merged without a person only if, on real recorded calls, **every difference in
+> behaviour is explained by a contract, no contract became weaker**, and the evidence for both passes an
+> independent checker. Everything else goes to a person, as one concrete call: before, after, and the
+> contract that is silent about it.
+
+- A **contract** is an executable Java predicate over a call: state before, outcome, state after. A
+  condition is the special case that explains one bug. A fixed bug leaves its contract behind.
+- **A contract has to earn its place.** It must hold on calls known to be right and fail on calls known
+  to be wrong, recorded or made by breaking the code. One that cannot fail is refused.
+- **Ratchet.** Agents may change code freely and make contracts stronger. Weaker needs a person. Weaker
+  means that some call satisfies the new contract and not the old one: search real calls for one, and
+  try to prove there is none. If neither works, ask the person; never assume.
+- **Unexplained change.** Replay the recorded calls on both versions. The checker's `ChangesExactly`
+  claim already covers which calls changed.
+
+*To prove in the model:* over any sequence of accepted changes, the contracts in force never get weaker
+without a person, and every changed outcome of a recorded call was allowed by a contract at that time.
+*Not provable:* anything about calls that were never recorded, beyond the statistical bound above.
+
+The direction in the previous section is one case of this: there the change is a bug fix.
+
+*What exists* (details in `RELATED_WORK.md`, section "Checked changes"). Rules from corrections: TellOnce (arXiv 2606.13174). Strength of generated contracts:
+Spec-Harness (arXiv 2604.00280), where 22.7 % of the verified specifications had no postcondition at all;
+AutoJML. Bug conditions for agents: Kiro. Refinement between contracts is textbook (behavioural
+subtyping). Differential replay is old. We found no tool that joins replayed real calls, contracts and a
+ratchet; Treude's paper describes the policy, not a tool.
+
+*Pilot that decides*, before building much: 30 changes made by agents to the scenario applications (bug
+fixes, features, refactorings; no seeded faults, but record how many are wrong). Compare tests and lint,
+a reviewing language model, and the gate, on three numbers: wrong changes that got through, right
+changes stopped, and questions put to a person. **Drop it if the gate asks about most changes, or if a
+reviewing model does as well.** The first is the likelier failure: features change behaviour on purpose,
+so contracts must be cheap to extend.
 
 ## Principles
 

@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.zip.CRC32C;
 import java.util.zip.CheckedOutputStream;
 
-/** Writes ADCE version 2. The checker has its own reader and does not depend on this class. */
+/** Writes ADCE version 3. The checker has its own reader and does not depend on this class. */
 public final class EvidenceWriter {
   private interface Item<T> {
     void write(T item) throws IOException;
@@ -108,6 +108,10 @@ public final class EvidenceWriter {
       out.writeInt(c.to());
       list(c.calls(), out::writeLong);
       list(c.changed(), out::writeLong);
+    } else if (claim instanceof Claim.WithGaps c) {
+      out.writeByte(5);
+      out.writeInt(c.gaps());
+      claim(c.claim());
     }
   }
 
@@ -154,6 +158,15 @@ public final class EvidenceWriter {
     } else if (rule instanceof Rule.Computes computes) {
       out.writeByte(2);
       expression(computes.expected(), 1);
+    } else if (rule instanceof Rule.Agrees agrees) {
+      out.writeByte(3);
+      text(agrees.reference());
+    } else if (rule instanceof Rule.Property property) {
+      out.writeByte(4);
+      text(property.method().className());
+      text(property.method().name());
+      text(property.method().descriptor());
+      text(property.sha256());
     }
   }
 

@@ -1,10 +1,10 @@
 package cz.cuni.mff.d3s.autodebugger.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import cz.cuni.mff.d3s.autodebugger.replay.Gap;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
 import cz.cuni.mff.d3s.autodebugger.scenarios.GroundTruthCall;
@@ -160,15 +160,22 @@ class ReplayTest {
       assertTrue(missing.stream().anyMatch(each -> each.startsWith(start)), missing::toString);
     }
     try (Replayer replayer = replayer(List.of(Path.of(Target.classes())))) {
-      for (int index : List.of(0, 1)) {
-        // The program had changed the rate, and a fresh copy of the class starts with the old one.
-        assertFalse(replayer.replay(calls.get(index)) instanceof Verdict.Reproduced);
-      }
+      // The program had changed the rate, and a fresh copy of the class starts with the old one.
+      // The verdict names the field in the words of the request.
+      assertEquals(rates + "$Tax.tally", missingStatic(replayer.replay(calls.get(0))));
+      // Nothing repairs the call that initialised the class: there was no value before.
+      assertTrue(replayer.replay(calls.get(3)) instanceof Verdict.NotComparable);
       for (int index : List.of(2, 4, 5)) {
         Verdict verdict = replayer.replay(calls.get(index));
         assertTrue(verdict instanceof Verdict.Reproduced, index + " " + verdict);
       }
     }
+  }
+
+  private static String missingStatic(Verdict verdict) {
+    Gap gap = ((Verdict.NotComparable) verdict).gap().orElseThrow();
+    Gap.MissingStatic missing = (Gap.MissingStatic) gap;
+    return missing.declaringClass() + "." + missing.name();
   }
 
   @Test
@@ -257,13 +264,21 @@ class ReplayTest {
         String text = text(RecordingText.of(call, 0));
         assertTrue(unexplained.remove(text), () -> "not in the program's own log: " + text);
         Verdict verdict = replayer.replay(call);
-        assertFalse(!call.isComplete() && verdict instanceof Verdict.Reproduced);
+        if (verdict instanceof Verdict.Reproduced reproduced) {
+          assertEquals(!call.isComplete(), reproduced.gaps().count() > 0, () -> "" + verdict);
+        }
         verdicts.merge(
             call.method().name() + " " + verdict.getClass().getSimpleName(), 1, Integer::sum);
         if (verdict instanceof Verdict.Diverged diverged) {
-          // Other threads take from the same shelves during the call. Nothing else may differ.
-          assertEquals(Scenario.WAREHOUSE, scenario);
-          assertTrue(diverged.path().startsWith("after/receiver.available"), diverged.path());
+          // Other threads take from the same shelves, or add a price to the same cache, during the
+          // call. Nothing else may differ.
+          String shared =
+              switch (scenario) {
+                case WAREHOUSE -> "after/receiver.available";
+                case SHOP -> "after/receiver.unitPrices";
+                default -> "nothing";
+              };
+          assertTrue(diverged.path().startsWith(shared), diverged.path());
         }
       }
     }

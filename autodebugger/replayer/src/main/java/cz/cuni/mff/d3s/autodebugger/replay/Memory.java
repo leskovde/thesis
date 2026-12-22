@@ -18,6 +18,7 @@ final class Memory {
   private static final class Initialization {
     static final Object UNSAFE;
     static final Method PENDING;
+    static final Method FIND_LOADED;
 
     static {
       try {
@@ -26,9 +27,19 @@ final class Memory {
         field.setAccessible(true);
         UNSAFE = field.get(null);
         PENDING = type.getMethod("shouldBeInitialized", Class.class);
+        FIND_LOADED = ClassLoader.class.getDeclaredMethod("findLoadedClass", String.class);
+        FIND_LOADED.setAccessible(true);
       } catch (ReflectiveOperationException e) {
         throw new IllegalStateException("Cannot check class initialization", e);
       }
+    }
+  }
+
+  static @Nullable Class<?> loaded(ClassLoader loader, String name) {
+    try {
+      return (Class<?>) Initialization.FIND_LOADED.invoke(loader, name);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("Cannot check if " + name + " is loaded", e);
     }
   }
 
@@ -38,6 +49,24 @@ final class Memory {
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException("Cannot check initialization of " + type, e);
     }
+  }
+
+  /**
+   * Every JVM iterates Map.of and Set.of in an order of its own. Pick one, so that a replay in a
+   * restarted worker gives the same result. Must run before anything is compiled.
+   */
+  static void fixIterationOrder() throws ReflectiveOperationException {
+    Memory memory = new Memory();
+    Class<?> owner = Class.forName("java.util.ImmutableCollections");
+    memory.setConstant(owner.getDeclaredField("SALT32L"), "putLong", long.class, 0L);
+    memory.setConstant(owner.getDeclaredField("REVERSE"), "putBoolean", boolean.class, false);
+  }
+
+  private void setConstant(Field field, String put, Class<?> type, Object value)
+      throws ReflectiveOperationException {
+    Object base = api.getMethod("staticFieldBase", Field.class).invoke(unsafe, field);
+    Object offset = api.getMethod("staticFieldOffset", Field.class).invoke(unsafe, field);
+    api.getMethod(put, Object.class, long.class, type).invoke(unsafe, base, offset, value);
   }
 
   Object allocate(Class<?> type) throws ReflectiveOperationException {

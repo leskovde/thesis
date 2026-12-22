@@ -11,15 +11,22 @@ import org.jspecify.annotations.Nullable;
 final class ApplicationLoader extends URLClassLoader {
   private final Set<MethodRef> boundary;
   private final Crossings crossings;
+  private final MethodRef target;
+  final Gaps gaps = new Gaps(this);
   final Restore restore;
 
   ApplicationLoader(
-      URL[] urls, Set<MethodRef> boundary, List<Interaction> interactions, CrossingPolicy policy)
+      URL[] urls,
+      MethodRef target,
+      Set<MethodRef> boundary,
+      List<Interaction> interactions,
+      CrossingPolicy policy)
       throws ReflectiveOperationException {
     super(urls, ClassLoader.getPlatformClassLoader());
+    this.target = target;
     this.boundary = boundary;
-    restore = new Restore(this);
-    crossings = new Crossings(interactions, restore, policy);
+    restore = new Restore(this, gaps);
+    crossings = new Crossings(interactions, restore, gaps, policy);
   }
 
   Crossings crossings() {
@@ -29,10 +36,18 @@ final class ApplicationLoader extends URLClassLoader {
   @Override
   protected Class<?> findClass(String name) throws ClassNotFoundException {
     if (name.equals(Crossings.class.getName())) return Crossings.class;
+    if (name.equals(Gaps.class.getName())) return Gaps.class;
+    return define(name, null);
+  }
+
+  Class<?> define(String name, @Nullable JavaProperty property) throws ClassNotFoundException {
     URL resource = findResource(name.replace('.', '/') + ".class");
     if (resource == null) throw new ClassNotFoundException(name);
     try (InputStream input = resource.openStream()) {
-      byte[] bytes = rewrite(input.readAllBytes());
+      byte[] raw = input.readAllBytes();
+      if (property != null && !property.sha256().equals(JavaProperty.digest(raw)))
+        throw new IllegalArgumentException("Property class digest mismatch");
+      byte[] bytes = rewrite(raw);
       return defineClass(name, bytes, 0, bytes.length);
     } catch (IOException e) {
       throw new ClassNotFoundException(name, e);
@@ -49,6 +64,7 @@ final class ApplicationLoader extends URLClassLoader {
 
   private byte[] rewrite(byte[] bytes) {
     ClassReader reader = new ClassReader(bytes);
+    Map<String, Integer> variables = variables(reader);
     ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
     reader.accept(
         new ClassVisitor(Opcodes.ASM9, writer) {
@@ -59,8 +75,20 @@ final class ApplicationLoader extends URLClassLoader {
               String desc,
               @Nullable String signature,
               String @Nullable [] exceptions) {
-            return new MethodVisitor(
-                Opcodes.ASM9, super.visitMethod(access, name, desc, signature, exceptions)) {
+            boolean replayed =
+                new MethodRef(reader.getClassName().replace('/', '.'), name, desc).equals(target);
+            int arguments = Type.getArgumentsAndReturnSizes(desc) >> 2;
+            if ((access & Opcodes.ACC_STATIC) != 0) arguments--;
+            var checked =
+                new GapReads(
+                    super.visitMethod(access, name, desc, signature, exceptions),
+                    gaps.statics,
+                    reader.getClassName(),
+                    access,
+                    name,
+                    replayed ? arguments : 0,
+                    variables.getOrDefault(name + desc, 0));
+            return new MethodVisitor(Opcodes.ASM9, checked) {
               @Override
               public void visitMethodInsn(
                   int opcode, String owner, String name, String desc, boolean itf) {
@@ -137,6 +165,30 @@ final class ApplicationLoader extends URLClassLoader {
         },
         0);
     return writer.toByteArray();
+  }
+
+  /** How many local variables each method uses. */
+  private static Map<String, Integer> variables(ClassReader reader) {
+    Map<String, Integer> variables = new HashMap<>();
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9) {
+          @Override
+          public MethodVisitor visitMethod(
+              int access,
+              String name,
+              String desc,
+              @Nullable String signature,
+              String @Nullable [] exceptions) {
+            return new MethodVisitor(Opcodes.ASM9) {
+              @Override
+              public void visitMaxs(int maxStack, int maxLocals) {
+                variables.put(name + desc, maxLocals);
+              }
+            };
+          }
+        },
+        ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+    return variables;
   }
 
   private static boolean indirect(String owner, String name) {

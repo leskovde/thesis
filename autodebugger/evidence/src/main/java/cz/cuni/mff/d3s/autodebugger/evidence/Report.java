@@ -9,7 +9,7 @@ import java.util.stream.Collectors;
  * @param rerun whether the trials were run again; if not, they are the producer's word
  * @param problems faults that make all trials unbelievable; if there are any, no claim is accepted
  */
-public record Report(boolean rerun, List<String> problems, List<Ruling> rulings) {
+public record Report(boolean rerun, String judgement, List<String> problems, List<Ruling> rulings) {
   public Report {
     problems = List.copyOf(problems);
     rulings = List.copyOf(rulings);
@@ -18,6 +18,12 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
   public enum Status {
     /** Follows by rules that are proven sound for the model in {@code proofs}. */
     ACCEPTED,
+    /**
+     * The same, from states of which something was not recorded. The model proves that it then
+     * holds for the full states too, if the replayer noticed every read of a gap. So this is worth
+     * something only after a rerun, and always as much as the replayer.
+     */
+    WITH_GAPS,
     /** Follows only if replays may skip or reorder crossings. No proof covers this. */
     RELAXED_ONLY,
     REJECTED
@@ -25,9 +31,16 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
 
   public record Ruling(Claim claim, Status status, String reason) {}
 
-  /** False also when nothing was claimed: an empty file proves nothing. */
+  /**
+   * Claims from states with gaps count only if the trials were run again: otherwise nothing but the
+   * producer's word says that no gap was read. False also when nothing was claimed: an empty file
+   * proves nothing.
+   */
   public boolean allAccepted() {
-    return !rulings.isEmpty() && rulings.stream().allMatch(r -> r.status() == Status.ACCEPTED);
+    return !rulings.isEmpty()
+        && rulings.stream()
+            .allMatch(
+                r -> r.status() == Status.ACCEPTED || (rerun && r.status() == Status.WITH_GAPS));
   }
 
   @Override
@@ -37,6 +50,8 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
     else if (!problems.isEmpty()) basis = "The trials were run again. THEY ARE NOT CREDIBLE.";
     else basis = "Every trial that showed something was run again and showed the same.";
     if (rulings.isEmpty()) basis += "\nNOTHING IS CLAIMED.";
+    if (!judgement.isEmpty())
+      basis += "\nJudgement: " + judgement.replaceAll("[\\p{Cc}\\p{Cf}\\u2028\\u2029]", "?");
     return basis
         + problems.stream().map(p -> "\nProblem: " + p).collect(Collectors.joining())
         + rulings.stream().map(this::line).collect(Collectors.joining());
@@ -46,6 +61,7 @@ public record Report(boolean rerun, List<String> problems, List<Ruling> rulings)
     String status =
         switch (ruling.status()) {
           case ACCEPTED -> "ACCEPTED";
+          case WITH_GAPS -> "ACCEPTED WITH UNTOUCHED GAPS";
           case RELAXED_ONLY -> "ACCEPTED ONLY UNDER RELAXED CROSSINGS, WITHOUT PROOF";
           case REJECTED -> "REJECTED";
         };

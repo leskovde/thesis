@@ -211,6 +211,10 @@ public final class Main {
       @Mixin Execution options,
       @Option(names = "--like", description = "Match this call's return value or exception type")
           @Nullable Long like,
+      @Option(
+              names = "--separate",
+              description = "Look for separate changes using up to 24 donors and 48 trials")
+          boolean separate,
       @Option(names = "--output", description = "New evidence file (default <trace>.<id>.adce)")
           @Nullable Path output,
       @Option(names = "--json") boolean json)
@@ -218,7 +222,7 @@ public final class Main {
     var e =
         options
             .on(new Session(trace))
-            .explain(id, like == null ? OptionalLong.empty() : OptionalLong.of(like));
+            .explain(id, like == null ? OptionalLong.empty() : OptionalLong.of(like), separate);
     Path file = output == null ? Path.of(trace + "." + id + ".adce") : output;
     EvidenceWriter.write(file, e.search().evidence());
     var report = Experiments.report(e);
@@ -233,7 +237,20 @@ public final class Main {
               + " trials  "
               + e.candidates()
               + " candidates");
-      System.out.println("Smallest change found  " + safe(report.get("changes")));
+      if (separate) {
+        System.out.println(e.summary());
+        for (var contrast : e.contrasts()) {
+          System.out.printf(
+              "  Trial %d  %s  %s  %s%n",
+              contrast.trialIndex() + 1,
+              contrast.minimal() ? "one-minimal" : "minimality unconfirmed",
+              contrast.ruling(),
+              safe(contrast.changes()));
+        }
+        System.out.println(e.testimony());
+      } else {
+        System.out.println("Smallest change found  " + safe(report.get("changes")));
+      }
       System.out.println("Independent check");
       e.check().toString().lines().forEach(line -> System.out.println("  " + safe(line)));
       System.out.println("Evidence  " + safe(file));
@@ -258,14 +275,14 @@ public final class Main {
   int ui(
       @Parameters(index = "0", arity = "0..1") @Nullable Path trace,
       @Mixin Execution options,
-      @Option(names = "--record-to") @Nullable Path output,
+      @Option(names = "--recordings", description = "Folder for new recordings (default: here)")
+          @Nullable Path recordings,
       @Option(names = "--no-open") boolean noOpen)
       throws Exception {
     var server =
         new LocalServer(
             trace == null ? Optional.empty() : Optional.of(options.on(new Session(trace))),
-            ServiceLoader.load(Recorder.class).findFirst(),
-            Optional.ofNullable(output));
+            recordings == null ? Path.of("") : recordings);
     Runtime.getRuntime()
         .addShutdownHook(
             new Thread(

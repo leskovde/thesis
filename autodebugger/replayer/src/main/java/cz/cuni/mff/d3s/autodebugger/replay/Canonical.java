@@ -1,0 +1,62 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.util.*;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * CanonicalForm without two things that say nothing about the program: why the recorder left an
+ * object out (this can change during a call), and the order in which Map.of and Set.of iterate
+ * (every JVM picks its own).
+ */
+final class Canonical {
+  private Canonical() {}
+
+  static boolean equivalent(Snapshot left, Snapshot right) {
+    return of(left).equals(of(right));
+  }
+
+  static Snapshot of(Snapshot graph) {
+    if (graph.nodes().stream().noneMatch(Canonical::varies)) return CanonicalForm.of(graph);
+    List<HeapNode> nodes = new ArrayList<>(graph.nodes());
+    // Contents usually follow their containers, so nested sets are sorted before outer ones.
+    for (int i = nodes.size() - 1; i >= 0; i--) {
+      HeapNode node = nodes.get(i);
+      if (node instanceof HeapNode.Opaque) nodes.set(i, new HeapNode.Opaque(node.type(), ""));
+      else if (node instanceof HeapNode.Hashed hashed && varies(node))
+        nodes.set(i, new HeapNode.Hashed(node.type(), sorted(hashed.entries(), nodes)));
+    }
+    return CanonicalForm.of(new Snapshot(nodes, graph.roots(), graph.statics()));
+  }
+
+  /** Whether this JVM is known to iterate a restored object as the recorded JVM did. */
+  static boolean keepsOrder(HeapNode node, Object restored, List<@Nullable Object> keys) {
+    if (node instanceof HeapNode.Hashed && immutable(node.type()))
+      return Containers.isOrdered(restored, keys);
+    // Its fields do not tell which of two elements comes first.
+    return !node.type().equals("java.util.ImmutableCollections$Set12")
+        || ((Set<?>) restored).size() < 2;
+  }
+
+  static boolean immutable(String type) {
+    return type.equals("java.util.ImmutableCollections$MapN")
+        || type.equals("java.util.ImmutableCollections$SetN");
+  }
+
+  private static boolean varies(HeapNode node) {
+    return node instanceof HeapNode.Opaque
+        || (node instanceof HeapNode.Hashed && immutable(node.type()));
+  }
+
+  private static List<HeapNode.Entry> sorted(List<HeapNode.Entry> entries, List<HeapNode> nodes) {
+    Map<HeapNode.Entry, String> keys = new HashMap<>();
+    for (var entry : entries) keys.put(entry, content(entry.key(), nodes));
+    return entries.stream().sorted(Comparator.comparing(keys::get)).toList();
+  }
+
+  private static String content(Value key, List<HeapNode> nodes) {
+    if (key instanceof Value.Ref ref && Snapshot.references(nodes.get(ref.node())).isEmpty())
+      return nodes.get(ref.node()).toString();
+    return CanonicalForm.of(new Snapshot(nodes, List.of(key))).toString();
+  }
+}

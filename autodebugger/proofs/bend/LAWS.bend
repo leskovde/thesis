@@ -3,6 +3,8 @@ import ./graph.bend as G
 import ./program.bend as P
 import ./snapshot.bend as S
 import ./evidence.bend as E
+import ./experiments.bend as X
+import ./gaps.bend as U
 
 # The laws, in plain Bend. README.md explains each in words, with its
 # assumptions and limits. Read `{a == b : T}` as "a equals b", `for` as "for
@@ -218,38 +220,235 @@ law reproduced_means_same_outcome:
 
 # Evidence
 # --------
-# evidence.bend defines the claims, the checker and what each claim means.
+# evidence.bend defines the claims, the checker and what each claim means. With
+# `gaps`, snapshots may lack what objects hold that cannot be saved, and replays
+# run under a watch (watching.bend) that stops them where they would need it.
 
-# Replays never disagree: two replays of a call from the same state show the
-# same behaviour, whatever their fuel. So one trial is enough.
+# What the program does
+# ---------------------
+
+# What a replay from the state g shows, the program itself does, without a watch,
+# from every full state f that g may be the snapshot of.
+law replay_shows_the_program:
+  for +gaps: Bool
+  for +fuel: Nat
+  for +p: P.Program()
+  for +k: P.Record
+  for +g: G.Graph
+  for +b: E.Behaviour
+  for +shown: {E.shows(gaps, fuel, p, k, g) == Some{b} : Maybe<&2, E.Behaviour>}
+  for +f: G.Graph
+  for +fits: E.Completes(f, g)
+  {E.really(fuel, p, k, f) == Some{b} : Maybe<&2, E.Behaviour>}
+
+# The state in which a recorded call really started is such a state.
+law true_state_fits_the_record:
+  for +m: Nat
+  for +args: P.Vals()
+  for +h: P.Heap()
+  for +outcome: P.Res
+  for +wf: {G.well_formed(G.Graph{h, args}) == True{} : Bool}
+  E.Completes(G.Graph{h, args}, E.state(E.unchanged(P.record(m, args, h, outcome))))
+
+# Replays never disagree: two replays of a call from states with the same
+# snapshot show the same behaviour, whatever their fuel, under watch or not. So
+# one trial is enough.
 law replays_never_disagree:
+  for +gaps1: Bool
+  for +gaps2: Bool
   for +fuel1: Nat
   for +fuel2: Nat
   for +p: P.Program()
   for +k: P.Record
   for +g: G.Graph
+  for +h: G.Graph
+  for +same: {P.capture(G.nodes(g), G.roots(g)) == P.capture(G.nodes(h), G.roots(h)) : G.Graph}
   for +a: E.Behaviour
   for +b: E.Behaviour
-  for +first: {E.shows(fuel1, p, k, g) == Some{a} : Maybe<&2, E.Behaviour>}
-  for +second: {E.shows(fuel2, p, k, g) == Some{b} : Maybe<&2, E.Behaviour>}
+  for +first: {E.shows(gaps1, fuel1, p, k, g) == Some{a} : Maybe<&2, E.Behaviour>}
+  for +second: {E.shows(gaps2, fuel2, p, k, h) == Some{b} : Maybe<&2, E.Behaviour>}
   {a == b : E.Behaviour}
 
-# Accepted claims hold: if the trials happened and the judgement classified them
-# as written, a claim that the checker accepts is true of the programs.
+# What accepted evidence says
+# ---------------------------
+
+# Accepted claims hold, whatever "p, on call k from state g, shows b" means: if
+# the trials happened in that sense and the judgement classified them as
+# written, a claim that the checker accepts is true in that sense.
 law accepted_claims_hold:
   for +claim: E.Claim
+  for +gaps: Bool
   for +trials: List<&2, E.Trial>
   for -judge: E.Judge()
+  for -shows: E.Relation()
   for +versions: E.Versions()
-  for +happened: E.Happened(trials, versions)
+  for +happened: E.Happened(trials, shows, versions)
   for +classified: E.Classified(trials, judge)
-  for +accepted: {E.check(claim, trials) == True{} : Bool}
-  E.Holds(claim, judge, versions)
+  for +accepted: {E.accepts(claim, gaps, trials) == True{} : Bool}
+  E.Holds(claim, gaps, judge, shows, versions)
 
-# The first of these assumptions can be checked by running the trials again.
+# Trials that were run again happened, in the sense of a replay.
 law rerun_trials_happened:
   for +trials: List<&2, E.Trial>
+  for +gaps: Bool
   for +fuel: Nat
   for +versions: E.Versions()
-  for +confirmed: {E.rerun(trials, fuel, versions) == True{} : Bool}
-  E.Happened(trials, versions)
+  for +confirmed: {E.rerun(trials, gaps, fuel, versions) == True{} : Bool}
+  E.Happened(trials, p => k => g => b => E.Shows(gaps, p, k, g, b), versions)
+
+# Together: if all trials were run again, an accepted claim of any kind is true
+# of the program itself, run without a watch from the full states.
+law accepted_claims_hold_for_the_program:
+  for +claim: E.Claim
+  for +gaps: Bool
+  for +trials: List<&2, E.Trial>
+  for -judge: E.Judge()
+  for +fuel: Nat
+  for +versions: E.Versions()
+  for +confirmed: {E.rerun(trials, gaps, fuel, versions) == True{} : Bool}
+  for +classified: E.Classified(trials, judge)
+  for +accepted: {E.accepts(claim, gaps, trials) == True{} : Bool}
+  E.Holds(claim, gaps, judge, p => k => g => b => E.Really(p, k, g, b), versions)
+
+# Several contrasts of one call. Take any condition on the state before the call
+# that suffices for the outcome of the call: every execution of the call from a
+# state with this condition misses. It is false in the state of every contrast.
+# So if it holds in the recorded state, it tells every contrast from it, which
+# means that it depends on something that each of the changes alters.
+law every_contrast_is_excluded:
+  for +changes: List<&2, E.Change>
+  for +i: Nat
+  for +in_range: {G.lt(i, G.size(E.Change, changes)) == True{} : Bool}
+  for +gaps: Bool
+  for +trials: List<&2, E.Trial>
+  for -judge: E.Judge()
+  for -shows: E.Relation()
+  for +versions: E.Versions()
+  for +happened: E.Happened(trials, shows, versions)
+  for +classified: E.Classified(trials, judge)
+  for +v: Nat
+  for +k: P.Record
+  for +accepted: {E.all_flip(changes, gaps, trials, v, k) == True{} : Bool}
+  for condition: G.Graph -> Bool
+  for sufficient: E.Suffices(judge, shows, E.version(versions, v), k, condition)
+  {condition(E.state(E.nth(changes, i, k))) == False{} : Bool}
+
+# Conditions and fixes
+# --------------------
+# experiments.bend defines experimenters.
+
+# The limit: if two programs are wrong in the same states, every experimenter
+# that only sees right or wrong outputs the same for both.
+law same_wrong_states_same_output:
+  for -S: Data
+  for -O: Data
+  for +e: X.Experimenter<S, O>
+  for -wrong1: S -> Bool
+  for -wrong2: S -> Bool
+  for +a: O
+  for +b: O
+  for +first: X.Outputs(S, O, e, wrong1, a)
+  for +second: X.Outputs(S, O, e, wrong2, b)
+  for same: @+s: S -> {wrong1(s) == wrong2(s) : Bool}
+  {a == b : O}
+
+# Let `old` be the program, `new` the fixed one, and `right` say which results
+# are right. If the condition is exact, and the fix changes results only where
+# the condition holds, then what was right stays right. (Short, because it
+# follows almost directly from what "exact" and "only" mean.)
+law right_calls_stay_right:
+  for -S: Data
+  for -R: Data
+  for -old: S -> R
+  for -new: S -> R
+  for -right: S -> R -> Bool
+  for condition: S -> Bool
+  for exact: @+s: S -> {condition(s) == Bool.not(right(s, old(s))) : Bool}
+  for only_there: @+s: S -> @outside: {condition(s) == False{} : Bool} -> {new(s) == old(s) : R}
+  for +s: S
+  for +was_right: {right(s, old(s)) == True{} : Bool}
+  {right(s, new(s)) == True{} : Bool}
+
+# Gaps as slots
+# -------------
+# gaps.bend has a language of its own, in which any slot can be a gap, also one
+# whose null-ness is unknown, and in which JDK code reads slots unnoticed.
+
+# States that differ only in gaps: if the replay from one touches no gap, the
+# replay from the other touches none, ends alike and changes the same.
+law untouched_gaps_do_not_matter:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +t: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  for +untouched: {U.touched(U.out(U.replay(fuel, code, p, env, s))) == False{} : Bool}
+  exs also: {U.touched(U.out(U.replay(fuel, code, p, env, t))) == False{} : Bool}
+  U.SameRun(s, U.replay(fuel, code, p, env, s), t, U.replay(fuel, code, p, env, t))
+
+# The use of it: s is the recorded state, t the full one. The real program, which
+# no watch stops, did what a replay shows that touched no gap.
+law untouched_replay_shows_the_real_run:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +t: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  for +untouched: {U.touched(U.out(U.replay(fuel, code, p, env, s))) == False{} : Bool}
+  U.SameRun(s, U.replay(fuel, code, p, env, s), t, U.real(fuel, code, p, env, t))
+
+# Without assuming that no gap is touched: both replays end alike, so if one
+# stops at a gap, the other stops at the same one.
+law same_gap_touched:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +t: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  {U.out(U.replay(fuel, code, p, env, s)) == U.out(U.replay(fuel, code, p, env, t)) : U.Out}
+
+# A slot that is a gap after a replay was one before, with the same content.
+law gaps_stay:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +node: Nat
+  for +slot: Nat
+  for +nullness: Bool
+  for +v: U.Value
+  for +gap: {U.slot_in(U.after(U.replay(fuel, code, p, env, s)), node, slot) == U.Slot{True{}, nullness, v} : U.Slot}
+  {U.slot_in(s, node, slot) == U.Slot{True{}, nullness, v} : U.Slot}
+
+# What only gaps lead to does not change.
+law hidden_objects_stay:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  {U.hidden(U.after(U.replay(fuel, code, p, env, s))) == U.hidden(s) : U.Heap()}
+
+# States that differ only in gaps have equally many.
+law same_number_of_gaps:
+  for +s: U.State
+  for +t: U.State
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  {U.gaps(s) == U.gaps(t) : Nat}

@@ -367,13 +367,9 @@ def lossless(ns: Heap()) -> Bool:
     case Con{G.Node{1n+l, vs}, t}:
       lossless(t)
 
-def strip_graph(g: G.Graph) -> G.Graph:
-  match g:
-    case G.Graph{ns, rs}:
-      G.Graph{strip(ns), rs}
-
+# The canonical form of what can be saved of the objects that vs lead to.
 def capture(h: Heap(), vs: Vals()) -> G.Graph:
-  strip_graph(G.canonical(G.Graph{h, vs}))
+  G.canonical(G.Graph{strip(h), vs})
 
 type Ending is Data:
   Gave{result: G.Graph}

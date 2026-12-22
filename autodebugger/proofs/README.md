@@ -2,7 +2,8 @@
 
 A small model of Auto-Debugger's ideas in [Bend](bend/LAWS.bend), with machine-checked proofs.
 **The proofs are about the model. They are not proofs about the Java code.** Only
-`CanonicalForm` is compared with the model, by running both on the same random inputs.
+`CanonicalForm` and the rules of the evidence checker are compared with the model, by running both on
+the same random inputs.
 
 `./gradlew :proofs:check` checks every proof, checks that Bend still rejects the files in
 `rejected/`, scans the sources for escapes, compiles the model to JavaScript and compares it with
@@ -11,8 +12,8 @@ and skips these steps. A skipped run proves nothing.
 
 | File in `bend/` | Contents |
 |---|---|
-| `LAWS.bend` | the 20 laws, to be read first |
-| `graph`, `snapshot`, `program`, `evidence` | the model: definitions that the laws speak about |
+| `LAWS.bend` | the 32 laws, to be read first |
+| `graph`, `snapshot`, `program`, `watching`, `evidence`, `experiments`, `gaps` | the model: definitions that the laws speak about |
 | `COUNTEREXAMPLES.bend` | what goes wrong without each condition, and true claims that are accepted |
 | `PROOF.bend` and the other files | proofs; if Bend accepts them, only a reader curious about the argument needs them |
 
@@ -72,7 +73,106 @@ arguments as separate snapshots, as Java's `Outcome.Returned` does, so `return a
 `return new A(a.f)` leave the same record (`aliasing_of_result_not_recorded`). In Java, sources of
 nondeterminism that are not intercepted also break the first law.
 
+## Gaps as slots
+
+This section has a model of its own, for the design's rule about JDK objects and for gaps whose null-ness
+is unknown. [Evidence](#evidence) treats objects that could not be saved within the language of records.
+
+A *gap* is a slot (a field, an element, a static field) whose content was not recorded. The model has
+a heap whose slots can be marked as gaps. The static fields and arguments are slots of one more object,
+so they can be gaps too. Objects that were not recorded, because only gaps lead to them, are
+kept in a second heap. The language can read and write fields, alias, compare with `==`, branch on what
+it read, call, create objects, throw and catch. The same program runs in two ways:
+
+- `real`: no watch. A read of a gap gets the real content. This is the recorded program.
+- `replay`: loading out of a gap ends the run as `Touched` and names the object and the slot. No handler
+  catches that.
+
+What a program may observe of a gap:
+
+- **An identity comparison observes nothing.** It needs the reference, and loading that ends the replay.
+- **A null check observes only what is recorded.** Each gap says whether its null-ness is known. An
+  object that could not be saved is known not to be null, so `x.f == null` as one step (`IsNull`) goes
+  on. For a field that nobody looked at, such as a missing static, it ends the replay. In Java this needs
+  a replayer that recognises a load whose value is used for nothing but a null check.
+- Writing over a gap is no read. The slot is known from then on, and the change is `Filled`: its old
+  content is unknown.
+
+`COUNTEREXAMPLES.bend` has pairs of states where nothing but an identity comparison, or nothing but a
+null check, is made on a gap, and the real results differ.
+
+Two states *differ only in gaps* if they are equal once the content of every gap is erased, except for a
+recorded null-ness, and the objects that only gaps lead to are dropped. In particular, the same slots are
+marked in both.
+
+| Law | In words | Assumes |
+|---|---|---|
+| `untouched_gaps_do_not_matter` | If two states differ only in gaps and the replay from one touches none, the replay from the other touches none, has the same outcome and makes the same changes. | every gap is marked where the watch sees it (below) |
+| `untouched_replay_shows_the_real_run` | ... and the real program, started from the other state without a watch, has the same outcome and makes the same changes. | the same |
+| `same_gap_touched` | Whether or not a gap is touched, both replays end alike. If one stops at a gap, the other stops at the same one. | the same |
+| `gaps_stay`, `hidden_objects_stay` | A slot that is still a gap after a replay was one before, with the same content. Objects that only gaps lead to do not change. | the same |
+| `same_number_of_gaps` | States that differ only in gaps have equally many. | – |
+
+*Every gap is marked where the watch sees it* (`marked`, and `all_near` for the locals) means: no
+unmarked slot and no local leads to an object that was not recorded, and no recorded JDK object has a
+gap. The watch does not see reads by JDK code, so a JDK object that has a gap must itself be left out,
+and then the slots that lead to it are gaps. Applied again and again, this is the design's rule that a
+JDK object which reaches a gap through JDK objects is a gap.
+
+Without each condition, with states and programs that are computed in `COUNTEREXAMPLES.bend`:
+
+| Missing | What happens |
+|---|---|
+| the watch: a gap is read and nobody notices | the states differ only in the gap, the results differ |
+| the mark on a missing static field | the replay reads the initial value, touches nothing and reports a wrong result; the state counts 0 gaps |
+| treating a JDK object with a gap as a gap | JDK code reads the gap unnoticed, and the replay reports a wrong result |
+| the mark on a slot that leads to an unrecorded object | the same |
+| the difference between "not null" and "not known", for a missing static that is null | a null check goes the other way |
+
+Six faults put into the definitions by hand each made the proofs fail: a load or a null check that is not
+noticed, a handler that catches a touched gap, JDK objects allowed to hold gaps, unmarked slots allowed to
+lead to unrecorded objects, and a write that keeps the mark.
+
+### What this model leaves out
+
+- Whether the Java recorder marks every gap, and whether the Java replayer notices every read of one.
+  These are **assumptions** of the laws. As the table shows, everything depends on them.
+- Crossings, threads, class initialisation, reflection, `Unsafe`, serialisation and native code. Another
+  thread or a native method may read a gap that no instrumented instruction loads.
+- What JDK code does. Here it only loads and stores single slots of JDK objects. Hash containers, whose
+  layout depends on the hash codes of keys, are not modelled, and neither are arrays whose length is not
+  known, strings, or identity hash codes. A missing *size* or *type* is not a gap in this sense.
+- Which class an object has: `instanceof`, casts and virtual calls need a loaded reference, but only
+  `==` and use as an object are modelled.
+- That the bound on nesting depth (*fuel*) is the same in both runs. Java's stack is not modelled.
+- The language is separate from the one of *Recording*, *Replay* and *Evidence*. What evidence with gaps
+  means is proven there, for **objects that could not be saved**, which are known not to be null. No law
+  about evidence covers the two things that only this section has: missing static fields, whose
+  null-ness is unknown, and JDK code that reads a gap unnoticed.
+
 ## Evidence
+
+### From replays to the program
+
+A snapshot says that an object which cannot be saved exists, and not what it holds. A replay from such a
+snapshot runs *under watch* (`watching.bend`): it may pass the object around, store it and compare
+it, and it stops when it would read or write a field of it, or hand anything that reaches it to the
+outside world. No handler catches the stop, and a stopped replay shows nothing.
+
+A state *fits* a snapshot if a snapshot of it is that snapshot. The two then differ in numbering, in
+unreachable objects, and in what unsaved objects hold. `Really` says what **the program itself does,
+not under watch, from every state that fits**, with its questions answered as recorded.
+
+| Law | In words | Assumes |
+|---|---|---|
+| `replay_shows_the_program` | What a replay shows, the program does from every full state that fits the snapshot. This holds for the plain replay, which refuses records with losses, and for the watched one. | the watch notices every use |
+| `true_state_fits_the_record` | The state in which a recorded call really started is such a state. | no dangling references |
+| `replays_never_disagree` | Two replays of a call from states with the same snapshot show the same behaviour, plain or watched, whatever their fuel. So one trial is enough. | both show something |
+
+The behaviour of the program is described by snapshots too. If the call returns an object that holds a
+socket, the claim is about the result without what the socket holds.
+
+### Trials and changes
 
 A *trial* says: version `v`, replaying recorded call `k` from state `s`, showed behaviour `b`
 (crossings, ending, state after), and the judgement put it in class HIT, MISS or UNCLEAR. A *change*
@@ -89,7 +189,7 @@ for a trial of exactly that version, call and state. It never uses a trial's own
 |---|---|---|
 | RERUN | the trials happened | running each trial again shows the same behaviour |
 | JUDGE | the classes are right | applying the judgement to each trial's state and ending gives its class |
-| REPRODUCE | the call reproduces | the record is complete, and a trial from its own state shows exactly the recorded behaviour |
+| REPRODUCE | the call reproduces | the record is complete (with gaps: the call ended), and a trial from its own state shows exactly the recorded behaviour |
 | FLIP | the change turns the outcome | REPRODUCE for the call; every edit finds its old values in place and changes them, and edits of one object do not overlap and are in order; the unchanged call has a MISS trial; the changed one has a HIT trial |
 | MINIMAL | no edit can be left out | FLIP; for each edit, the change without it has a MISS trial (UNCLEAR does not count) |
 | REVERSE | the edit works in both directions | FLIP for one edit of a number; REPRODUCE and HIT for a second call of the same method, where the path leads through the same types; the reversed edit applies to that call and gives a MISS; both misses return, or both throw the same kind of thing; the two HIT states differ, and so do the two MISS states |
@@ -97,9 +197,38 @@ for a trial of exactly that version, call and state. It never uses a trial's own
 
 | Law | In words | Assumes |
 |---|---|---|
-| `accepted_claims_hold` | A claim that the checker accepts is true of the programs: replays with the stated behaviours and classes exist for everything that its rule asks for, and MINIMAL's holds for each edit. | RERUN and JUDGE hold for the trials |
-| `rerun_trials_happened` | Trials that pass RERUN happened. | – |
-| `replays_never_disagree` | Two replays of a call from the same state show the same behaviour, so one trial is enough. | both ended without asking the world anything new |
+| `accepted_claims_hold` | A claim that the checker accepts is true: behaviours with the stated classes exist for everything that its rule asks for, and MINIMAL's holds for each edit. The law holds for **any** relation "p, on call k from state g, shows b". The rules ask nothing of it. | the trials are true in the sense of that relation; JUDGE |
+| `rerun_trials_happened` | Trials that pass RERUN are true in the sense of a replay. | – |
+| `accepted_claims_hold_for_the_program` | Together: if every trial was run again, an accepted claim of **any kind, with gaps or without, is true of the program itself**, run from the full states and not under watch. | JUDGE; the watch notices every use |
+| `every_contrast_is_excluded` | see [below](#several-contrasts-of-one-call) | the trials are true; JUDGE |
+
+All five kinds of claim carry over to the program, also MINIMAL and REVERSE. Each is a list of facts of
+the form "from state g the call does b, which is in class c", and the other demands are about recorded
+states and edits, which do not change. No kind asks for something that a gap could hide.
+
+For a changed state, "every full state that fits" is every state whose snapshot is the changed snapshot. The
+model does not build one by applying the edits to the full original state.
+
+### Several contrasts of one call
+
+Suppose a call fails, and n changes of it are accepted flips. **What follows:** take any condition on the
+state before the call that suffices for the failure, which means that every execution of the call from a state
+with this condition fails. The condition is false in the state of each flip (`every_contrast_is_excluded`). So a
+sufficient condition that is true of the recorded state must mention something that each of the n
+changes alters. If each change alters one place, a condition that is silent about one of the places does not
+suffice.
+
+**What does not follow**, each with a program computed in `COUNTEREXAMPLES.bend`:
+
+| Tempting sentence | Counterexample |
+|---|---|
+| "It fails while all of these hold", that is, the listed places together suffice | it fails if `x && y && z`. Flips of `x` and `y` are found. With `x` and `y` as recorded and another `z`, it succeeds. |
+| "Changing several of them avoids the failure too" | it fails if `x == y`. Changing either one helps, changing both does not. |
+| "Any other value there avoids the failure" | it fails if `x != 0`. Changing `x` from 1 to 0 helps, to 2 does not. |
+
+A tool may therefore write: *"In the recorded state, each of these changes on its own avoids the failure.
+Other places may matter as well."* It may not write "fails while all of these hold" as a finding. As a
+conjecture that further experiments try to refute, it may, if the text says so.
 
 What this does not say:
 
@@ -123,12 +252,42 @@ The `evidence` module implements these rules. Where Java has more than the model
 | static fields | one more argument, an object that holds them. The laws then speak of programs that reach static fields only through it. |
 | crossings of a trial | a strict replay ends only after exactly the recorded ones, so Java does not list them. The strict tape is modelled. |
 | relaxed crossings (`MATCH_RECORDED`) | **not modelled.** The checker never gives such claims the proven status. |
+| objects that could not be saved (`Claim.WithGaps`) | modelled, and covered by all laws above. Java also counts the gaps, takes JDK objects that reach one for gaps, and refuses edits that move one and records whose losses its gaps do not explain. That only makes it stricter. An unsaved object that the replayed code itself creates is out of bounds under the model's watch; if Java's replayer lets code use it, the laws do not cover that trial. |
+| missing static fields | **not covered by these laws**, see [Gaps as slots](#gaps-as-slots) |
+| a judgement by a Java property or a second version | a judgement may look at the call, the state and the whole behaviour, and must give equal things the same class. It sees snapshots, so with gaps the class is that of the snapshot. |
 | edits that no Java object could take | not modelled; the Java checker refuses them |
 | JUDGE, RERUN and reading files | assumptions of the law, not proven for the Java code |
 
+## Conditions and fixes
+
+An *experimenter* tries states and sees for each whether the program is right or wrong there. What it
+tries next may depend on all answers so far. In the end it outputs something: a condition, a fix, a report.
+
+| Law | In words | Assumes |
+|---|---|---|
+| `same_wrong_states_same_output` | If two programs are wrong in the same states, every experimenter outputs the same for both. So its output depends on nothing but the set of wrong states. | it sees only right or wrong, always stops, and is deterministic (for a random one, fix its random numbers) |
+| `right_calls_stay_right` | If a condition is exact, and a fix changes results only where the condition holds, then every call that was right stays right. | – |
+
+**How much is in them.** The first is a short induction over the experimenter; its content is that being
+adaptive does not help. **The second is trivial**: a call that was right lies outside an exact condition, and
+nothing changes there. It uses only half of "exact", that the condition holds for no right call. It is here
+for what it does not say. Computed or proven in `COUNTEREXAMPLES.bend`, on orders that pay cash or not:
+
+| Not implied | Counterexample |
+|---|---|
+| The experiments around one call determine the wrong states | One program bills every cash order wrong, the other only cash orders with a fraction. Around one express cash order with a fraction, every combination of the edits "not cash" and "not express" gives the same answers. A cash order without a fraction tells them apart. |
+| An exact condition and a fix that changes nothing outside it make a right program | Cash is to be rounded down. The condition "cash with a fraction" is exact, and the fix rounds up. |
+| A condition and a fix that agree are right | From "fractions are never billed" follow a condition and a fix. For every order, the fix changes the bill exactly if the condition holds, and the order complained about is repaired. The condition blames right orders, and the fix breaks them. |
+
+Limits: an experimenter that also sees *what* a program did, such as the bill or the state after, can
+learn more, and the first law does not speak about it. The third answer of the tool, *not comparable*, is not
+modelled. The first counterexample depends on the edits: adding "no fraction" to them would tell these two
+programs apart. The laws are about functions on states, and nothing connects them to a Java patch. The
+statistical bound for calls drawn at random is not proven here.
+
 ## Do the laws have teeth?
 
-`COUNTEREXAMPLES.bend` has 39 computed examples. They prove, among others:
+`COUNTEREXAMPLES.bend` has 110 computed or proven examples. They prove, among others:
 
 | Broken variant or missing assumption | What then fails |
 |---|---|
@@ -142,6 +301,15 @@ The `evidence` module implements these rules. Where Java has more than the model
 | an object that cannot be saved | the replay differs, and the verdict is *not comparable* |
 | MINIMAL without the deletions | accepts a change with a superfluous edit |
 | no RERUN | a forged trial makes a false claim pass |
+| no watch over an object that cannot be saved | the replay from the snapshot reports a result that the program does not have |
+
+Ten faults were put by hand into the definitions behind the laws on evidence with gaps: a read, a write
+or a crossing that is not watched, a stop that a handler catches, gaps without any watch, a stopped replay
+that counts, dangling references, flips of another call, states that fit without the same snapshot, and
+snapshots that keep what they should drop. Each broke a proof, and seven also a computed example.
+
+For the two laws on conditions and fixes, dropping any one of these broke the proof: that the answers are
+true, that the wrong states are the same, that the condition is exact, that the fix changes nothing else.
 
 `rejected/` holds a false law, a law without a proof and an unsafe proof. The build fails if Bend
 accepts any of them, or if a source uses `@unsafe`, a hole, or an import from outside this folder.
@@ -158,7 +326,9 @@ order, unreachable nodes kept, only the first level walked, static fields visite
 `CheckerConformanceTest` makes 6,000 seeded pieces of evidence around random snapshots with random
 edits, spoils half of them with up to three faults, and compares the rules in `evidence` with the
 compiled `check`. Both answers are common for each kind of claim, and every kind of edit occurs, or the
-test fails. Of 22 faults put into the Java rules by hand, it caught 20. The other two each remove one of
+test fails. The same is done with 6,000 pieces around states with gaps, against `check_with_gaps`. There the
+answers may differ only where Java refuses more, for the reasons in the table above.
+Of 22 faults put into the Java rules by hand, it caught 20. The other two each remove one of
 REVERSE's demands that the two HIT states, or the two MISS states, differ. Each follows from the other
 when the reversed edit fits, and removing both is caught.
 

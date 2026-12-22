@@ -11,7 +11,7 @@ try (RecordingSession session = Recorder.attach(pid, new RecorderConfig(
 }
 ```
 
-When a replay touches a static field that is not in the record, ask for it and record again:
+When a replay ends at a `Gap.MissingStatic`, ask for that field and record again:
 
 ```java
 session.captureStatics(List.of(ExtraStatic.parse("shop.Cart#total+shop.Prices.discount")));
@@ -59,6 +59,7 @@ then `add PATTERN`, `remove PATTERN`, `static PATTERN+CLASS.FIELD` or `detach` o
   with the reason. The call is not marked as lossy. The class is looked up as the probed method would
   see it, so a class that only another loader knows is not found.
 - A class that is first initialised during a call has fields in the state after but not before.
+  No request can repair the replay of that one call.
 - A static-final object of a JDK class, an empty array, an object without fields, or a logger is a
   `StaticConstant` without contents. Any other one is saved in full and named in `statics`.
 - A JDK stream or writer that ends in a file or socket is one `Opaque` object. Its buffers are not

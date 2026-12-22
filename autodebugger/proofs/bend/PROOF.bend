@@ -1,5 +1,6 @@
 import Base
 import ./LAWS.bend as Laws
+import ./lemmas.bend as L
 import ./graph.bend as G
 import ./canonical.bend as C
 import ./covering.bend as V
@@ -14,6 +15,12 @@ import ./replaying.bend as Y
 import ./shapes.bend as H
 import ./evidence.bend as E
 import ./evidencing.bend as D
+import ./gaps.bend as U
+import ./gapping.bend as W
+import ./stripping.bend as K
+import ./joining.bend as J
+import ./contrasting.bend as X
+import ./limiting.bend as F
 
 # The proof of every law. The work is in the imported files.
 
@@ -74,7 +81,7 @@ def Laws.complete_or_declared(fuel, code, p, env, h, w, probes, policy, m, is_pr
 
 def Laws.lossless_snapshot_is_true(h, vs, wf, nothing_lost):
   (M.own(G.order(G.Graph{h, vs}), G.order(G.Graph{h, vs})),
-    (%Equal.sym(G.Graph, P.capture(h, vs), G.canonical(G.Graph{h, vs}), Y.capture_true(h, vs, nothing_lost))
+    (%Equal.sym(G.Graph, P.capture(h, vs), G.canonical(G.Graph{h, vs}), K.capture_true(h, vs, wf, nothing_lost))
       : {G.isomorphic(M.own(G.order(G.Graph{h, vs}), G.order(G.Graph{h, vs})), G.Graph{h, vs}, _) == True{} : Bool}
     M.own_iso(G.order(G.Graph{h, vs}), G.Graph{h, vs}, V.order_covers(G.Graph{h, vs}, wf))))
 
@@ -107,11 +114,55 @@ def Laws.reproduced_means_same_outcome(replay_fuel, fuel, p, m, args, h, w, wf, 
   same_outcome(r, args, P.rerun(replay_fuel, p, P.record(m, args, h, r)), G.roots(P.start(P.record(m, args, h, r))),
     Y.reproduced_true(replay_fuel, fuel, p, m, args, h, w, wf, verdict))
 
-def Laws.replays_never_disagree(fuel1, fuel2, p, k, g, a, b, first, second):
-  D.never_disagree(fuel1, fuel2, p, k, g, a, b, first, second)
+def Laws.replay_shows_the_program(gaps, fuel, p, k, g, b, shown, f, fits):
+  J.really_same(gaps, fuel, p, k, g, b, f, fits, shown)
 
-def Laws.accepted_claims_hold(claim, trials, judge, versions, happened, classified, accepted):
-  D.accepted(claim, trials, judge, versions, happened, classified, accepted)
+def Laws.true_state_fits_the_record(m, args, h, outcome, wf):
+  J.true_start(m, args, h, outcome, wf)
 
-def Laws.rerun_trials_happened(trials, fuel, versions, confirmed):
-  D.rerun_true(trials, fuel, versions, confirmed)
+def Laws.replays_never_disagree(gaps1, gaps2, fuel1, fuel2, p, k, g, h, same, a, b, first, second):
+  +j = E.again(gaps1, fuel1, p, k, g)
+  +wf = L.both_l(G.well_formed(g), G.both(E.usable(gaps1, j), E.same_questions(j, k)), J.shows_ok(gaps1, fuel1, p, k, g, a, first))
+  J.never_disagree(gaps1, gaps2, fuel1, fuel2, p, k, g, h, a, b, g, (wf, {==}), (wf, same), first, second)
+
+def Laws.accepted_claims_hold(claim, gaps, trials, judge, shows, versions, happened, classified, accepted):
+  D.accepted(claim, gaps, trials, judge, shows, versions, happened, classified, accepted)
+
+def Laws.rerun_trials_happened(trials, gaps, fuel, versions, confirmed):
+  D.rerun_true(trials, gaps, fuel, versions, confirmed)
+
+def Laws.accepted_claims_hold_for_the_program(claim, gaps, trials, judge, fuel, versions, confirmed, classified, accepted):
+  J.accepted_really(claim, gaps, trials, judge, fuel, versions, confirmed, classified, accepted)
+
+def Laws.every_contrast_is_excluded(changes, i, in_range, gaps, trials, judge, shows, versions, happened, classified, v, k, accepted,
+    condition, sufficient):
+  X.every_contrast(changes, i, gaps, trials, judge, shows, versions, happened, classified, v, k, accepted, in_range, condition, sufficient)
+
+def Laws.same_wrong_states_same_output(S, O, e, wrong1, wrong2, a, b, first, second, same):
+  F.same_output(S, O, wrong1, wrong2, a, b, F.compared(S, O, e, wrong1, wrong2, a, b, first, second), same)
+
+def Laws.right_calls_stay_right(S, R, old, new, right, condition, exact, only_there, s, was_right):
+  F.stays_right(S, R, s, old, new, right, condition(s), condition, {==}, exact(s), only_there(s), was_right)
+
+def Laws.untouched_gaps_do_not_matter(fuel, code, p, env, s, t, recorded, marked, only, untouched):
+  +r = U.replay(fuel, code, p, env, s)
+  +q = U.replay(fuel, code, p, env, t)
+  +k = W.runs_known(fuel, code, p, env, s, t, recorded, marked, only)
+  (W.other_untouched(r, q, k, untouched), W.alike(r, q, s, t, only, k))
+
+def Laws.untouched_replay_shows_the_real_run(fuel, code, p, env, s, t, recorded, marked, only, untouched):
+  W.real_alike(fuel, code, p, env, s, t, recorded, marked, only, untouched)
+
+def Laws.same_gap_touched(fuel, code, p, env, s, t, recorded, marked, only):
+  W.same_out(U.replay(fuel, code, p, env, s), U.replay(fuel, code, p, env, t),
+    W.runs_known(fuel, code, p, env, s, t, recorded, marked, only))
+
+def Laws.gaps_stay(fuel, code, p, env, s, recorded, marked, node, slot, nullness, v, gap):
+  W.slots_kept(node, slot, nullness, v, s, U.after(U.replay(fuel, code, p, env, s)), W.kept(fuel, code, p, env, s, recorded, marked),
+    gap)
+
+def Laws.hidden_objects_stay(fuel, code, p, env, s, recorded, marked):
+  W.hidden_kept(s, U.after(U.replay(fuel, code, p, env, s)), W.kept(fuel, code, p, env, s, recorded, marked))
+
+def Laws.same_number_of_gaps(s, t, only):
+  W.same_gaps(s, t, only)

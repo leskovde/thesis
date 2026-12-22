@@ -9,8 +9,6 @@ import java.util.*;
 final class JdkProgram {
   private JdkProgram() {}
 
-  static boolean recording;
-
   // The legacy zero-argument constructor is the subject of this replay test.
   @SuppressWarnings("JavaUtilDate")
   static long date() {
@@ -77,7 +75,7 @@ final class JdkProgram {
   }
 
   static int file(String path, int mode) {
-    if (recording) return -1;
+    if (Boolean.getBoolean("recording")) return -1;
     try {
       if (mode == 0) {
         try (var input = new FileInputStream(path)) {

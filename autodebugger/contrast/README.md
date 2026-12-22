@@ -173,3 +173,38 @@ repeat a search. Plan order is as follows.
    or `.DeclaringClass::field` for inherited fields. Append `[i]` for arrays and entries,
    then `.key` or `.value` when following an entry edge. Use the first matched path
    for shared nodes. Plan indices identify edits even if display paths coincide.
+
+## Separate contrasts
+
+Use the fifth Limits argument `Mode.SEPARATE` to search beyond the first
+contrast. The four-argument constructor retains the original experiment.
+For each measured hit, keep its donor, trial and deletion certificate if
+available. The best field still names a shortest measured change. Only that
+change is considered for reversal if two trials remain.
+
+A place is a direct slot of a canonical source node (or a root or static
+slot). Aliases of the same owner count once. Text is one site on the string
+node. Distinguish multiple insertions at a boundary by ordinal. Blocking a
+slot fixes its direct value in the source plan. The referenced object's
+contents can still change, and a different edit can disconnect the owner.
+With no passing donor the fallback blocks single human-readable paths,
+trying observed neighbours before invented ones.
+
+Each pending block must hit every already discovered set of places. Extend
+it by each single place of the first set it misses. For a block satisfying
+all constraints, try each donor's remaining full difference in rank order.
+If none hits, enumerate the remaining subsets by increasing cardinality,
+then donor rank and plan order. A miss or incomparable trial never prunes
+its subsets. Minimise a hit and branch again. Reuse trials by donor and
+subset. Nonmonotone outcomes are allowed. A one-minimal result can have a
+smaller passing proper subset even though every one-edit deletion missed.
+
+The stop reason is search testimony. DONOR_PLANS_FINISHED means every
+unblocked subset of the selected plans has been tried or covered by a
+previous search of that subset. No other flip was observed outside the
+reported place sets and their supersets. This does not cover alternative
+values at those same places, mixed donors, unselected donors, or outcomes
+of incomparable replays. REPLAY_LIMIT and BLOCK_LIMIT (4,096 scheduled
+blocks) leave work potentially untried. NEIGHBOURS_FINISHED covers only
+the generated single edits at unblocked paths. Every flip gets its own
+evidence claim. No claim asserts completeness or reachability.

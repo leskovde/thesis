@@ -29,13 +29,15 @@ final class ModelNotation {
     calls.forEach(call -> this.calls.put(call.id(), call));
   }
 
-  String write(Claim claim, List<Seen> trials) {
+  String write(Claim stated, List<Seen> trials) {
+    Claim claim = stated instanceof Claim.WithGaps declared ? declared.claim() : stated;
     Stream<String> forms =
         claim instanceof Claim.Reverses c
             ? trials.stream().map(t -> reverses(c, behaviour(t))).distinct()
             : Stream.of(simple(claim));
-    return "{\"claims\":[%s],\"trials\":%s}"
-        .formatted(forms.collect(Collectors.joining(",")), list(trials, this::trial));
+    return "{\"gaps\":%s,\"claims\":[%s],\"trials\":%s}"
+        .formatted(
+            claim != stated, forms.collect(Collectors.joining(",")), list(trials, this::trial));
   }
 
   private String simple(Claim claim) {

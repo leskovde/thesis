@@ -3,7 +3,11 @@ package cz.cuni.mff.d3s.autodebugger.cli;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Claim;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
+import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
+import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
+import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -26,16 +30,100 @@ class InstalledTest {
   }
 
   private static String run(String... args) throws Exception {
+    return expect(0, args);
+  }
+
+  private static String expect(int exit, String... args) throws Exception {
     Process process = launch(args);
     try {
       String text =
           new String(
               process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-      assertEquals(0, process.waitFor(), text);
+      assertEquals(exit, process.waitFor(), text);
       return text;
     } finally {
       process.destroyForcibly();
     }
+  }
+
+  @Test
+  void missingApplicationIsIncomparable(@TempDir Path dir) throws Exception {
+    Path file = dir.resolve("empty-cart.adbg");
+    CheckoutTrace.write(file, 2);
+    String response =
+        expect(4, "replay", file.toString(), "--id", "0", "--classpath", dir.toString(), "--json");
+    assertTrue(response.contains("NOT_COMPARABLE"), response);
+    assertFalse(response.contains("DIVERGED"), response);
+    Path evidence = dir.resolve("incomplete.adce");
+    expect(
+        4,
+        "explain",
+        file.toString(),
+        "0",
+        "--classpath",
+        dir.toString(),
+        "--output",
+        evidence.toString());
+    var written = EvidenceReader.read(evidence);
+    assertInstanceOf(Trial.NotComparable.class, written.trials().get(0).result());
+    assertEquals(List.of(), written.claims());
+    expect(4, "check", evidence.toString(), "--classpath", dir.toString());
+  }
+
+  @Test
+  void separateFlipsHaveTheirOwnCheckedClaims(@TempDir Path dir) throws Exception {
+    // Either argument alone can raise the maximum from zero to one.
+    Path trace = dir.resolve("maximum.adbg");
+    try (var sink = TraceFile.create(trace)) {
+      sink.accept(new TraceEvent.SessionStarted(2, "maximum", 1, false));
+      for (int i = 0; i < 2; i++) {
+        var n = new Value.Primitive(PrimitiveType.INT, i);
+        var state = new Snapshot(List.of(), List.of(new Value.Null(), n, n));
+        var call =
+            new CallRecord(
+                i,
+                OptionalLong.empty(),
+                new MethodRef("java.lang.Math", "max", "(II)I"),
+                1,
+                "main",
+                0,
+                1,
+                new CallSite("Test", "main", "Test.java", 1),
+                new Ambient("en", "UTC", Map.of()),
+                state,
+                List.of(),
+                new Outcome.Returned(new Snapshot(List.of(), List.of(n))),
+                state,
+                List.of());
+        sink.accept(new TraceEvent.CallRecorded(call));
+      }
+      sink.accept(new TraceEvent.SessionEnded(2, 0));
+    }
+    Path output = dir.resolve("both.adce");
+    String text =
+        run(
+            "explain",
+            trace.toString(),
+            "0",
+            "--like",
+            "1",
+            "--separate",
+            "--classpath",
+            CheckoutTrace.program().toString(),
+            "--output",
+            output.toString());
+    assertTrue(text.contains("That does not make each one a cause."), text);
+    assertTrue(text.contains("Search testimony only"), text);
+    assertTrue(text.contains("No further separate flip"), text);
+    var alternatives = text.lines().filter(line -> line.contains("one-minimal  ACCEPTED")).toList();
+    assertEquals(2, alternatives.size(), text);
+    assertTrue(alternatives.get(0).contains("arg[0]"));
+    assertTrue(alternatives.get(1).contains("arg[1]"));
+    assertEquals(
+        2,
+        EvidenceReader.read(output).claims().stream()
+            .filter(Claim.FlipsMinimally.class::isInstance)
+            .count());
   }
 
   @Test
@@ -95,6 +183,13 @@ class InstalledTest {
       assertTrue(api.request("replay?id=0", true).contains("Reproduced"));
       String report = api.request("explain?id=0", true);
       assertTrue(report.contains("ONE_MINIMAL"));
+      assertTrue(report.contains("\"mode\":\"FIRST\""));
+      String separate = api.request("explain?id=0&separate=true", true);
+      assertTrue(separate.contains("\"mode\":\"SEPARATE\""));
+      assertTrue(separate.contains("\"contrasts\":[{"));
+      assertTrue(separate.contains("\"ruling\":\"ACCEPTED\""));
+      assertTrue(separate.contains("\"stop\":\"REPLAY_LIMIT\""));
+      assertTrue(separate.contains("Replay budget ended."));
       assertTrue(report.contains("FORWARD_ONLY"));
       assertTrue(report.contains("arg[1][0]"));
     } finally {

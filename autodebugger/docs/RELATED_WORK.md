@@ -237,6 +237,52 @@ A claim that survives this review, to be tested and not assumed:
 It stands or falls on two ablations: isolated neighbours against the same agent with live `tt`-style tools, and
 against source reading alone. See [EVALUATION_IDEAS.md](EVALUATION_IDEAS.md).
 
+## Explanations and failure conditions (added 2026-12-22)
+
+| Work | Read | What it does | What it leaves open |
+|---|---|---|---|
+| FORECAST, Smytzek et al., arXiv 2611.30574, 23 Nov 2026 | abstract, introduction, approach in part | Infers a chain of discriminating conditions and data flows from passing and failing tests and adds it to the issue text. Resolved issues on SWE-bench Lite rise from 48.5 % to 70.9 % (Claude Haiku 4.5) over five agents | "Whether removing a cause would prevent the failure could only be established by experiments that alter the program state [93], which FORECAST does not perform." Takes a reproducing test as given. Python |
+| Porbeck et al., "From Program Slices to Causal Clarity", EASE 2026 (arXiv 2604.18309) | abstract, introduction | Scores explanations by language models on six criteria. Better scores go with more successful repairs; badly rated explanations can do worse than none | Most criteria are judged by a language model, checked against human ratings |
+| Alhazen, FSE 2020 | searched, not read in full | Learns a decision tree over grammar features and generates inputs that refine or refute it. Scores the tree by precision and accuracy, as predictor and as producer of failures | Inputs described by a grammar, runs of a whole program |
+| Semantic Debugging (Avicenna), ESEC/FSE 2023 | abstract only | The same loop with logical predicates over input elements and a constraint solver | as above |
+| Causal Testing (Holmes), ICSE 2020 | searched, not read in full | Three minimally different passing executions beside the failing one. 37 developers: 80 % to 86 % correct causes | Test inputs, not object graphs from a running program |
+| AutoSD, EMSE 2024 | abstract only | A language model states hypotheses and tests them with a debugger | The model also judges what the experiment showed |
+
+Consequences:
+
+- **Not new:** refuting failure conditions with generated inputs; scoring a condition as a predictor;
+  showing several minimal contrasts; giving an agent a computed diagnosis.
+- **FORECAST names our experiment as the missing step**, and is the baseline to beat or to combine
+  with. Its design (same agents with and without the diagnosis, a shuffled and a foreign diagnosis as
+  controls) is the one to copy. It is Python and we are Java, so a direct comparison needs a port or a
+  simplified reimplementation, and must say so.
+- **Possibly new, together:** the failing call comes from a running program and not from a test; the
+  condition ranges over its object graph; the author of the explanation does not judge the
+  experiment; and the refutation can be checked by others.
+- That group works on exactly this. Expect a follow-up; search again before submission.
+
+## Checked changes (added 2026-12-22)
+
+For the two later directions in `DESIGN.md`: fixes checked against real calls, and the gate for agents' changes.
+Section B above still holds: comparing two versions on recorded calls is **not** new.
+
+| Work | Read | What it does | What it leaves open |
+|---|---|---|---|
+| Poracle, Ismayilzada et al., TOSEM 2023 | abstract, introduction | The user adds a *preservation condition* to the failing test: where it holds, the old and the patched version must agree. Fuzzing looks for an input that breaks this and so rejects the patch | A person writes the condition. Inputs are fuzzed from one test, not taken from a running program |
+| Kiro, "property-aware code evolution", Amazon, blog post, 19 Feb 2026 | in part | The agent writes the bug condition C and the postcondition P. *Fix*: C implies P. *Preservation*: outside C nothing changes. Both are tested as properties | Inputs are generated. The post reports no controlled evaluation of the kind we plan |
+| Treude, "Review the Checks Instead of Code", arXiv 2612.01434, 1 Dec 2026 | in part | A position: people review changes to specifications and checks, and changes outside classes that were authorised before. States that no general automated method finds unspecified behaviour in a change | No tool and no measurements |
+| Spec-Harness, arXiv 2604.00280 | abstract, introduction | Measures JML written by language models: 22.7 % of the specifications that verify have no postcondition at all | Verified specifications, not contracts checked on recorded calls |
+| TellOnce, arXiv 2606.13174 | abstract | Turns corrections by the user into lasting rules for the agent, with checks where possible | Rules about preferences and process, not about the behaviour of the program |
+
+Consequences:
+
+- **Not new:** a condition that splits "must change" from "must not change" (Poracle, Kiro); replaying
+  recorded calls on two versions (section B); reviewing checks and exceptions instead of code (Treude).
+- **Poracle and Kiro are the baselines** for the decisive experiment. RICK is the one for recorded calls.
+- **Possibly new, together:** every difference on real calls must be explained by a contract; contracts may
+  not get weaker without a person; contracts must be able to fail; the evidence can be checked by others.
+- This area moves by the week. Search again before submission.
+
 ## Attaching to a running JVM
 
 - JDK 21 and later warn when an agent is loaded dynamically; JEP 451 (`jep451`; F) states that a future release

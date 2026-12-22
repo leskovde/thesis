@@ -40,7 +40,10 @@ class StaticReplayTest {
     Shop.shift = shift;
     Shop.calls = 0;
     var fields =
-        List.of(Shop.class.getDeclaredField("cache"), Shop.class.getDeclaredField("shift"));
+        List.of(
+            Shop.class.getDeclaredField("cache"),
+            Shop.class.getDeclaredField("shift"),
+            Shop.class.getDeclaredField("calls"));
     for (Field field : fields) field.setAccessible(true);
     return captureWithStatics(fields, Shop.class.getDeclaredMethod("sell", Item.class), null, item);
   }
@@ -86,7 +89,7 @@ class StaticReplayTest {
       for (String name : List.of("removed", "FIXED")) {
         Snapshot state = original.before();
         var fields = new ArrayList<>(state.statics());
-        fields.set(1, new Snapshot.StaticField(Shop.class.getName(), name, fields.get(1).value()));
+        fields.set(2, new Snapshot.StaticField(Shop.class.getName(), name, fields.get(2).value()));
         var bad = new Snapshot(state.nodes(), state.roots(), fields);
         var failure =
             assertInstanceOf(
