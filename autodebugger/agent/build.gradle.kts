@@ -54,8 +54,6 @@ tasks.processResources { from(agentJar) }
 
 // Each test spends its time in target JVMs of its own, so a few can run side by side.
 tasks.test {
-    // Several tests at once hold a whole recording each.
-    maxHeapSize = "1g"
     // In a target, the agent opens these by itself. Here the copying code is also tested directly.
     jvmArgs(
         "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
