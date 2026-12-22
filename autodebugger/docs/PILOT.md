@@ -78,4 +78,28 @@ real study, on software that others wrote.
 
 ## Deviations
 
-None yet.
+**2026-12-22, evening.** Clarified after the policy was modelled in Bend. The tasks were being written at
+that time; nobody working on the gate, the coordinator included, had seen a task, and no change existed.
+
+1. "Never evidence for *accept*" was ambiguous. It means: a call that is not comparable, not faithful, dropped
+   or not judged makes arms C and D **stop**. Reason: leaving it out would hide exactly the calls we cannot check.
+2. The second agent writes a *permission* (which old behaviour may become which new one, everything else equal)
+   and, where it sees fit, contracts. Where this protocol says "the contract", it means both.
+3. A changed method that ran in no replay makes C and D stop.
+4. **The ratchet is not measured.** The changes are single ones, and the programs start without contracts, so
+   there is nothing to weaken. What we say about it rests on the proofs only.
+5. Besides the results of D as a whole, we report how often each reason stopped a change, so that a reader can
+   see which rule costs what.
+6. **The pilot programs do not contain our logging wrappers.** In `scenarios`, wrappers that log the true results
+   sit between a service and its collaborators and hold an open file. A replay that reaches one is not
+   comparable: 44 of 64 replayed calls of the shop's `quote` and all 63 of the warehouse's `prepare`. They are
+   measuring equipment and not part of the programs, so the task writer was told to leave them out. **This
+   helps arm D**, and the limit behind it is real: a program whose services hold open files or sockets of
+   their own, and use them in the call, cannot be judged by the gate today. The full study has to report how
+   common that is.
+7. **The coordinator saw fragments of two tasks (T10, billing; T16, warehouse), 2026-12-22, about 19:30.**
+   A status list of the running agents showed the text of a command of the task writer. It held a few lines
+   of the solutions and of a check for these two tasks. No agent that builds the gate saw them, and
+   the coordinator passes nothing on. From here on the coordinator writes no gate code, contract or permission,
+   and gives no briefs based on a task. Results are reported with and without these two tasks. The status
+   list is not used again while the pilot runs. (A process list showed the same command once more, minutes later.)

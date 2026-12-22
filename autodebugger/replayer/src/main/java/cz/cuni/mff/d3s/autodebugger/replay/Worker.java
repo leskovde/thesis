@@ -21,6 +21,10 @@ public final class Worker {
     System.setOut(new PrintStream(OutputStream.nullOutputStream()));
     EffectGuard guard = EffectGuard.install();
     Memory.fixIterationOrder();
+    Map<MethodRef, Integer> watched = new HashMap<>();
+    int count = in.readInt();
+    for (int i = 0; i < count; i++)
+      watched.put(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()), i);
     Set<MethodRef> boundary = new HashSet<>();
     for (int i = in.readInt(); i > 0; i--)
       boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
@@ -39,12 +43,20 @@ public final class Worker {
               ? new JavaProperty(
                   new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()), in.readUTF())
               : null;
+      Observation proposed =
+          property != null && in.readBoolean() ? Protocol.receive(in, policy) : null;
       JavaCondition condition = in.readBoolean() ? JavaCondition.read(in) : null;
+      BitSet entered = new BitSet();
       FutureTask<Observation> task =
           new FutureTask<>(
-              () -> observe(urls, boundary, call, before, policy, property, condition));
+              () ->
+                  observe(
+                      urls, boundary, watched, entered, call, before, policy, property, proposed,
+                      condition));
       new Thread(null, task, "replay", 0, false).start();
       Protocol.reply(out, guard.check(task.get()));
+      out.writeInt(entered.cardinality());
+      for (int i = entered.nextSetBit(0); i >= 0; i = entered.nextSetBit(i + 1)) out.writeInt(i);
       out.flush();
     }
   }
@@ -52,10 +64,13 @@ public final class Worker {
   private static Observation observe(
       URL[] urls,
       Set<MethodRef> boundary,
+      Map<MethodRef, Integer> watched,
+      BitSet entered,
       CallRecord call,
       Snapshot before,
       CrossingPolicy policy,
       @Nullable JavaProperty property,
+      @Nullable Observation proposed,
       @Nullable JavaCondition condition) {
     Properties properties = System.getProperties();
     Locale locale = Locale.getDefault();
@@ -83,9 +98,11 @@ public final class Worker {
                   : condition != null ? condition.method() : call.method(),
               methods,
               property == null && condition == null ? call.interactions() : List.of(),
-              policy)) {
+              policy,
+              watched,
+              entered)) {
         Thread.currentThread().setContextClassLoader(loader);
-        return run(call, before, loader, policy, property, condition);
+        return run(call, before, loader, policy, property, proposed, condition);
       }
     } catch (Throwable failure) {
       return new Observation.NotComparable(failure.toString(), policy);
@@ -102,10 +119,11 @@ public final class Worker {
       ApplicationLoader loader,
       CrossingPolicy policy,
       @Nullable JavaProperty property,
+      @Nullable Observation proposed,
       @Nullable JavaCondition condition)
       throws ReflectiveOperationException {
     try {
-      if (property != null) return property.invoke(call, loader);
+      if (property != null) return property.invoke(call, loader, proposed);
       if (condition != null) {
         loader.host(condition, call.method());
         return condition.ask(call, before, loader);

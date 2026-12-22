@@ -8,6 +8,7 @@ import java.net.*;
 import java.nio.file.Path;
 import java.security.*;
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 
 /** A locally trusted entry point. The child checks the bytes it actually defines. */
 public record JavaProperty(MethodRef method, String sha256) {
@@ -49,7 +50,14 @@ public record JavaProperty(MethodRef method, String sha256) {
       MethodType.methodType(
           boolean.class, Object[].class, Object.class, Throwable.class, Object[].class);
 
-  Observation invoke(CallRecord call, ApplicationLoader loader)
+  private static final MethodType RELATION =
+      FULL.appendParameterTypes(Object.class, Throwable.class, Object[].class);
+
+  public boolean isRelation() {
+    return method.descriptor().equals(RELATION.descriptorString());
+  }
+
+  Observation invoke(CallRecord call, ApplicationLoader loader, @Nullable Observation proposed)
       throws ReflectiveOperationException {
     Class<?> owner = loader.define(method.className(), this);
     MethodType type = MethodType.fromMethodDescriptorString(method.descriptor(), loader);
@@ -63,7 +71,23 @@ public record JavaProperty(MethodRef method, String sha256) {
     Object[] before = values(restore, call.before(), "before");
     Object[] result = values(restore, Compare.state(call.outcome()), "outcome");
     Object[] args;
-    if (type.equals(FULL)) {
+    if (proposed != null) {
+      if (!type.equals(RELATION) || !(proposed instanceof Observation.Observed next))
+        throw new IllegalArgumentException("Expected two behaviours and a seven-argument relation");
+      boolean threw = call.outcome() instanceof Outcome.Threw;
+      boolean failed = next.outcome() instanceof Outcome.Threw;
+      Object[] second = values(restore, Compare.state(next.outcome()), "new/outcome");
+      args =
+          new Object[] {
+            before,
+            threw || result.length == 0 ? null : result[0],
+            threw ? result[0] : null,
+            values(restore, call.after(), "after"),
+            failed || second.length == 0 ? null : second[0],
+            failed ? second[0] : null,
+            values(restore, next.after(), "new/after")
+          };
+    } else if (type.equals(FULL)) {
       boolean threw = call.outcome() instanceof Outcome.Threw;
       args =
           new Object[] {
@@ -78,15 +102,9 @@ public record JavaProperty(MethodRef method, String sha256) {
       args = Arrays.copyOfRange(before, 1, call.before().roots().size() + result.length);
       if (result.length != 0) args[args.length - 1] = result[0];
     }
-    Crossings crossings = loader.crossings();
-    crossings.begin();
-    boolean holds = (boolean) target.invoke(null, args);
-    crossings.end();
-    crossings.verify();
-    // The property may have caught the error that a gap raises.
-    loader.gaps.verify();
-    if (restore.doubt().isPresent()) throw new IllegalArgumentException(restore.doubt().get());
-    Value answer = new Value.Primitive(PrimitiveType.BOOLEAN, holds ? 1 : 0);
+    Predicate.Answer said = Predicate.ask(target, args, loader);
+    if (said.thrown().isPresent()) throw new InvocationTargetException(said.thrown().get());
+    Value answer = new Value.Primitive(PrimitiveType.BOOLEAN, said.holds() ? 1 : 0);
     return new Observation.Observed(
         new Outcome.Returned(new Snapshot(List.of(), List.of(answer))),
         call.after(),

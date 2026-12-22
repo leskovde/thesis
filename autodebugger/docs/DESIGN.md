@@ -279,23 +279,38 @@ automated method exists for determining whether an arbitrary change introduces u
 There can be no complete one. We can offer one that is exact for the calls it has seen:
 
 > A change may be merged without a person only if, on real recorded calls, **every difference in
-> behaviour is explained by a contract, no contract became weaker**, and the evidence for both passes an
-> independent checker. Everything else goes to a person, as one concrete call: before, after, and the
-> contract that is silent about it.
+> behaviour is one that the change was permitted to make, all contracts hold, and none became weaker**, and
+> the evidence passes an independent checker. Everything else goes to a person, as one concrete call: the
+> state before, the old and the new behaviour, and the rule that objects.
 
-- A **contract** is an executable Java predicate over a call: state before, outcome, state after. A
-  condition is the special case that explains one bug. A fixed bug leaves its contract behind.
-- **A contract has to earn its place.** It must hold on calls known to be right and fail on calls known
-  to be wrong, recorded or made by breaking the code. One that cannot fail is refused.
-- **Ratchet.** Agents may change code freely and make contracts stronger. Weaker needs a person. Weaker
-  means that some call satisfies the new contract and not the old one: search real calls for one, and
-  try to prove there is none. If neither works, ask the person; never assume.
-- **Unexplained change.** Replay the recorded calls on both versions. The checker's `ChangesExactly`
-  claim already covers which calls changed.
+The policy is modelled in Bend (`gate.bend`, section "The gate" of the proofs README). The model showed that
+the first wording of this section promised too much. What follows is the corrected policy.
 
-*To prove in the model:* over any sequence of accepted changes, the contracts in force never get weaker
-without a person, and every changed outcome of a recorded call was allowed by a contract at that time.
-*Not provable:* anything about calls that were never recorded, beyond the statistical bound above.
+- A **contract** is an executable Java predicate over a call: state before, outcome, state after. It holds for
+  every call of its method, in this and all later versions.
+- A **permission** belongs to one change. It relates state before, old behaviour and new behaviour: may the one
+  become the other? It names what may differ, and everything else must stay the same. A contract cannot do
+  this job: one that both behaviours satisfy explains nothing.
+- **Accept** needs all of: the change was checked against the current version; every recorded call was
+  replayed on both versions and is comparable; every difference is permitted; all contracts hold; no
+  contract became weaker; each new contract rejects some known wrong behaviour; and every changed method ran
+  in some replay. Otherwise a person gets one concrete call. "Unknown" always stops.
+- **Ratchet.** Agents may add contracts. "Not weaker" is certain only if the old contracts are still there and
+  the program code that they call is unchanged. A counterexample means weaker; no counterexample means
+  unknown. Both need a person, whose approval is bound to the exact contracts.
+- **The set of recorded calls only grows.** When calls are added, the contracts are first judged on the current
+  version, and failures go to a person: an old bug must not block the next innocent change.
+
+*Proven in the model*, for any history of accepted changes, if replays, judges and provers report the truth:
+no behaviour that a contract refused becomes allowed without an approval by a person; a compared call ends
+as it began, or its last change was permitted or approved. *Not guaranteed*, each with a computed example:
+
+- A misunderstanding shared by contract, permission and program passes. Teeth do not help.
+- A right contract can be too weak to notice a wrong change.
+- A wrong contract is easy to add and then blocks the right fix.
+- Many small approved weakenings can leave nothing checked.
+- Nothing is said about calls that were never recorded, nor about the time before a call was recorded.
+- Exact contracts send every change of a rule to a person. That may be the price that makes it useless.
 
 The direction in the previous section is one case of this: there the change is a bug fix.
 
@@ -306,7 +321,7 @@ subtyping). Differential replay is old. We found no tool that joins replayed rea
 ratchet; Treude's paper describes the policy, not a tool.
 
 **Who writes the contract.** An agent that explains its own change can explain a wrong one just as well:
-the counterexample `right_calls_stay_right` comes with in Bend. So the contract is written by a second agent
+see the first row of "What passing does not mean" in the proofs README. So the contract is written by a second agent
 that sees the task and the old code, but not the change. Where change and contract disagree, a person
 gets one concrete call.
 

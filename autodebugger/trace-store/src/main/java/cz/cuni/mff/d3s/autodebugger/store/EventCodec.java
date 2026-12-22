@@ -2,74 +2,93 @@ package cz.cuni.mff.d3s.autodebugger.store;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 
-/** Version 2 event payloads, also used for communication with replay workers. */
+/**
+ * Event payloads. The public methods are self-contained and used for communication with replay
+ * workers and in evidence. Trace files go through {@link EventStream}, which shares nodes.
+ */
 public final class EventCodec {
   public static final int LIMIT = 16 * 1024 * 1024;
   private static final int ITEMS = 500_000;
 
+  /** A node tag used only in files. */
+  private static final int PACKED = 8;
+
+  private static final VarHandle INT =
+      MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.BIG_ENDIAN);
+  private static final VarHandle LONG =
+      MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
+
   private EventCodec() {}
 
   public static byte[] encode(TraceEvent event) throws IOException {
-    return write(out -> out.event(event));
+    return write(null, out -> out.event(event));
+  }
+
+  static byte[] encode(TraceEvent event, boolean isNewTable, EventStream shared)
+      throws IOException {
+    return write(
+        shared,
+        out -> {
+          out.writeBoolean(isNewTable);
+          out.event(event);
+        });
+  }
+
+  static TraceEvent decode(byte[] payload, EventStream shared) throws IOException {
+    return read(
+        payload,
+        shared,
+        in -> {
+          if (in.flag()) shared.clear();
+          return in.event();
+        });
   }
 
   public static byte[] encodeSnapshot(Snapshot snapshot) throws IOException {
-    return write(out -> out.snapshot(snapshot));
+    return write(null, out -> out.snapshot(snapshot));
   }
 
   public static byte[] encodeOutcome(Outcome outcome) throws IOException {
-    return write(out -> out.outcome(outcome));
+    return write(null, out -> out.outcome(outcome));
   }
 
   private interface WritePayload {
     void write(Encoder out) throws IOException;
   }
 
-  private static byte[] write(WritePayload payload) throws IOException {
-    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-    OutputStream limited =
-        new OutputStream() {
-          @Override
-          public void write(int b) throws IOException {
-            check(1);
-            bytes.write(b);
-          }
-
-          @Override
-          public void write(byte[] b, int off, int len) throws IOException {
-            check(len);
-            bytes.write(b, off, len);
-          }
-
-          private void check(int n) throws IOException {
-            if (n > LIMIT - bytes.size()) throw new IOException("Event exceeds byte limit");
-          }
-        };
-    payload.write(new Encoder(limited));
-    return bytes.toByteArray();
+  private static byte[] write(@Nullable EventStream shared, WritePayload payload)
+      throws IOException {
+    Encoder out = new Encoder(shared);
+    payload.write(out);
+    return Arrays.copyOf(out.bytes, out.size);
   }
 
   public static TraceEvent decode(byte[] payload) throws IOException {
-    return read(payload, Decoder::event);
+    return read(payload, null, Decoder::event);
   }
 
   public static Snapshot decodeSnapshot(byte[] payload) throws IOException {
-    return read(payload, Decoder::snapshot);
+    return read(payload, null, Decoder::snapshot);
   }
 
   public static Outcome decodeOutcome(byte[] payload) throws IOException {
-    return read(payload, Decoder::outcome);
+    return read(payload, null, Decoder::outcome);
   }
 
   private interface ReadPayload<T> {
     T read(Decoder in) throws IOException;
   }
 
-  private static <T> T read(byte[] payload, ReadPayload<T> decode) throws IOException {
+  private static <T> T read(byte[] payload, @Nullable EventStream shared, ReadPayload<T> decode)
+      throws IOException {
     if (payload.length > LIMIT) throw new IOException("Event exceeds byte limit");
-    Decoder in = new Decoder(payload);
+    Decoder in = new Decoder(payload, shared);
     try {
       T result = decode.read(in);
       if (in.available() != 0) throw new IOException("Trailing bytes in event");
@@ -79,11 +98,43 @@ public final class EventCodec {
     }
   }
 
-  private static final class Encoder extends DataOutputStream {
+  /** Writes into its own array: the recorder encodes on one thread for a whole application. */
+  private static final class Encoder {
+    private final @Nullable EventStream shared;
+    byte[] bytes = new byte[1024];
+    int size;
     int remaining = ITEMS;
 
-    Encoder(OutputStream stream) {
-      super(stream);
+    Encoder(@Nullable EventStream shared) {
+      this.shared = shared;
+    }
+
+    /** Makes room and returns where to write. */
+    private int advance(int n) throws IOException {
+      if (n > LIMIT - size) throw new IOException("Event exceeds byte limit");
+      if (n > bytes.length - size)
+        bytes = Arrays.copyOf(bytes, Math.min(LIMIT, Math.max(bytes.length * 2, size + n)));
+      size += n;
+      return size - n;
+    }
+
+    void writeByte(int b) throws IOException {
+      int at = advance(1);
+      bytes[at] = (byte) b;
+    }
+
+    void writeBoolean(boolean b) throws IOException {
+      writeByte(b ? 1 : 0);
+    }
+
+    void writeInt(int n) throws IOException {
+      int at = advance(4);
+      INT.set(bytes, at, n);
+    }
+
+    void writeLong(long n) throws IOException {
+      int at = advance(8);
+      LONG.set(bytes, at, n);
     }
 
     void count(int n) throws IOException {
@@ -93,8 +144,15 @@ public final class EventCodec {
     }
 
     void text(String s) throws IOException {
-      writeInt(s.length());
-      writeChars(s);
+      int length = s.length();
+      writeInt(length);
+      if (length > LIMIT / 2) throw new IOException("Event exceeds byte limit");
+      int at = advance(2 * length);
+      for (int i = 0; i < length; i++) {
+        char c = s.charAt(i);
+        bytes[at + 2 * i] = (byte) (c >>> 8);
+        bytes[at + 2 * i + 1] = (byte) c;
+      }
     }
 
     void method(MethodRef m) throws IOException {
@@ -194,7 +252,8 @@ public final class EventCodec {
 
     void snapshot(Snapshot s) throws IOException {
       count(s.nodes().size());
-      for (HeapNode n : s.nodes()) node(n);
+      if (shared == null) for (HeapNode n : s.nodes()) node(n);
+      else sharedNodes(s.nodes(), shared);
       values(s.roots());
       count(s.statics().size());
       for (Snapshot.StaticField f : s.statics()) {
@@ -202,6 +261,53 @@ public final class EventCodec {
         text(f.name());
         value(f.value());
       }
+    }
+
+    /** Alternating runs: a count of new nodes and these, then a count and the first old number. */
+    private void sharedNodes(List<HeapNode> nodes, EventStream table) throws IOException {
+      int i = 0;
+      while (i < nodes.size()) {
+        int start = i;
+        while (i < nodes.size() && table.find(nodes.get(i)) < 0) i++;
+        writeInt(i - start);
+        for (HeapNode n : nodes.subList(start, i)) {
+          int before = size;
+          if (!packed(n)) node(n);
+          table.wrote(n, size - before);
+        }
+        if (i == nodes.size()) return;
+        start = i;
+        int first = table.find(nodes.get(i));
+        while (i < nodes.size() && table.find(nodes.get(i)) == first + i - start) i++;
+        writeInt(i - start);
+        writeInt(first);
+      }
+    }
+
+    /** Writes an array whose elements are primitives of one type without repeating the type. */
+    private boolean packed(HeapNode node) throws IOException {
+      if (!(node instanceof HeapNode.Array array)
+          || array.elements().isEmpty()
+          || !(array.elements().get(0) instanceof Value.Primitive first)) return false;
+      long used = 0;
+      for (Value v : array.elements()) {
+        if (!(v instanceof Value.Primitive p) || p.type() != first.type()) return false;
+        // A set bit wherever a bit differs from the sign, so narrow negative numbers count too.
+        used |= p.bits() ^ (p.bits() >> 63);
+      }
+      int width = used < 1L << 7 ? 1 : used < 1L << 15 ? 2 : used < 1L << 31 ? 4 : 8;
+      writeByte(PACKED);
+      text(array.type());
+      text(first.type().name());
+      writeByte(width);
+      count(array.elements().size());
+      int at = advance(width * array.elements().size());
+      for (Value v : array.elements()) {
+        long bits = ((Value.Primitive) v).bits();
+        for (int shift = 8 * width - 8; shift >= 0; shift -= 8)
+          bytes[at++] = (byte) (bits >> shift);
+      }
+      return true;
     }
 
     void values(List<Value> list) throws IOException {
@@ -273,10 +379,12 @@ public final class EventCodec {
   }
 
   private static final class Decoder extends DataInputStream {
+    private final @Nullable EventStream shared;
     int remaining = ITEMS;
 
-    Decoder(byte[] payload) {
+    Decoder(byte[] payload, @Nullable EventStream shared) {
       super(new ByteArrayInputStream(payload));
+      this.shared = shared;
     }
 
     int count() throws IOException {
@@ -372,9 +480,50 @@ public final class EventCodec {
 
     Snapshot snapshot() throws IOException {
       return new Snapshot(
-          list(this::node),
+          shared == null ? list(this::node) : sharedNodes(shared),
           list(this::value),
           list(() -> new Snapshot.StaticField(text(), text(), value())));
+    }
+
+    private List<HeapNode> sharedNodes(EventStream table) throws IOException {
+      int all = readInt();
+      if (all < 0 || all > remaining) throw new IOException("Invalid item count " + all);
+      remaining -= all;
+      List<HeapNode> nodes = new ArrayList<>();
+      while (nodes.size() < all) {
+        int fresh = run(all - nodes.size());
+        for (int i = 0; i < fresh; i++) {
+          HeapNode node = node();
+          table.read(node);
+          nodes.add(node);
+        }
+        if (nodes.size() == all) break;
+        int old = run(all - nodes.size());
+        int first = readInt();
+        if (fresh + old == 0) throw new IOException("Empty run of nodes");
+        for (int i = 0; i < old; i++) nodes.add(table.get(first + i));
+      }
+      return nodes;
+    }
+
+    private int run(int limit) throws IOException {
+      int n = readInt();
+      if (n < 0 || n > limit) throw new IOException("Invalid run of nodes " + n);
+      return n;
+    }
+
+    private HeapNode packed(String type) throws IOException {
+      PrimitiveType kind = PrimitiveType.valueOf(text());
+      int width = readUnsignedByte();
+      if (width != 1 && width != 2 && width != 4 && width != 8)
+        throw new IOException("Invalid width " + width);
+      List<Value> elements = new ArrayList<>();
+      for (int i = count(); i > 0; i--) {
+        long bits = readByte();
+        for (int b = 1; b < width; b++) bits = bits << 8 | readUnsignedByte();
+        elements.add(new Value.Primitive(kind, bits));
+      }
+      return new HeapNode.Array(type, elements);
     }
 
     Value value() throws IOException {
@@ -399,6 +548,10 @@ public final class EventCodec {
         case 5 -> new HeapNode.ClassLiteral(first);
         case 6 -> new HeapNode.StaticConstant(first, text(), text());
         case 7 -> new HeapNode.Opaque(first, text());
+        case PACKED -> {
+          if (shared == null) throw new IOException("Unknown heap node");
+          yield packed(first);
+        }
         default -> throw new IOException("Unknown heap node");
       };
     }

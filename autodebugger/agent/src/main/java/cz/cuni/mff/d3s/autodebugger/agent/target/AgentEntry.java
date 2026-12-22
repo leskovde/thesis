@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
 import cz.cuni.mff.d3s.autodebugger.agent.Budgets;
+import cz.cuni.mff.d3s.autodebugger.agent.ExtraStatic;
 import cz.cuni.mff.d3s.autodebugger.agent.MethodPattern;
 import cz.cuni.mff.d3s.autodebugger.agent.ProbeReport;
 import cz.cuni.mff.d3s.autodebugger.agent.RecorderConfig;
@@ -31,12 +32,13 @@ public final class AgentEntry {
 
   /**
    * {@code -javaagent}: records until the JVM exits. Options are separated by commas: {@code
-   * trace=FILE}, {@code probe=CLASS#METHOD} (repeatable), {@code nodes=N}, {@code rate=N}, {@code
-   * queue=N}.
+   * trace=FILE}, {@code probe=CLASS#METHOD} and {@code static=CLASS#METHOD+CLASS.FIELD} (both
+   * repeatable), {@code nodes=N}, {@code rate=N}, {@code queue=N}.
    */
   public static void launch(String arguments, Instrumentation instrumentation) {
     String trace = "";
     List<MethodPattern> probes = new ArrayList<>();
+    List<ExtraStatic> statics = new ArrayList<>();
     int nodes = Budgets.DEFAULT.nodesPerSnapshot();
     int rate = Budgets.DEFAULT.callsPerSecond();
     int queue = Budgets.DEFAULT.queueSize();
@@ -46,6 +48,7 @@ public final class AgentEntry {
       switch (split < 0 ? option : option.substring(0, split)) {
         case "trace" -> trace = value;
         case "probe" -> probes.add(MethodPattern.parse(value));
+        case "static" -> statics.add(ExtraStatic.parse(value));
         case "nodes" -> nodes = Integer.parseInt(value);
         case "rate" -> rate = Integer.parseInt(value);
         case "queue" -> queue = Integer.parseInt(value);
@@ -58,7 +61,8 @@ public final class AgentEntry {
     ProbeReport report =
         Session.start(
                 instrumentation,
-                new RecorderConfig(Path.of(trace), probes, new Budgets(nodes, rate, queue)),
+                new RecorderConfig(
+                    Path.of(trace), probes, new Budgets(nodes, rate, queue), statics),
                 /* attached= */ false)
             .report();
     for (ProbeReport.Failure failure : report.failed()) {

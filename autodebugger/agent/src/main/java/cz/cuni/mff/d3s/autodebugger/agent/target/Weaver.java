@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.agent.target;
 
+import cz.cuni.mff.d3s.autodebugger.agent.ExtraStatic;
 import cz.cuni.mff.d3s.autodebugger.agent.MethodPattern;
 import cz.cuni.mff.d3s.autodebugger.agent.boot.Bridge;
 import cz.cuni.mff.d3s.autodebugger.boundary.JdkBoundary;
@@ -49,6 +50,7 @@ final class Weaver implements ClassFileTransformer {
   private final Listener listener;
 
   private final List<MethodPattern> patterns = new CopyOnWriteArrayList<>();
+  private final List<ExtraStatic> statics = new CopyOnWriteArrayList<>();
   private final Map<MethodRef, Probe> probes = new ConcurrentHashMap<>();
   private final Map<MethodRef, Site.Crossing> crossingSites = new ConcurrentHashMap<>();
 
@@ -88,6 +90,12 @@ final class Weaver implements ClassFileTransformer {
 
   void removePattern(MethodPattern pattern) {
     patterns.remove(pattern);
+  }
+
+  /** Adds fields to the state of matching calls, of present and future probes. */
+  void addStatics(List<ExtraStatic> extra) {
+    statics.addAll(extra);
+    probes.values().forEach(probe -> probe.addStatics(statics));
   }
 
   List<MethodPattern> patterns() {
@@ -314,6 +322,8 @@ final class Weaver implements ClassFileTransformer {
         Probe probe =
             probes.computeIfAbsent(
                 ref, r -> new Probe(r, outline.staticReads(method), callsPerSecond));
+        // Once more after the probe became visible, for a request that was made meanwhile.
+        probe.addStatics(statics);
         tracker.add(probe);
         sites.put(method.key(), probe.id());
         if (!woven.contains(probe)) {

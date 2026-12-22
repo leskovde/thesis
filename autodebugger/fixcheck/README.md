@@ -40,7 +40,7 @@ The full JavaProperty signature `(Object[] before, Object result, Throwable thro
 can inspect the receiver and named static values too. It receives null for result and thrown
 and an empty array for after. The condition runs in a separate worker with no crossing answers.
 The SHA-256 digest pins the declaring class. Its dependencies must also be trusted and kept fixed.
-Inputs with gaps, exceptions in the predicate and failed evaluations give no answer.
+Reading a gap, throwing an exception or failing to evaluate gives no answer. Untouched gaps are allowed.
 
 Every changed call needs a true answer. Without a condition all changes are unexplained.
 The four counts show comparable calls only. A condition that holds on an unchanged call is

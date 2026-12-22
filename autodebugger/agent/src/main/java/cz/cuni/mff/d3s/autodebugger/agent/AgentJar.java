@@ -61,7 +61,7 @@ public final class AgentJar {
   static Path ownFolder(Path folder) throws IOException {
     if (!folder.getFileSystem().supportedFileAttributeViews().contains("posix"))
       return Files.createDirectories(folder);
-    var ours = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxr-xr-x"));
+    var ours = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
     try {
       Files.createDirectory(folder, ours);
     } catch (FileAlreadyExistsException e) {

@@ -38,4 +38,17 @@ list and map counts to 500,000. Oversized events fail before any frame is
 written. Graph depth does not affect decoder stack depth.
 
 Version 2 added the static fields of a snapshot, a list written after its roots.
-Version 1 files are refused.
+
+Version 3 shares heap nodes between snapshots and events of a file, since most state
+stays the same from call to call. Each payload begins with a boolean: whether the table
+of written nodes is emptied first (the writer does so after 4 MiB of nodes, and after an
+event that could not be encoded). The nodes of a snapshot are a count, then alternating
+runs until that many are read: a count of new nodes followed by these, which take the
+next numbers of the table; and a count of old nodes followed by the number of the first,
+the others having consecutive numbers. Tag 8 is an array of primitives of one type: array
+type, primitive type, width in bytes (1, 2, 4 or 8), count, and big-endian sign-extended
+bits. So a file can only be read from the start, and readers get the same HeapNode object
+wherever the writer had one. Older versions are refused.
+
+EventCodec itself is self-contained and has neither sharing nor tag 8. Its format, used
+for replay workers and evidence, did not change.

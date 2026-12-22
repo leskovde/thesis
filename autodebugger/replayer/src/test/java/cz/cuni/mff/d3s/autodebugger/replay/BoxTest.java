@@ -91,6 +91,26 @@ class BoxTest {
     }
   }
 
+  static final class Judge {
+    static boolean compares(Object[] before, Object result, Throwable failure, Object[] after) {
+      return ((Shelf) before[0]).isSame("item0", "item1");
+    }
+  }
+
+  @Test
+  void aPropertyGivesNoVerdictWhenBoxesLeaveTheStateInDoubt() throws Exception {
+    var full = new Class<?>[] {Object[].class, Object.class, Throwable.class, Object[].class};
+    var property = JavaProperty.of(Judge.class.getDeclaredMethod("compares", full));
+    try (var worker = worker(Set.of())) {
+      var call = call("isSame", shelf(unshared(7), 7), "item0", "item1");
+      var refused =
+          assertInstanceOf(Observation.NotComparable.class, worker.property(call, property));
+      assertTrue(refused.reason().contains("Two boxes"), refused::toString);
+      var clear = call("isSame", shelf(7, 8), "item0", "item1");
+      assertInstanceOf(Observation.Observed.class, worker.property(clear, property));
+    }
+  }
+
   @Test
   void aConditionGivesNoAnswerWhenBoxesLeaveTheStateInDoubt(@TempDir Path directory)
       throws Exception {

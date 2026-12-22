@@ -60,21 +60,12 @@ public record JavaCondition(String source, MethodRef method, Map<String, byte[]>
     if (takesReceiver && roots[0] == null)
       throw new IllegalArgumentException("It wants a receiver, and the call has none");
     Object[] args = Arrays.copyOfRange(roots, takesReceiver ? 0 : 1, roots.length);
-    boolean holds = false;
-    Throwable thrown = null;
-    Crossings crossings = loader.crossings();
-    crossings.begin();
-    try {
-      holds = (boolean) predicate.invoke(null, args);
-    } catch (InvocationTargetException error) {
-      thrown = Objects.requireNonNull(error.getCause());
-    }
-    crossings.end();
-    // Before anything else, because the condition may have caught the error that a gap raises.
-    loader.gaps.verify();
-    // And next, because the condition may have caught the exception of a call that it must not
-    // make.
-    crossings.verify();
+    // The recording does not tell enough about the state, which is not the condition's fault.
+    if (restore.doubt().isPresent())
+      return new Observation.NotComparable(
+          restore.doubt().get(), CrossingPolicy.STRICT, Optional.of(new Gap.Unread("before")));
+    Predicate.Answer answer = Predicate.ask(predicate, args, loader);
+    Throwable thrown = answer.thrown().orElse(null);
     if (thrown instanceof LinkageError || thrown instanceof VirtualMachineError)
       throw new IllegalArgumentException("It failed with " + thrown);
     ReflectiveCapture end = restore.capture().knowing(owner);
@@ -83,16 +74,13 @@ public record JavaCondition(String source, MethodRef method, Map<String, byte[]>
       throw new IllegalArgumentException(
           "It changed the state that it was given, at "
               + Compare.difference("after", before, left).path());
-    // The recording does not tell enough about the state, which is not the condition's fault.
-    if (restore.doubt().isPresent())
-      return new Observation.NotComparable(
-          restore.doubt().get(), CrossingPolicy.STRICT, Optional.of(new Gap.Unread("before")));
     Outcome outcome =
         thrown != null
             ? restore.capture().failure(thrown)
             : new Outcome.Returned(
                 new Snapshot(
-                    List.of(), List.of(new Value.Primitive(PrimitiveType.BOOLEAN, holds ? 1 : 0))));
+                    List.of(),
+                    List.of(new Value.Primitive(PrimitiveType.BOOLEAN, answer.holds() ? 1 : 0))));
     return new Observation.Observed(outcome, before, CrossingPolicy.STRICT, restore.untouched());
   }
 

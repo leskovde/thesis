@@ -12,6 +12,8 @@ final class ApplicationLoader extends URLClassLoader {
   private final Set<MethodRef> boundary;
   private final Crossings crossings;
   private final MethodRef target;
+  private final Map<MethodRef, Integer> watched;
+  private final BitSet entered;
   final Gaps gaps = new Gaps(this);
   final Restore restore;
   private Map<String, byte[]> hosted = Map.of();
@@ -22,13 +24,21 @@ final class ApplicationLoader extends URLClassLoader {
       MethodRef target,
       Set<MethodRef> boundary,
       List<Interaction> interactions,
-      CrossingPolicy policy)
+      CrossingPolicy policy,
+      Map<MethodRef, Integer> watched,
+      BitSet entered)
       throws ReflectiveOperationException {
     super(urls, ClassLoader.getPlatformClassLoader());
+    this.watched = watched;
+    this.entered = entered;
     this.target = target;
     this.boundary = boundary;
     restore = new Restore(this, gaps);
     crossings = new Crossings(interactions, restore, gaps, policy);
+  }
+
+  void enter(int index) {
+    if (index >= 0 && index < watched.size()) entered.set(index);
   }
 
   Crossings crossings() {
@@ -92,11 +102,13 @@ final class ApplicationLoader extends URLClassLoader {
               @Nullable String signature,
               String @Nullable [] exceptions) {
             var self = new MethodRef(reader.getClassName().replace('/', '.'), method, type);
+            int index = watched.getOrDefault(self, -1);
             int arguments = Type.getArgumentsAndReturnSizes(type) >> 2;
             if ((access & Opcodes.ACC_STATIC) != 0) arguments--;
+            var destination = super.visitMethod(access, method, type, signature, exceptions);
             var checked =
                 new GapReads(
-                    super.visitMethod(access, method, type, signature, exceptions),
+                    destination,
                     gaps.statics,
                     reader.getClassName(),
                     access,
@@ -107,6 +119,16 @@ final class ApplicationLoader extends URLClassLoader {
               @Override
               public void visitCode() {
                 super.visitCode();
+                if (index >= 0) {
+                  destination.visitLdcInsn(Type.getObjectType(reader.getClassName()));
+                  destination.visitLdcInsn(index);
+                  destination.visitMethodInsn(
+                      Opcodes.INVOKESTATIC,
+                      Type.getInternalName(Crossings.class),
+                      "entered",
+                      "(Ljava/lang/Class;I)V",
+                      false);
+                }
                 if (self.equals(forbidden))
                   reject("The condition calls the investigated method " + self);
               }
@@ -218,7 +240,8 @@ final class ApplicationLoader extends URLClassLoader {
   }
 
   private static boolean indirect(String owner, String name) {
-    return (owner.equals("java/lang/reflect/Method") && name.equals("invoke"))
+    return (owner.equals(Type.getInternalName(Crossings.class)) && name.equals("entered"))
+        || (owner.equals("java/lang/reflect/Method") && name.equals("invoke"))
         || (owner.equals("java/lang/reflect/Constructor") && name.equals("newInstance"))
         || (owner.equals("java/lang/invoke/MethodHandle") && name.startsWith("invoke"))
         || (owner.equals("java/lang/Thread") && name.equals("start"));

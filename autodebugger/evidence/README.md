@@ -122,10 +122,11 @@ index, status, strength, limits (now a free-text note) and paths as text (the re
 
 Integers are big-endian; `i` has 32 bits, `l` 64, `b` 8. `text` is an `i` count of UTF-16 units, then the
 units. `list(T)` is an `i` count up to 500,000, then the items. `blob(T)` is an `i` length up to
-16,777,216, then a [trace-store v2 payload](../trace-store/README.md).
+16,777,216, then a self-contained [trace-store payload](../trace-store/README.md). The second number
+of the file is the version of the trace format. A file with another one is refused.
 
 ```text
-file    = "ADCE" i(4) i(2) list(text version) list(blob(Call)) rule list(trial) list(claim)
+file    = "ADCE" i(4) i(3) list(text version) list(blob(Call)) rule list(trial) list(claim)
           text(notes) i(CRC32C of all bytes before it) EOF
 trial   = i(version) l(call) blob(Snapshot state) text(policy) result text(verdict) text(note)
 result  = b(0) blob(Outcome) blob(Snapshot after) | b(1) text(reason)
@@ -134,7 +135,7 @@ claim   = b(0) i(version) l(call)                         reproduces
         | b(2) i(version) change                          flips, and no single edit can be left out
         | b(3) i(version) change l(other call)            flips, and the reverse unflips another call
         | b(4) i(from) i(to) list(l call) list(l changed) exactly these calls change
-        | b(5) i(gaps) claim                              one of the above, from states with gaps
+        | b(5) i(gaps) claim                              any other claim, from states with gaps
         | b(6) i(version) change text(source) text(class) text(method) text(descriptor)
           text(SHA-256) b(holds)                          this condition is wrong about this state
 change  = l(call) blob(Snapshot joint) list(edit)

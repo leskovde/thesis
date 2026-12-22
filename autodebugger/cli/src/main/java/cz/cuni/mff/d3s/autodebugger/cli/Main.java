@@ -24,7 +24,7 @@ import picocli.CommandLine.*;
     mixinStandardHelpOptions = true,
     version = "Auto-Debugger • trace v2",
     description = "Inspect a Java recording, replay calls and search for contrasts.",
-    subcommands = Refute.class)
+    subcommands = {GateCommand.class, Refute.class})
 public final class Main {
   public static void main(String[] args) {
     var cli = new CommandLine(new Main()).setExpandAtFiles(false);

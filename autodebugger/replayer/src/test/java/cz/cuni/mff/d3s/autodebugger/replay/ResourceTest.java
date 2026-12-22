@@ -4,11 +4,14 @@ import static cz.cuni.mff.d3s.autodebugger.replay.Recordings.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.io.*;
+import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -23,6 +26,19 @@ class ResourceTest {
   abstract static class Query implements PreparedStatement {}
 
   abstract static class Rows implements ResultSet {}
+
+  // The only class here that a stand-in can be made of, so a state can hold one.
+  static final class Point implements Savepoint {
+    @Override
+    public int getSavepointId() {
+      return 0;
+    }
+
+    @Override
+    public String getSavepointName() {
+      return "";
+    }
+  }
 
   static final class Dao {
     @Nullable Object kept;
@@ -43,6 +59,12 @@ class ResourceTest {
     void keep() throws SQLException {
       kept = DriverManager.getConnection("db");
       other = DriverManager.getConnection("db");
+    }
+
+    boolean marks() throws SQLException {
+      // A null check right after the call would read nothing.
+      Savepoint point = DriverManager.getConnection("db").setSavepoint();
+      return point != null;
     }
 
     static boolean harmless() throws SQLException {
@@ -107,6 +129,15 @@ class ResourceTest {
     static int inside() throws SQLException {
       Connection it = DriverManager.getConnection("db");
       return hide(() -> Arrays.deepToString(new Object[] {new Object[] {it}}));
+    }
+
+    static int serialised() throws SQLException {
+      Connection it = DriverManager.getConnection("db");
+      return hide(
+          () -> {
+            new ObjectOutputStream(new ByteArrayOutputStream()).writeObject(it);
+            return it;
+          });
     }
 
     private static int hide(Callable<Object> action) {
@@ -255,6 +286,16 @@ class ResourceTest {
     var tape = new ArrayList<>(tape(SECOND, FIRST));
     tape.remove(6);
     assertInstanceOf(Verdict.NotComparable.class, replay(find(tape)));
+    // Asked something else, which would get the same answer.
+    for (var other :
+        List.of(
+            asked(Rows.class, "previous", "()Z", graph(ROWS), true),
+            asked(Driver.class, "next", "()Z", graph(ROWS), true))) {
+      tape = new ArrayList<>(tape(SECOND, FIRST));
+      tape.set(6, other);
+      var refused = assertInstanceOf(Verdict.NotComparable.class, replay(find(tape)));
+      assertTrue(refused.reason().contains("Unrecorded crossing"), refused.reason());
+    }
     // Asked too little.
     tape = new ArrayList<>(tape(SECOND, FIRST));
     tape.add(asked(Driver.class, "commit", "()V", graph(CONNECTION)));
@@ -263,12 +304,24 @@ class ResourceTest {
 
   @Test
   void aResourceAnswersOnlyInItsRecordedOrder() throws Exception {
-    var call = find(tape(SECOND, FIRST));
+    Snapshot none = graph((Object) null);
+    var unasked =
+        call(
+            "harmless",
+            none,
+            List.of(connect(CONNECTION)),
+            new Outcome.Returned(graph(true)),
+            none);
     try (var worker = worker(Set.of())) {
-      var same = new Neighbour(call, call.before());
-      assertInstanceOf(Observation.Observed.class, worker.observe(same, CrossingPolicy.STRICT));
-      assertInstanceOf(
-          Observation.NotComparable.class, worker.observe(same, CrossingPolicy.MATCH_RECORDED));
+      for (var call : List.of(find(tape(SECOND, FIRST)), unasked)) {
+        var same = new Neighbour(call, call.before());
+        assertInstanceOf(Observation.Observed.class, worker.observe(same, CrossingPolicy.STRICT));
+        var refused =
+            assertInstanceOf(
+                Observation.NotComparable.class,
+                worker.observe(same, CrossingPolicy.MATCH_RECORDED));
+        assertEquals("interactions[0]/outcome/result", refused.gap().orElseThrow().path());
+      }
     }
   }
 
@@ -304,39 +357,65 @@ class ResourceTest {
         replay(call("keep", dao(null, null), tape, nothing, dao(another, CONNECTION))));
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "dao.kept.hashCode() == 0",
+        "dao.kept instanceof java.sql.Connection",
+        "((java.sql.Savepoint) dao.kept).getSavepointId() == 0",
+        "dao.kept == dao.other",
+        "List.of(dao.kept).isEmpty()"
+      })
+  void aConditionCannotUseAResource(String cheat, @TempDir Path directory) throws Exception {
+    String body = "try { return %s || true; } catch (Throwable error) { return true; }";
+    try (var worker = worker(Set.of())) {
+      var call = holdsAResource();
+      var refused =
+          assertInstanceOf(
+              Observation.NotComparable.class,
+              condition(worker, call, "ResourceTest.Dao dao", body.formatted(cheat), directory));
+      assertEquals("before/this.kept", refused.gap().orElseThrow().path());
+      assertInstanceOf(
+          Observation.Observed.class,
+          condition(worker, call, "ResourceTest.Dao dao", "return dao.kept != null;", directory));
+    }
+  }
+
   @Test
   void aResourceOfTheStateIsStillAGap() throws Exception {
+    var refused = assertInstanceOf(Verdict.NotComparable.class, replay(holdsAResource()));
+    assertEquals("before/this.kept", refused.gap().orElseThrow().path());
+  }
+
+  private static CallRecord holdsAResource() throws Exception {
     // Its place was not recorded, so nothing may depend on it, whoever returns it.
-    var tape = List.of(connect(CONNECTION), connect(CONNECTION));
-    var call =
-        call(
-            "keep",
-            dao(CONNECTION, null),
-            tape,
-            new Outcome.Returned(graph()),
-            dao(CONNECTION, CONNECTION));
+    HeapNode point = resource(Point.class, 2);
+    var tape =
+        List.of(
+            connect(CONNECTION),
+            asked(
+                Driver.class, "setSavepoint", "()Ljava/sql/Savepoint;", graph(CONNECTION), point));
+    Snapshot state = dao(point, null);
+    var call = call("marks", state, tape, new Outcome.Returned(graph(true)), state);
     var losses =
         List.of(
             new Loss(Loss.Kind.UNSUPPORTED_OBJECT, "before/this.kept", "a connection"),
             new Loss(Loss.Kind.UNSUPPORTED_OBJECT, "after/this.kept", "a connection"));
-    var declared =
-        new CallRecord(
-            1,
-            OptionalLong.empty(),
-            call.method(),
-            1,
-            "main",
-            0,
-            1,
-            call.caller(),
-            call.ambient(),
-            call.before(),
-            tape,
-            call.outcome(),
-            call.after(),
-            losses);
-    var refused = assertInstanceOf(Verdict.NotComparable.class, replay(declared));
-    assertEquals("before/this.kept", refused.gap().orElseThrow().path());
+    return new CallRecord(
+        1,
+        OptionalLong.empty(),
+        call.method(),
+        1,
+        "main",
+        0,
+        1,
+        call.caller(),
+        call.ambient(),
+        call.before(),
+        tape,
+        call.outcome(),
+        call.after(),
+        losses);
   }
 
   @Test
@@ -365,7 +444,8 @@ class ResourceTest {
         "listed",
         "key",
         "inArray",
-        "inside"
+        "inside",
+        "serialised"
       })
   void anyOtherUseEndsTheReplay(String name) throws Exception {
     var refused = assertInstanceOf(Verdict.NotComparable.class, replay(cheat(name)));

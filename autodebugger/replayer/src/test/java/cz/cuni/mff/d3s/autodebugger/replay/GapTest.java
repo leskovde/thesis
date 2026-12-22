@@ -263,13 +263,13 @@ class GapTest {
     }
 
     static boolean hidesTheGap(Object[] before, Object result, Throwable failure, Object[] after) {
-      Service.hide(((Service) before[0]).journal::getName);
+      Service.hide(() -> ((Service) before[0]).journal.getName());
       return true;
     }
 
     static boolean hidesAGapAfter(
         Object[] before, Object result, Throwable failure, Object[] after) {
-      Service.hide(((Service) after[0]).journal::getName);
+      Service.hide(() -> ((Service) after[0]).journal.getName());
       return true;
     }
   }

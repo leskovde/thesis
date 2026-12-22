@@ -21,6 +21,8 @@ import ./stripping.bend as K
 import ./joining.bend as J
 import ./contrasting.bend as X
 import ./limiting.bend as F
+import ./gate.bend as T
+import ./gating.bend as I
 
 # The proof of every law. The work is in the imported files.
 
@@ -166,3 +168,24 @@ def Laws.hidden_objects_stay(fuel, code, p, env, s, recorded, marked):
 
 def Laws.same_number_of_gaps(s, t, only):
   W.same_gaps(s, t, only)
+
+def Laws.only_an_approval_weakens(S, B, program, allows, permits, state, h, head, known, s, b, says, table, passed, truth, before, now):
+  I.who_let_in(h, says, S, B, program, allows, permits, state, head, known, s, b, table, passed, truth, before, now)
+
+def Laws.without_approval_never_weaker(S, B, program, allows, permits, state, h, head, known, passed, truth, none):
+  s => b => now => I.never_weaker(h, S, B, program, allows, permits, state, head, known, s, b, passed, truth, none, now)
+
+def Laws.no_silent_change(S, B, program, allows, permits, state, r, later, head, known, c, compared, passed, truth):
+  I.origin_since(S, B, program, allows, permits, state, r, later, head, known, c, compared, passed, truth)
+
+def Laws.contracts_hold_on_compared_calls(S, B, program, allows, permits, state, head, known, r, c, compared, accepted, truth):
+  I.held(S, B, program, allows, permits, state, r, c,
+    I.judged(S, B, program, allows, permits, state, head, known, r, c, compared, I.parts(head, known, r, accepted), truth))
+
+def Laws.a_permission_cannot_overrule_a_contract(S, B, program, allows, permits, state, head, known, r, c, s, b, from, behaves, compared,
+    accepted, truth, no_weakening, not_approved):
+  I.old_ones_hold(S, B, program, allows, permits, state, head, known, r, c, s, b, from, behaves, compared,
+    I.parts(head, known, r, accepted), truth, no_weakening, not_approved)
+
+def Laws.unknown_needs_a_person(head, known, r, accepted):
+  I.closed(head, known, r, accepted)
