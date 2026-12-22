@@ -266,4 +266,60 @@ class InstalledTest {
                 old)
             .contains("1 dropped"));
   }
+
+  @Test
+  @Timeout(180)
+  void gateUsesOnePermissionAndKeepsEveryObjection(@TempDir Path dir) throws Exception {
+    String old = FixTrace.program(dir.resolve("old"), false);
+    String next = FixTrace.program(dir.resolve("new"), true);
+    String pair = FixTrace.write(dir.resolve("pair.adbg"), 2, 0);
+    String contract = "Batch#process=Batch#keepsResult";
+    String permission = "Batch#process=Batch#affected,Batch#increment";
+    String accepted =
+        run(
+            "gate",
+            pair,
+            "--old",
+            old,
+            "--new",
+            next,
+            "--method",
+            "Batch#process",
+            "--permission",
+            permission,
+            "--before",
+            contract,
+            "--after",
+            contract,
+            "--json");
+    assertTrue(accepted.contains("\"decision\":\"ACCEPT\""), accepted);
+    assertTrue(accepted.contains("\"changed\":1"), accepted);
+    assertTrue(run("check", pair + ".gate.adce", "--old", old, "--new", next).contains("ACCEPTED"));
+    String denied =
+        expect(
+            4,
+            "gate",
+            pair,
+            "--old",
+            old,
+            "--new",
+            next,
+            "--output",
+            dir.resolve("refactor.adce").toString());
+    assertTrue(denied.contains("#2  OUTSIDE"), denied);
+    assertTrue(denied.contains("after/arg[0][0]"), denied);
+    assertTrue(denied.contains("Before  Snapshot"), denied);
+    String mixed = FixTrace.write(dir.resolve("mixed.adbg"), 5, 7);
+    String stopped =
+        expect(4, "gate", mixed, "--old", old, "--new", next, "--permission", permission, "--json");
+    for (String part :
+        List.of(
+            "STOP",
+            "NOT_COMPARABLE",
+            "java.lang.System#nanoTime()J",
+            "UNFAITHFUL_CALL",
+            "SILENT",
+            "DROPPED",
+            "\"dropped\":\"7\"")) assertTrue(stopped.contains(part), stopped);
+  }
 }

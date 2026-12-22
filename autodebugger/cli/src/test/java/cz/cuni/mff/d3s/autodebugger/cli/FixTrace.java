@@ -32,6 +32,14 @@ final class FixTrace {
             return original;
           }
 
+          public static boolean increment(Object[] before,Object result,Throwable thrown,Object[] after) {
+            return thrown==null && (int)result==((int[])before[1])[0] && ((int[])after[1])[0]==3;
+          }
+
+          public static boolean keepsResult(Object[] before,Object result,Throwable thrown,Object[] after) {
+            return thrown==null && (int)result==((int[])before[1])[0];
+          }
+
           public static boolean affected(int[] box) {
             if (box[0]==5) throw new IllegalStateException();
             return box[0]==2;
