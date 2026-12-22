@@ -8,7 +8,6 @@ import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
-import java.util.function.Predicate;
 
 public final class Donors {
   private Donors() {}
@@ -24,7 +23,7 @@ public final class Donors {
   public static List<Ranked> nearest(
       CallRecord source,
       Iterable<CallRecord> recording,
-      Predicate<Outcome> target,
+      Judgement target,
       int limit,
       long maxDistance) {
     if (limit < 0 || maxDistance < 0) throw new IllegalArgumentException("negative donor limit");
@@ -35,7 +34,7 @@ public final class Donors {
       if (call.id() == source.id()
           || !source.method().equals(call.method())
           || !complete(call)
-          || !target.test(call.outcome())) continue;
+          || target.judge(call.before(), call.outcome()) != ContrastSearch.Verdict.HIT) continue;
       long d = canonicalDistance(base, CanonicalForm.of(call.before()));
       if (d > maxDistance || d == 0) continue;
       heap.add(new Ranked(call, d));

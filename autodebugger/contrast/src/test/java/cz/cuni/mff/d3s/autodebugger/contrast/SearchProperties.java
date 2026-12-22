@@ -47,9 +47,13 @@ class SearchProperties {
         c -> new Replay.Observed(result(Donors.distance(a, c.before()) >= threshold ? 1 : 0));
     Limits limits = new Limits(10000, 1, Long.MAX_VALUE, seed);
     ContrastSearch.Result found =
-        ContrastSearch.find(source, recording, result(1)::equals, replay, limits);
+        ContrastSearch.find(
+            source, recording, Judgement.outcome(result(1)::equals), replay, limits);
     assertEquals(Status.ONE_MINIMAL, found.status());
-    assertEquals(found, ContrastSearch.find(source, recording, result(1)::equals, replay, limits));
+    assertEquals(
+        found,
+        ContrastSearch.find(
+            source, recording, Judgement.outcome(result(1)::equals), replay, limits));
     Difference plan = Difference.between(a, b);
     ContrastSearch.Trial best = found.best().orElseThrow();
     List<Integer> indices = best.edits().stream().map(plan.edits()::indexOf).toList();
@@ -78,7 +82,11 @@ class SearchProperties {
     for (int budget = 1; budget <= 4; budget++) {
       ContrastSearch.Result found =
           ContrastSearch.find(
-              source, List.of(donor), result(1)::equals, replay, new Limits(budget, 1, 2, 0));
+              source,
+              List.of(donor),
+              Judgement.outcome(result(1)::equals),
+              replay,
+              new Limits(budget, 1, 2, 0));
       assertEquals(budget, found.trials().size());
       assertEquals(budget == 1 ? Status.NO_HIT : Status.BEST_FOUND, found.status());
       if (budget >= 3) {
@@ -91,7 +99,7 @@ class SearchProperties {
         ContrastSearch.find(
                 source,
                 List.of(donor),
-                result(1)::equals,
+                Judgement.outcome(result(1)::equals),
                 c -> new Replay.Observed(result(2)),
                 new Limits(4, 1, 2, 0))
             .status());
@@ -102,7 +110,8 @@ class SearchProperties {
     CallRecord source = call(0, pair(0, 0), result(0));
     List<CallRecord> recording = new ArrayList<>();
     for (int i = 10000; i > 0; i--) recording.add(call(i, pair(i, i % 3), result(i % 2)));
-    List<Donors.Ranked> nearest = Donors.nearest(source, recording, result(1)::equals, 4, 1);
+    List<Donors.Ranked> nearest =
+        Donors.nearest(source, recording, Judgement.outcome(result(1)::equals), 4, 1);
     assertEquals(List.of(3L, 9L, 15L, 21L), nearest.stream().map(r -> r.call().id()).toList());
   }
 
@@ -120,7 +129,11 @@ class SearchProperties {
         };
     ContrastSearch.Result found =
         ContrastSearch.find(
-            source, List.of(second, first), result(1)::equals, replay, new Limits(6, 2, 2, 0));
+            source,
+            List.of(second, first),
+            Judgement.outcome(result(1)::equals),
+            replay,
+            new Limits(6, 2, 2, 0));
     assertEquals(Status.ONE_MINIMAL, found.status());
     assertEquals(pair(2, 0), found.best().orElseThrow().before());
     assertEquals(3L, found.best().orElseThrow().donorId().orElseThrow());

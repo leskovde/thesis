@@ -46,7 +46,11 @@ class NeighbourProperties {
     for (List<CallRecord> recording : List.of(List.of(far), List.<CallRecord>of())) {
       ContrastSearch.Result found =
           ContrastSearch.find(
-              source, recording, result(1)::equals, replay, new ContrastSearch.Limits(12, 1, 1, 3));
+              source,
+              recording,
+              Judgement.outcome(result(1)::equals),
+              replay,
+              new ContrastSearch.Limits(12, 1, 1, 3));
       assertEquals(ContrastSearch.Status.ONE_MINIMAL, found.status());
       ContrastSearch.Trial best = found.best().orElseThrow();
       assertEquals(recording.isEmpty() ? Origin.INVENTED : Origin.OBSERVED_VALUE, best.origin());

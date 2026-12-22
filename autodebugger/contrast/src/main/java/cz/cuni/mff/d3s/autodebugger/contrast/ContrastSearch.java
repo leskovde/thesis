@@ -1,15 +1,13 @@
 package cz.cuni.mff.d3s.autodebugger.contrast;
 
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
-import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.function.Predicate;
 
-/** A single search uses a deterministic replay port and a pure predicate on complete outcomes. */
+/** A single search uses a deterministic replay port and a pure judgement on complete executions. */
 public final class ContrastSearch {
   public record Limits(int replays, int donors, long maxDistance, long seed) {
     public Limits {
@@ -28,7 +26,9 @@ public final class ContrastSearch {
     BASELINE,
     DONOR,
     OBSERVED_VALUE,
-    INVENTED
+    INVENTED,
+    CONTROL,
+    INVERSE
   }
 
   public record Trial(
@@ -55,20 +55,31 @@ public final class ContrastSearch {
     BASELINE_FAILED
   }
 
+  /** REVERSED is a paired observation on a second background, not a causal diagnosis. */
+  public enum Strength {
+    NONE,
+    FORWARD_ONLY,
+    REVERSED
+  }
+
   public record Result(Status status, Optional<Trial> best, List<Trial> trials) {
     public Result {
       trials = List.copyOf(trials);
     }
+
+    public Strength strength() {
+      if (best.isEmpty()) return Strength.NONE;
+      return Specificity.reversed(best.get(), trials) ? Strength.REVERSED : Strength.FORWARD_ONLY;
+    }
   }
 
   private final CallRecord source;
-  private final Predicate<Outcome> target;
+  private final Judgement target;
   private final Replay replay;
   private final Limits limits;
   private final List<Trial> trials = new ArrayList<>();
 
-  private ContrastSearch(
-      CallRecord source, Predicate<Outcome> target, Replay replay, Limits limits) {
+  private ContrastSearch(CallRecord source, Judgement target, Replay replay, Limits limits) {
     this.source = source;
     this.target = target;
     this.replay = replay;
@@ -78,7 +89,7 @@ public final class ContrastSearch {
   public static Result find(
       CallRecord source,
       List<CallRecord> recording,
-      Predicate<Outcome> target,
+      Judgement target,
       Replay replay,
       Limits limits) {
     return new ContrastSearch(source, target, replay, limits).search(recording);
@@ -87,7 +98,10 @@ public final class ContrastSearch {
   private Result search(List<CallRecord> recording) {
     if (!Donors.complete(source))
       return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
-    if (target.test(source.outcome()))
+    Verdict original = target.judge(source.before(), source.outcome());
+    if (original == Verdict.NOT_COMPARABLE)
+      return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
+    if (original == Verdict.HIT)
       throw new IllegalArgumentException("source already in target class");
     Trial baseline = run(Origin.BASELINE, OptionalLong.empty(), List.of(), source.before());
     if (baseline.verdict() != Verdict.MISS
@@ -97,8 +111,10 @@ public final class ContrastSearch {
     Optional<Trial> best = Optional.empty();
     Status status = Status.NO_HIT;
     if (limits.replays() == 1) return new Result(status, best, trials);
-    List<Donors.Ranked> nearest =
-        Donors.nearest(source, recording, target, limits.donors(), limits.maxDistance());
+    int count = limits.donors() == 0 ? 0 : Math.max(limits.donors(), Specificity.CANDIDATES);
+    List<Donors.Ranked> ranked =
+        Donors.nearest(source, recording, target, count, limits.maxDistance());
+    List<Donors.Ranked> nearest = ranked.subList(0, Math.min(limits.donors(), ranked.size()));
     if (nearest.isEmpty()) {
       var candidates = Neighbours.generate(source, recording, limits.seed()).iterator();
       while (trials.size() < limits.replays() && candidates.hasNext()) {
@@ -141,30 +157,48 @@ public final class ContrastSearch {
       }
       if (size == 1) break;
     }
+    if (best.isPresent() && limits.replays() - trials.size() >= 2)
+      Specificity.select(source.before(), best.get(), ranked).ifPresent(this::reverse);
     return new Result(status, best, trials);
   }
 
+  private void reverse(Specificity.Control experiment) {
+    CallRecord control = experiment.call();
+    OptionalLong id = OptionalLong.of(control.id());
+    Trial baseline = run(control, Origin.CONTROL, id, List.of(), control.before());
+    if (baseline.verdict() == Verdict.HIT
+        && baseline.replay() instanceof Replay.Observed actual
+        && OutcomeClass.exact().same(actual.outcome(), control.outcome())) {
+      run(control, Origin.INVERSE, id, List.of(experiment.inverse()), experiment.changed());
+    }
+  }
+
   private Trial run(Origin origin, OptionalLong donor, List<Edit> edits, Snapshot before) {
+    return run(source, origin, donor, edits, before);
+  }
+
+  private Trial run(
+      CallRecord context, Origin origin, OptionalLong donor, List<Edit> edits, Snapshot before) {
     CallRecord changed =
         new CallRecord(
-            source.id(),
-            source.parent(),
-            source.method(),
-            source.threadId(),
-            source.threadName(),
-            source.startNanos(),
-            source.durationNanos(),
-            source.caller(),
-            source.ambient(),
+            context.id(),
+            context.parent(),
+            context.method(),
+            context.threadId(),
+            context.threadName(),
+            context.startNanos(),
+            context.durationNanos(),
+            context.caller(),
+            context.ambient(),
             before,
-            source.interactions(),
-            source.outcome(),
-            source.after(),
-            source.losses());
+            context.interactions(),
+            context.outcome(),
+            context.after(),
+            context.losses());
     Replay.Result observation = replay.run(changed);
     Verdict verdict = Verdict.NOT_COMPARABLE;
     if (observation instanceof Replay.Observed observed && Donors.complete(observed.outcome()))
-      verdict = target.test(observed.outcome()) ? Verdict.HIT : Verdict.MISS;
+      verdict = target.judge(before, observed.outcome());
     Trial trial = new Trial(origin, donor, edits, before, observation, verdict);
     trials.add(trial);
     return trial;
