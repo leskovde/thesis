@@ -124,10 +124,26 @@ what was missing.
 - The name of a touched gap tells the recorder what to capture next time. So snapshots can start
   small and grow where needed.
 
-*Prior work.* ReCrash (ECOOP 2008) copies arguments to a limited depth and notes that deeper fields
-"contain values that are possibly incorrect"; test factoring (ASE 2005) raises a replay exception
-when mocks see unexpected calls. Both read in part. SCARPE (ICSM 2007) captures partial data and is
-the closest; **not read yet**, so nothing here may be called new.
+*Prior work.* **The core idea is not ours.** SCARPE (Joshi and Orso, ICSM 2007; technique, assumptions
+and related work read) states it: "we only need to capture the subsets of those objects that affect
+the computation", found "incrementally and on demand". It records object IDs, types and every scalar
+that the observed code reads across a boundary, so the log is complete for the recorded run by
+construction. A replay whose events do not match the log is reported and the user may stop or skip.
+It also numbers objects through a weak map, as we consider for origin tracing. ReCrash (ECOOP 2008,
+read in part) copies arguments to a limited depth and accepts that deeper fields may be "possibly
+incorrect". Test factoring (ASE 2005, read in part) raises a replay exception on unexpected calls.
+
+What differs, and may be claimed only after a wider search:
+
+- SCARPE instruments the program before it starts and replays the run that was recorded. We attach to
+  a running program and replay **changed** inputs, which may read what the original run never read. So
+  a gap must be found during the replay; it cannot be ruled out when recording.
+- A touched gap always ends the replay; there is no skipping. That an untouched one cannot matter is
+  to be proven for the model.
+- The touched place drives the next recording.
+
+Still to read: Clause and Orso, "A Technique for Enabling and Supporting Debugging of Field Failures"
+(ICSE 2007), which minimises captured failing executions; carving (Elbaum et al., FSE 2006).
 
 *Shared state.* In `warehouse`, other threads change the stock during a recorded call, so the state
 after differs although the outcome agrees. That stays `DIVERGED`. Whether a weaker, separately named
