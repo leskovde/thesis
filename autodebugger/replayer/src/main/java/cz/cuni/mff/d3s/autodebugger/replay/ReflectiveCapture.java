@@ -25,13 +25,23 @@ public final class ReflectiveCapture {
   }
 
   Snapshot capture(Class<?>[] types, Object[] roots) throws IllegalAccessException {
+    return capture(types, roots, List.of());
+  }
+
+  Snapshot capture(Class<?>[] types, Object[] roots, List<Field> statics)
+      throws IllegalAccessException {
     if (types.length != roots.length) throw new IllegalArgumentException("Wrong root count");
 
     List<Value> values = new ArrayList<>();
     for (int i = 0; i < types.length; i++) values.add(value(types[i], roots[i]));
+    List<Snapshot.StaticField> held = new ArrayList<>();
+    for (Field f : statics)
+      held.add(
+          new Snapshot.StaticField(
+              f.getDeclaringClass().getName(), f.getName(), value(f.getType(), f.get(null))));
     List<HeapNode> nodes = new ArrayList<>();
     for (int i = 0; i < objects.size(); i++) nodes.add(node(objects.get(i)));
-    return new Snapshot(nodes, values);
+    return new Snapshot(nodes, values, held);
   }
 
   public static Outcome returned(Class<?> type, @Nullable Object result)

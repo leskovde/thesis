@@ -51,6 +51,14 @@ final class Compare {
               : prefix;
       queue.add(new Pair(new Path(null, root), left.roots().get(i), right.roots().get(i)));
     }
+    if (left.statics().size() != right.statics().size()) return prefix + "/statics";
+    for (int i = 0; i < left.statics().size(); i++) {
+      var a = left.statics().get(i);
+      var b = right.statics().get(i);
+      String path = prefix + "/static " + a.declaringClass() + "." + a.name();
+      if (!a.declaringClass().equals(b.declaringClass()) || !a.name().equals(b.name())) return path;
+      queue.add(new Pair(new Path(null, path), a.value(), b.value()));
+    }
     BitSet seen = new BitSet();
     while (!queue.isEmpty()) {
       Pair p = queue.remove();

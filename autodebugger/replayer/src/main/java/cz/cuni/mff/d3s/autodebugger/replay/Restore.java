@@ -70,6 +70,33 @@ final class Restore {
   }
 
   Object[] roots(Snapshot snapshot) throws ReflectiveOperationException {
+    return roots(snapshot, List.of());
+  }
+
+  List<Field> staticFields(Snapshot snapshot) throws ReflectiveOperationException {
+    List<Field> fields = new ArrayList<>();
+    Set<Field> seen = new HashSet<>();
+    for (var entry : snapshot.statics()) {
+      Class<?> owner = type(entry.declaringClass());
+      Field field = owner.getDeclaredField(entry.name());
+      // Writing a platform field could leak state into the next replay.
+      if (owner.getClassLoader() != loader
+          || !Modifier.isStatic(field.getModifiers())
+          || Modifier.isFinal(field.getModifiers())
+          || !compatible(field.getType(), entry.value())
+          || !seen.add(field))
+        throw new IllegalArgumentException("Unrestorable static field " + field);
+      field.setAccessible(true);
+      fields.add(field);
+    }
+    return fields;
+  }
+
+  Object[] roots(Snapshot snapshot, List<Field> statics) throws ReflectiveOperationException {
+    if (statics.size() != snapshot.statics().size())
+      throw new IllegalArgumentException("Unexpected static roots");
+    // Complete every class initializer before installing any field, since one can mutate another.
+    for (Field f : statics) Class.forName(f.getDeclaringClass().getName(), true, loader);
     Snapshot graph = CanonicalForm.of(snapshot);
     List<HeapNode> nodes = graph.nodes();
     Object[] objects = new Object[nodes.size()];
@@ -85,6 +112,8 @@ final class Restore {
           memory.set(objects[i], fields.get(j), resolve(instance.fields().get(j).value(), objects));
       }
     }
+    for (int i = 0; i < statics.size(); i++)
+      statics.get(i).set(null, resolve(graph.statics().get(i).value(), objects));
     // Keys must see populated fields. Nested containers usually occur later in BFS order.
     for (int i = nodes.size() - 1; i >= 0; i--) {
       if (nodes.get(i) instanceof HeapNode.Hashed hashed) insert(objects[i], hashed, objects);

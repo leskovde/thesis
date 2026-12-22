@@ -25,6 +25,12 @@ final class Recordings {
 
   static CallRecord capture(Executable method, @Nullable Object receiver, Object... args)
       throws Exception {
+    return captureWithStatics(List.of(), method, receiver, args);
+  }
+
+  static CallRecord captureWithStatics(
+      List<Field> statics, Executable method, @Nullable Object receiver, Object... args)
+      throws Exception {
     Class<?> owner = method.getDeclaringClass();
     Class<?> result = method instanceof Method m ? m.getReturnType() : void.class;
     MethodType type = MethodType.methodType(result, method.getParameterTypes());
@@ -37,7 +43,7 @@ final class Recordings {
     Object[] roots = new Object[args.length + 1];
     roots[0] = receiver;
     System.arraycopy(args, 0, roots, 1, args.length);
-    Snapshot before = ReflectiveCapture.snapshot(types, roots);
+    Snapshot before = new ReflectiveCapture().capture(types, roots, statics);
     Outcome outcome;
     try {
       Object returned;
@@ -50,7 +56,7 @@ final class Recordings {
     } catch (InvocationTargetException e) {
       outcome = ReflectiveCapture.threw(Objects.requireNonNull(e.getCause()));
     }
-    Snapshot after = ReflectiveCapture.snapshot(types, roots);
+    Snapshot after = new ReflectiveCapture().capture(types, roots, statics);
     List<Loss> losses =
         before.isComplete() && after.isComplete()
             ? List.of()

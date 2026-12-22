@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.replay;
 
+import cz.cuni.mff.d3s.autodebugger.boundary.JdkBoundary;
 import cz.cuni.mff.d3s.autodebugger.store.EventCodec;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
@@ -20,6 +21,11 @@ public final class Replayer implements AutoCloseable {
   private @Nullable Process process;
   private boolean closed;
 
+  public Replayer(List<Path> classPath, Duration timeout) {
+    this(classPath, Set.of(), timeout);
+  }
+
+  /** Explicit crossing methods extend the JDK catalogue. */
   public Replayer(List<Path> classPath, Set<MethodRef> boundary, Duration timeout) {
     this.classPath = List.copyOf(classPath);
     this.boundary = Set.copyOf(boundary);
@@ -88,7 +94,8 @@ public final class Replayer implements AutoCloseable {
     requireSupported(Runtime.version().feature());
     StringJoiner cp = new StringJoiner(File.pathSeparator);
     for (Class<?> type :
-        List.of(Worker.class, EventCodec.class, CallRecord.class, ClassReader.class))
+        List.of(
+            Worker.class, EventCodec.class, CallRecord.class, ClassReader.class, JdkBoundary.class))
       cp.add(Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString());
     List<String> command = new ArrayList<>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
@@ -100,6 +107,7 @@ public final class Replayer implements AutoCloseable {
             "java.lang",
             "java.util",
             "java.util.concurrent",
+            "java.util.concurrent.atomic",
             "java.math",
             "java.time",
             "java.time.zone",

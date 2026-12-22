@@ -49,7 +49,7 @@ final class ApplicationLoader extends URLClassLoader {
 
   private byte[] rewrite(byte[] bytes) {
     ClassReader reader = new ClassReader(bytes);
-    ClassWriter writer = new ClassWriter(reader, 0);
+    ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
     reader.accept(
         new ClassVisitor(Opcodes.ASM9, writer) {
           @Override
@@ -65,16 +65,44 @@ final class ApplicationLoader extends URLClassLoader {
               public void visitMethodInsn(
                   int opcode, String owner, String name, String desc, boolean itf) {
                 MethodRef ref = new MethodRef(owner.replace('/', '.'), name, desc);
-                if (!boundary.contains(ref) && !indirect(owner, name)) {
+                if (!boundary.contains(ref) && JdkCalls.adapts(ref)) {
+                  JdkCalls.rewrite(ref, mv, BOOTSTRAP);
+                  return;
+                }
+                boolean direct =
+                    boundary.contains(ref) || Catalogue.direct(ref) || indirect(owner, name);
+                boolean dispatch =
+                    !direct
+                        && (opcode == Opcodes.INVOKEVIRTUAL || opcode == Opcodes.INVOKEINTERFACE)
+                        && !owner.startsWith("[")
+                        && Catalogue.virtual(ref);
+                if (!direct && !dispatch) {
                   super.visitMethodInsn(opcode, owner, name, desc, itf);
                   return;
                 }
-                if (ref.isConstructor())
-                  throw new IllegalArgumentException("Unsupported crossing constructor " + ref);
+                if (ref.isConstructor()) {
+                  // The uninitialized receiver must never be passed to a helper. Throw before
+                  // invokespecial, leaving the original instruction for the verifier.
+                  super.visitLdcInsn(Type.getObjectType(reader.getClassName()));
+                  super.visitLdcInsn("Unsupported crossing constructor " + ref);
+                  super.visitMethodInsn(
+                      Opcodes.INVOKESTATIC,
+                      Type.getInternalName(Crossings.class),
+                      "reject",
+                      "(Ljava/lang/Class;Ljava/lang/String;)V",
+                      false);
+                  super.visitMethodInsn(opcode, owner, name, desc, itf);
+                  return;
+                }
                 boolean stat = opcode == Opcodes.INVOKESTATIC;
                 String site = stat ? desc : "(L" + owner + ";" + desc.substring(1);
                 super.visitInvokeDynamicInsn(
-                    name, site, BOOTSTRAP, ref.className(), desc, stat ? 1 : 0);
+                    name,
+                    site,
+                    BOOTSTRAP,
+                    ref.className(),
+                    desc,
+                    dispatch ? Crossings.DISPATCH : stat ? Crossings.STATIC : Crossings.INSTANCE);
               }
 
               @Override
@@ -92,12 +120,17 @@ final class ApplicationLoader extends URLClassLoader {
               }
 
               private void check(Object value) {
-                if (value instanceof Handle h
-                    && h.getDesc().startsWith("(")
-                    && (boundary.contains(
-                            new MethodRef(h.getOwner().replace('/', '.'), h.getName(), h.getDesc()))
-                        || indirect(h.getOwner(), h.getName())))
-                  throw new IllegalArgumentException("Unsupported crossing handle " + h);
+                if (value instanceof Handle h && h.getDesc().startsWith("(")) {
+                  var ref = new MethodRef(h.getOwner().replace('/', '.'), h.getName(), h.getDesc());
+                  if (boundary.contains(ref)
+                      || Catalogue.direct(ref)
+                      || JdkCalls.adapts(ref)
+                      || ((h.getTag() == Opcodes.H_INVOKEINTERFACE
+                              || h.getTag() == Opcodes.H_INVOKEVIRTUAL)
+                          && Catalogue.virtual(ref))
+                      || indirect(h.getOwner(), h.getName()))
+                    throw crossings.blocked("Unsupported crossing handle " + h);
+                }
               }
             };
           }
