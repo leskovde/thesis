@@ -163,7 +163,7 @@ public final class LocalServer implements AutoCloseable {
           case "calls" -> Set.of("offset", "limit", "method", "thread", "outcome", "text");
           case "call", "replay" -> Set.of("id");
           case "compare" -> Set.of("id", "other");
-          case "explain" -> Set.of("id", "like");
+          case "explain" -> Set.of("id", "like", "separate");
           case "methods" -> Set.of("pid", "text");
           case "record" -> Set.of("pid", "patterns");
           case "add", "remove" -> Set.of("patterns");
@@ -240,7 +240,13 @@ public final class LocalServer implements AutoCloseable {
                   id,
                   p.containsKey("like")
                       ? OptionalLong.of(Long.parseLong(p.get("like")))
-                      : OptionalLong.empty()));
+                      : OptionalLong.empty(),
+                  switch (p.getOrDefault("separate", "false")) {
+                    case "true" -> true;
+                    case "false" -> false;
+                    default ->
+                        throw new IllegalArgumentException("Expected separate=true or false");
+                  }));
       default -> throw new IllegalArgumentException("Unknown API route");
     };
   }
