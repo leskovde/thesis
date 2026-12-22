@@ -423,11 +423,18 @@ def complete(k: Record) -> Bool:
     case Record{m, b, xs, e, a}:
       G.both(lossless_graph(b), G.both(lossless_end(e), lossless_graph(a)))
 
+# A replay as a run: the method on the recorded state, crossings from the tape.
+def rerun(fuel: Nat, +p: Program(), k: Record) -> Res:
+  match k:
+    case Record{m, before, xs, e, a}:
+      +b = before
+      run(fuel, body(p, m), p, G.roots(b), G.nodes(b), Tape{xs})
+
 # Run the method again from the record alone, and record that.
 def replay(fuel: Nat, +p: Program(), k: Record) -> Record:
   match k:
-    case Record{+m, G.Graph{+h, +args}, xs, e, a}:
-      record(m, args, h, run(fuel, body(p, m), p, args, h, Tape{xs}))
+    case Record{+m, +before, +xs, +e, +a}:
+      record(m, G.roots(before), G.nodes(before), rerun(fuel, p, Record{m, before, xs, e, a}))
 
 # The recorder
 # ------------
@@ -605,3 +612,240 @@ def calls(fuel: Nat, code: Code, +p: Program(), +env: Vals(), +h: Heap(), +sourc
       +g = f
       G.join(Truth, calls(g, a, p, env, h, source),
         rescue_calls(run(g, a, p, env, h, source), v => +h2 => +s2 => calls(g, b, p, v <> env, h2, s2)))
+
+# Reading a recorded run
+# ----------------------
+
+def result(t: Traced) -> Res:
+  match t:
+    case Traced{r, k}:
+      r
+
+def recorder(t: Traced) -> Recorder:
+  match t:
+    case Traced{r, k}:
+      k
+
+def crossings(r: Res) -> List<&2, Crossing>:
+  match r:
+    case Res{o, h, s, xs}:
+      xs
+
+def keep(hit: Bool, t: Truth, rest: List<&2, Truth>) -> List<&2, Truth>:
+  match hit:
+    case False{}:
+      rest
+    case True{}:
+      t <> rest
+
+# The calls of probed methods.
+def probed(+probes: List<&2, Nat>, ts: List<&2, Truth>) -> List<&2, Truth>:
+  match ts:
+    case Nil{}:
+      Nil{}
+    case Con{Truth{+m, a, h, r}, t}:
+      keep(G.has(probes, m), Truth{m, a, h, r}, probed(probes, t))
+
+# A saved entry holds exactly what happened; a dropped one names the method.
+def HonestEntry(e: Entry, t: Truth) -> Data:
+  match e t:
+    case Saved{k} Truth{m, args, h, r}:
+      {k == record(m, args, h, r) : Record}
+    case Dropped{n} Truth{m, args, h, r}:
+      {n == m : Nat}
+
+# The log and the calls agree, one by one.
+def Honest(es: List<&2, Entry>, ts: List<&2, Truth>) -> Data:
+  match es ts:
+    case Nil{} Nil{}:
+      Unit
+    case Nil{} Con{t, tt}:
+      Empty
+    case Con{e, et} Nil{}:
+      Empty
+    case Con{e, et} Con{t, tt}:
+      Sigma<&2, &2, HonestEntry(e, t), _ => Honest(et, tt)>
+
+def open(k: Recorder) -> List<&2, Frame>:
+  match k:
+    case Recorder{o, l, p}:
+      o
+
+def log(k: Recorder) -> List<&2, Entry>:
+  match k:
+    case Recorder{o, l, p}:
+      l
+
+# Verdicts
+# --------
+
+def same_numbers(xs: List<&2, Nat>, ys: List<&2, Nat>) -> Bool:
+  match xs ys:
+    case Nil{} Nil{}:
+      True{}
+    case Nil{} Con{y, yt}:
+      False{}
+    case Con{x, xt} Nil{}:
+      False{}
+    case Con{x, xt} Con{y, yt}:
+      G.both(G.eq(x, y), same_numbers(xt, yt))
+
+def same_reply(a: Reply, b: Reply) -> Bool:
+  match a b:
+    case Reply{ok, c, d} Reply{ok2, c2, d2}:
+      G.both(G.iff(ok, ok2), G.both(G.eq(c, c2), same_numbers(d, d2)))
+
+def same_crossings(xs: List<&2, Crossing>, ys: List<&2, Crossing>) -> Bool:
+  match xs ys:
+    case Nil{} Nil{}:
+      True{}
+    case Nil{} Con{y, yt}:
+      False{}
+    case Con{x, xt} Nil{}:
+      False{}
+    case Con{Crossing{o, g, r}, xt} Con{Crossing{o2, g2, r2}, yt}:
+      G.both(G.eq(o, o2), G.both(same_graph(g, g2), G.both(same_reply(r, r2), same_crossings(xt, yt))))
+
+def same_end(e: Ending, f: Ending) -> Bool:
+  match e f:
+    case Gave{g} Gave{h}:
+      same_graph(g, h)
+    case Raised{g} Raised{h}:
+      same_graph(g, h)
+    case CutShort{} CutShort{}:
+      True{}
+    case WentAstray{} WentAstray{}:
+      True{}
+    case _ _:
+      False{}
+
+def same_record(k: Record, j: Record) -> Bool:
+  match k j:
+    case Record{m, b, xs, e, a} Record{m2, b2, ys, e2, a2}:
+      G.both(G.eq(m, m2), G.both(same_graph(b, b2), G.both(same_crossings(xs, ys),
+        G.both(same_end(e, e2), same_graph(a, a2)))))
+
+type Verdict is Data:
+  Reproduced{}
+  Diverged{}
+  NotComparable{}
+
+def cut_short(k: Record) -> Bool:
+  match k:
+    case Record{m, b, xs, CutShort{}, a}:
+      True{}
+    case Record{m, b, xs, Gave{g}, a}:
+      False{}
+    case Record{m, b, xs, Raised{g}, a}:
+      False{}
+    case Record{m, b, xs, WentAstray{}, a}:
+      False{}
+
+def judge(complete: Bool, cut: Bool, same: Bool) -> Verdict:
+  match complete cut same:
+    case False{} _ _:
+      NotComparable{}
+    case True{} True{} _:
+      NotComparable{}
+    case True{} False{} False{}:
+      Diverged{}
+    case True{} False{} True{}:
+      Reproduced{}
+
+# An incomplete record, or a replay that ran out of fuel, decides nothing.
+def verdict(+fuel: Nat, +p: Program(), +k: Record) -> Verdict:
+  +again = replay(fuel, p, k)
+  judge(complete(k), cut_short(again), same_record(again, k))
+
+def reproduced(v: Verdict) -> Bool:
+  match v:
+    case Reproduced{}:
+      True{}
+    case Diverged{}:
+      False{}
+    case NotComparable{}:
+      False{}
+
+# Does every complete record of the log reproduce?
+def entry_reproduces(+fuel: Nat, +p: Program(), e: Entry) -> Bool:
+  match e:
+    case Saved{+k}:
+      G.either(Bool.not(complete(k)), reproduced(verdict(fuel, p, k)))
+    case Dropped{m}:
+      True{}
+
+def all_reproduce(+fuel: Nat, +p: Program(), log: List<&2, Entry>) -> Bool:
+  match log:
+    case Nil{}:
+      True{}
+    case Con{e, t}:
+      G.both(entry_reproduces(fuel, p, e), all_reproduce(fuel, p, t))
+
+# Counting
+# --------
+
+def tick(hit: Bool, n: Nat) -> Nat:
+  match hit:
+    case False{}:
+      n
+    case True{}:
+      1n+n
+
+# How often method m was called.
+def times(+m: Nat, ts: List<&2, Truth>) -> Nat:
+  match ts:
+    case Nil{}:
+      0n
+    case Con{Truth{n, a, h, r}, t}:
+      tick(G.eq(m, n), times(m, t))
+
+# How many of its calls were saved, and how many were declared as dropped.
+def saved(+m: Nat, log: List<&2, Entry>) -> Nat:
+  match log:
+    case Nil{}:
+      0n
+    case Con{Saved{Record{n, b, xs, e, a}}, t}:
+      tick(G.eq(m, n), saved(m, t))
+    case Con{Dropped{n}, t}:
+      saved(m, t)
+
+def dropped(+m: Nat, log: List<&2, Entry>) -> Nat:
+  match log:
+    case Nil{}:
+      0n
+    case Con{Saved{k}, t}:
+      dropped(m, t)
+    case Con{Dropped{n}, t}:
+      tick(G.eq(m, n), dropped(m, t))
+
+# Same shape
+# ----------
+
+# There is a matching that shows that g and h have the same shape.
+def SameShape(+g: G.Graph, +h: G.Graph) -> Data:
+  Sigma<&2, &2, List<&2, G.Link>, m => {G.isomorphic(m, g, h) == True{} : Bool}>
+
+# Both runs returned, or both threw, values of the same shape.
+def SameOutcome(a: Res, b: Res) -> Data:
+  match a b:
+    case Res{Returned{v}, h, s, xs} Res{Returned{w}, k, t, ys}:
+      SameShape(G.Graph{h, [v]}, G.Graph{k, [w]})
+    case Res{Threw{v}, h, s, xs} Res{Threw{w}, k, t, ys}:
+      SameShape(G.Graph{h, [v]}, G.Graph{k, [w]})
+    case _ _:
+      Empty
+
+def heap_after(r: Res) -> Heap():
+  match r:
+    case Res{o, h, s, xs}:
+      h
+
+def start(k: Record) -> G.Graph:
+  match k:
+    case Record{m, before, xs, e, a}:
+      before
+
+def method_of(k: Record) -> Nat:
+  match k:
+    case Record{m, b, xs, e, a}:
+      m

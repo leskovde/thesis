@@ -101,7 +101,7 @@ def answered_live(a: P.Answer, -h: P.Heap(), -v: G.Value, -op: Nat, -sent: G.Gra
 
 def answered_taped(a: P.Answer, +h: P.Heap(), +v: G.Value, +op: Nat, +sent: G.Graph, +rest: R.Xs(),
     e: L.Is(live_answer(a)))
-  -> {P.answered(P.ask(P.Tape{G.join(P.Crossing, R.crossings(P.answered(a, h, v, op, sent)), rest)}, op, sent),
+  -> {P.answered(P.ask(P.Tape{G.join(P.Crossing, P.crossings(P.answered(a, h, v, op, sent)), rest)}, op, sent),
           h, v, op, sent) == retape(P.answered(a, h, v, op, sent), rest) : P.Res}:
   match a:
     case P.NoAnswer{}:
@@ -184,48 +184,48 @@ def OnTape() -> Type:
   R.Xs() -> P.Res
 
 def Taped(t: OnTape(), r: P.Res) -> Type:
-  @+rest: R.Xs() -> {t(G.join(P.Crossing, R.crossings(r), rest)) == retape(r, rest) : P.Res}
+  @+rest: R.Xs() -> {t(G.join(P.Crossing, P.crossings(r), rest)) == retape(r, rest) : P.Res}
 
 def TapedNext(j: R.Next()) -> Type:
   @+v: G.Value -> @+h: P.Heap() -> @+s: P.Source -> @e: L.Is(live(s)) -> @+rest: R.Xs()
-    -> {j(v, h, P.Tape{G.join(P.Crossing, R.crossings(j(v, h, s)), rest)}) == retape(j(v, h, s), rest) : P.Res}
+    -> {j(v, h, P.Tape{G.join(P.Crossing, P.crossings(j(v, h, s)), rest)}) == retape(j(v, h, s), rest) : P.Res}
 
 # The first part leaves on the tape what the second part, which gave q, needs.
 def first_part(+xs: R.Xs(), +q: P.Res, +rest: R.Xs(), -o: P.Out, -h: P.Heap(), -s: P.Source, -t: OnTape(),
     a: Taped(t, P.Res{o, h, s, xs}))
-  -> {t(G.join(P.Crossing, R.crossings(P.prefix(xs, q)), rest))
-      == P.Res{o, h, P.Tape{G.join(P.Crossing, R.crossings(q), rest)}, xs} : P.Res}:
-  %Equal.sym(R.Xs(), R.crossings(P.prefix(xs, q)), G.join(P.Crossing, xs, R.crossings(q)), R.crossings_prefix(xs, q))
-    : {t(G.join(P.Crossing, _, rest)) == P.Res{o, h, P.Tape{G.join(P.Crossing, R.crossings(q), rest)}, xs} : P.Res}
-  %Equal.sym(R.Xs(), G.join(P.Crossing, G.join(P.Crossing, xs, R.crossings(q)), rest),
-      G.join(P.Crossing, xs, G.join(P.Crossing, R.crossings(q), rest)),
-      L.join_assoc(P.Crossing, xs, R.crossings(q), rest))
-    : {t(_) == P.Res{o, h, P.Tape{G.join(P.Crossing, R.crossings(q), rest)}, xs} : P.Res}
-  a(G.join(P.Crossing, R.crossings(q), rest))
+  -> {t(G.join(P.Crossing, P.crossings(P.prefix(xs, q)), rest))
+      == P.Res{o, h, P.Tape{G.join(P.Crossing, P.crossings(q), rest)}, xs} : P.Res}:
+  %Equal.sym(R.Xs(), P.crossings(P.prefix(xs, q)), G.join(P.Crossing, xs, P.crossings(q)), R.crossings_prefix(xs, q))
+    : {t(G.join(P.Crossing, _, rest)) == P.Res{o, h, P.Tape{G.join(P.Crossing, P.crossings(q), rest)}, xs} : P.Res}
+  %Equal.sym(R.Xs(), G.join(P.Crossing, G.join(P.Crossing, xs, P.crossings(q)), rest),
+      G.join(P.Crossing, xs, G.join(P.Crossing, P.crossings(q), rest)),
+      L.join_assoc(P.Crossing, xs, P.crossings(q), rest))
+    : {t(_) == P.Res{o, h, P.Tape{G.join(P.Crossing, P.crossings(q), rest)}, xs} : P.Res}
+  a(G.join(P.Crossing, P.crossings(q), rest))
 
 def both_parts(+xs: R.Xs(), +q: P.Res, +rest: R.Xs(), -j: P.Source -> P.Res,
-    b: {j(P.Tape{G.join(P.Crossing, R.crossings(q), rest)}) == retape(q, rest) : P.Res})
-  -> {P.prefix(xs, j(P.Tape{G.join(P.Crossing, R.crossings(q), rest)})) == retape(P.prefix(xs, q), rest) : P.Res}:
-  %Equal.sym(P.Res, j(P.Tape{G.join(P.Crossing, R.crossings(q), rest)}), retape(q, rest), b)
+    b: {j(P.Tape{G.join(P.Crossing, P.crossings(q), rest)}) == retape(q, rest) : P.Res})
+  -> {P.prefix(xs, j(P.Tape{G.join(P.Crossing, P.crossings(q), rest)})) == retape(P.prefix(xs, q), rest) : P.Res}:
+  %Equal.sym(P.Res, j(P.Tape{G.join(P.Crossing, P.crossings(q), rest)}), retape(q, rest), b)
     : {P.prefix(xs, _) == retape(P.prefix(xs, q), rest) : P.Res}
   prefix_retape(xs, q, rest)
 
 def next_taped.at(+xs: R.Xs(), +q: P.Res, +rest: R.Xs(), -v: G.Value, -h: P.Heap(), -s: P.Source, -t: OnTape(),
     -j: R.Next(), a: Taped(t, P.Res{P.Returned{v}, h, s, xs}),
-    b: {j(v, h, P.Tape{G.join(P.Crossing, R.crossings(q), rest)}) == retape(q, rest) : P.Res})
-  -> {P.next(t(G.join(P.Crossing, R.crossings(P.prefix(xs, q)), rest)), j) == retape(P.prefix(xs, q), rest) : P.Res}:
-  %Equal.sym(P.Res, t(G.join(P.Crossing, R.crossings(P.prefix(xs, q)), rest)),
-      P.Res{P.Returned{v}, h, P.Tape{G.join(P.Crossing, R.crossings(q), rest)}, xs},
+    b: {j(v, h, P.Tape{G.join(P.Crossing, P.crossings(q), rest)}) == retape(q, rest) : P.Res})
+  -> {P.next(t(G.join(P.Crossing, P.crossings(P.prefix(xs, q)), rest)), j) == retape(P.prefix(xs, q), rest) : P.Res}:
+  %Equal.sym(P.Res, t(G.join(P.Crossing, P.crossings(P.prefix(xs, q)), rest)),
+      P.Res{P.Returned{v}, h, P.Tape{G.join(P.Crossing, P.crossings(q), rest)}, xs},
       first_part(xs, q, rest, P.Returned{v}, h, s, t, a))
     : {P.next(_, j) == retape(P.prefix(xs, q), rest) : P.Res}
   both_parts(xs, q, rest, x => j(v, h, x), b)
 
 def rescue_taped.at(+xs: R.Xs(), +q: P.Res, +rest: R.Xs(), -v: G.Value, -h: P.Heap(), -s: P.Source, -t: OnTape(),
     -j: R.Next(), a: Taped(t, P.Res{P.Threw{v}, h, s, xs}),
-    b: {j(v, h, P.Tape{G.join(P.Crossing, R.crossings(q), rest)}) == retape(q, rest) : P.Res})
-  -> {P.rescue(t(G.join(P.Crossing, R.crossings(P.prefix(xs, q)), rest)), j) == retape(P.prefix(xs, q), rest) : P.Res}:
-  %Equal.sym(P.Res, t(G.join(P.Crossing, R.crossings(P.prefix(xs, q)), rest)),
-      P.Res{P.Threw{v}, h, P.Tape{G.join(P.Crossing, R.crossings(q), rest)}, xs},
+    b: {j(v, h, P.Tape{G.join(P.Crossing, P.crossings(q), rest)}) == retape(q, rest) : P.Res})
+  -> {P.rescue(t(G.join(P.Crossing, P.crossings(P.prefix(xs, q)), rest)), j) == retape(P.prefix(xs, q), rest) : P.Res}:
+  %Equal.sym(P.Res, t(G.join(P.Crossing, P.crossings(P.prefix(xs, q)), rest)),
+      P.Res{P.Threw{v}, h, P.Tape{G.join(P.Crossing, P.crossings(q), rest)}, xs},
       first_part(xs, q, rest, P.Threw{v}, h, s, t, a))
     : {P.rescue(_, j) == retape(P.prefix(xs, q), rest) : P.Res}
   both_parts(xs, q, rest, x => j(v, h, x), b)
@@ -233,14 +233,14 @@ def rescue_taped.at(+xs: R.Xs(), +q: P.Res, +rest: R.Xs(), -v: G.Value, -h: P.He
 # If a first part that ends the run is the same on tape, so is the whole.
 def stop_taped(-c: P.Res -> P.Res, -r: P.Res, -rest: R.Xs(), -t: OnTape(), a: Taped(t, r), +rest2: R.Xs(),
     same: {c(retape(r, rest2)) == retape(r, rest2) : P.Res})
-  -> {c(t(G.join(P.Crossing, R.crossings(r), rest2))) == retape(r, rest2) : P.Res}:
-  %Equal.sym(P.Res, t(G.join(P.Crossing, R.crossings(r), rest2)), retape(r, rest2), a(rest2))
+  -> {c(t(G.join(P.Crossing, P.crossings(r), rest2))) == retape(r, rest2) : P.Res}:
+  %Equal.sym(P.Res, t(G.join(P.Crossing, P.crossings(r), rest2)), retape(r, rest2), a(rest2))
     : {c(_) == retape(r, rest2) : P.Res}
   same
 
 def next_taped(r: P.Res, +rest: R.Xs(), -t: OnTape(), j: R.Next(), e: L.Is(live(source(r))), a: Taped(t, r),
     b: TapedNext(j))
-  -> {P.next(t(G.join(P.Crossing, R.crossings(P.next(r, j)), rest)), j) == retape(P.next(r, j), rest) : P.Res}:
+  -> {P.next(t(G.join(P.Crossing, P.crossings(P.next(r, j)), rest)), j) == retape(P.next(r, j), rest) : P.Res}:
   match r:
     case P.Res{P.Returned{+v}, +h, +s, +xs}:
       next_taped.at(xs, j(v, h, s), rest, v, h, s, t, j, a, b(v, h, s, e, rest))
@@ -253,7 +253,7 @@ def next_taped(r: P.Res, +rest: R.Xs(), -t: OnTape(), j: R.Next(), e: L.Is(live(
 
 def rescue_taped(r: P.Res, +rest: R.Xs(), -t: OnTape(), j: R.Next(), e: L.Is(live(source(r))), a: Taped(t, r),
     b: TapedNext(j))
-  -> {P.rescue(t(G.join(P.Crossing, R.crossings(P.rescue(r, j)), rest)), j) == retape(P.rescue(r, j), rest) : P.Res}:
+  -> {P.rescue(t(G.join(P.Crossing, P.crossings(P.rescue(r, j)), rest)), j) == retape(P.rescue(r, j), rest) : P.Res}:
   match r:
     case P.Res{P.Returned{v}, h, s, xs}:
       stop_taped(x => P.rescue(x, j), P.Res{P.Returned{v}, h, s, xs}, rest, t, a, rest, {==})
@@ -265,7 +265,7 @@ def rescue_taped(r: P.Res, +rest: R.Xs(), -t: OnTape(), j: R.Next(), e: L.Is(liv
       stop_taped(x => P.rescue(x, j), P.Res{P.Strayed{}, h, s, xs}, rest, t, a, rest, {==})
 
 def done_taped(a: P.Act, -s: P.Source, +rest: R.Xs())
-  -> {P.done(a, P.Tape{G.join(P.Crossing, R.crossings(P.done(a, s)), rest)}) == retape(P.done(a, s), rest) : P.Res}:
+  -> {P.done(a, P.Tape{G.join(P.Crossing, P.crossings(P.done(a, s)), rest)}) == retape(P.done(a, s), rest) : P.Res}:
   match a:
     case P.Act{o, h}:
       {==}
@@ -273,7 +273,7 @@ def done_taped(a: P.Act, -s: P.Source, +rest: R.Xs())
 # Answering from the recorded crossings gives the same result as the world did.
 def taped(fuel: Nat, code: P.Code, +p: P.Program(), +env: P.Vals(), +h: P.Heap(), +s: P.Source, +rest: R.Xs(),
     +e: L.Is(live(s)))
-  -> {P.run(fuel, code, p, env, h, P.Tape{G.join(P.Crossing, R.crossings(P.run(fuel, code, p, env, h, s)), rest)})
+  -> {P.run(fuel, code, p, env, h, P.Tape{G.join(P.Crossing, P.crossings(P.run(fuel, code, p, env, h, s)), rest)})
       == retape(P.run(fuel, code, p, env, h, s), rest) : P.Res}:
   match fuel code:
     case 0n code:
