@@ -4,6 +4,9 @@ import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Loss;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.FilterOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -182,6 +185,11 @@ public final class GraphCapture {
     int constant = constantOf.get(object);
     if (constant >= 0) {
       Slot slot = constants.get(constant);
+      String live = Shape.isPlatform(slot.owner()) ? liveConstant(shape, slot, object) : null;
+      if (live != null) {
+        gaps.add(new RawGraph.Gap(Loss.Kind.UNSUPPORTED_OBJECT, index, live));
+        return new RawGraph.Leaf(new HeapNode.Opaque(shape.name, live));
+      }
       if (Shape.isPlatform(slot.owner()) || shape.isNamedByConstant || isEmptyArray(object)) {
         return new RawGraph.Leaf(
             new HeapNode.StaticConstant(shape.name, slot.owner().getName(), slot.name()));
@@ -201,6 +209,59 @@ public final class GraphCapture {
       gaps.add(new RawGraph.Gap(shape.lossKind, index, shape.caveat));
     }
     return null;
+  }
+
+  /**
+   * Why the name of a JDK constant does not tell its state, or null. All constants of {@code
+   * java.base} on 17 and 21 were listed to find these. For the other live ones the name is enough:
+   *
+   * <ul>
+   *   <li>{@code Runtime} has no fields, and what it reports about the machine is a crossing.
+   *   <li>{@code ThreadLocalRandom} keeps its seed in the thread, and every draw is a crossing.
+   *   <li>The JDK's default {@code FileSystem} does not change; the files are behind crossings.
+   *   <li>{@code FileDescriptor}s of the standard streams are only used through crossings.
+   *   <li>What was printed to the console, or is still buffered, cannot be read back.
+   *   <li>Other non-final fields are caches, such as the text of {@code BigDecimal.TEN}.
+   * </ul>
+   */
+  private static @Nullable String liveConstant(Shape shape, Slot slot, Object object) {
+    if (shape.isMachinery) {
+      return "shared by the whole JVM, with state of its own";
+    }
+    if (slot.owner() == System.class) {
+      if (slot.name().equals("in")) {
+        return "standard input that was read ahead is not recorded";
+      }
+      return isConsole(object) ? null : "System." + slot.name() + " was replaced by the program";
+    }
+    // E.g. a default file system from java.nio.file.spi.DefaultFileSystemProvider.
+    return shape.isPlatform || shape.isNamedByConstant
+        ? null
+        : "an application object held by the JDK";
+  }
+
+  private static final Slot WRAPPED = field(FilterOutputStream.class, "out");
+  private static final Slot DESCRIPTOR = field(FileOutputStream.class, "fd");
+
+  /** Whether everything between the stream and the process's own output belongs to the JDK. */
+  private static boolean isConsole(@Nullable Object stream) {
+    Object at = stream;
+    while (at instanceof FilterOutputStream && Shape.isPlatform(at.getClass())) {
+      at = WRAPPED.reference(at);
+    }
+    if (at == null || at.getClass() != FileOutputStream.class) {
+      return false;
+    }
+    Object descriptor = DESCRIPTOR.reference(at);
+    return descriptor == FileDescriptor.out || descriptor == FileDescriptor.err;
+  }
+
+  private static Slot field(Class<?> owner, String name) {
+    try {
+      return Memory.slot(owner.getDeclaredField(name));
+    } catch (NoSuchFieldException e) {
+      throw new IllegalStateException("unknown JDK layout: " + owner + "." + name, e);
+    }
   }
 
   private RawGraph.Node overBudget(Shape shape, int index) {

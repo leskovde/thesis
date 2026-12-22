@@ -43,6 +43,10 @@ then `add PATTERN`, `remove PATTERN` or `detach` on standard input. From the sta
   methods of other classes are not listed.** A field whose class is not initialised is absent.
 - A static-final object of a JDK class, an empty array, an object without fields, or a logger is a
   `StaticConstant` without contents. Any other one is saved in full and named in `statics`.
+- Some JDK constants are live, so their name would hide changes. These are `Opaque` with a loss:
+  every `ForkJoinPool`, `System.in`, `System.out` and `err` after `setOut`/`setErr`, threads and
+  other JVM machinery, and application objects held by the JDK. `GraphCapture.liveConstant` gives
+  the reasons why the name of any other constant is enough.
 - `Throwable` lacks stack trace and depth. `Pattern` has only `pattern` and `flags`.
 - `ProbeRemoved` after a move means that this probe is gone. Redirected calls to native clocks in
   the same class stay until detach.
