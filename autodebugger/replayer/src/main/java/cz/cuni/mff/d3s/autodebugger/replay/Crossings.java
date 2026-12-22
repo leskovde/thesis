@@ -66,6 +66,12 @@ public final class Crossings {
           "Unused recorded crossing " + remaining.element().interaction().method());
   }
 
+  public static void entered(Class<?> caller, int index) {
+    var loader = (ApplicationLoader) caller.getClassLoader();
+    var crossings = loader.crossings();
+    if (crossings.active && crossings.owner == Thread.currentThread()) loader.enter(index);
+  }
+
   public static void reject(Class<?> caller, String reason) {
     var loader = (ApplicationLoader) caller.getClassLoader();
     throw loader.crossings().blocked(reason);
