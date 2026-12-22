@@ -138,7 +138,7 @@ class EvidenceTest {
     byte[] damaged = valid.clone();
     damaged[valid.length - 1] ^= 1;
     byte[] old = valid.clone();
-    old[7] = 1;
+    old[7] = 2;
     for (byte[] bytes :
         List.of(
             damaged,

@@ -65,7 +65,8 @@ public final class Checker {
       return new Ruling(claim, Status.REJECTED, "; the trials are not credible");
     try {
       new Rules(evidence.calls(), trials.stream().filter(Seen::strict).toList()).check(claim);
-      return new Ruling(claim, Status.ACCEPTED, "");
+      return new Ruling(
+          claim, claim instanceof Claim.WithGaps ? Status.WITH_GAPS : Status.ACCEPTED, "");
     } catch (Unsupported strict) {
       try {
         new Rules(evidence.calls(), trials).check(claim);
@@ -85,9 +86,7 @@ public final class Checker {
     }
     boolean usable =
         trial.result() instanceof Trial.Observed seen
-            && trial.state().isComplete()
-            && seen.after().isComplete()
-            && Behaviour.isComplete(seen.outcome());
+            && Gaps.explainLosses(trial.state(), seen.outcome(), seen.after());
     Verdict verdict =
         usable
             ? evidence.rule().judge(trial.state(), ((Trial.Observed) trial.result()).outcome())

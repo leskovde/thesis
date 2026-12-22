@@ -17,10 +17,10 @@ import java.util.List;
 import java.util.zip.CRC32C;
 import java.util.zip.CheckedInputStream;
 
-/** Reads ADCE version 2, described in {@code README.md}. Any malformed input is an IOException. */
+/** Reads ADCE version 3, described in {@code README.md}. Any malformed input is an IOException. */
 public final class EvidenceReader {
   public static final int MAGIC = 0x41444345;
-  public static final int VERSION = 2;
+  public static final int VERSION = 3;
   public static final int MAX_ITEMS = 500_000;
   public static final int MAX_DEPTH = 64;
 
@@ -77,7 +77,12 @@ public final class EvidenceReader {
   }
 
   private Claim claim() throws IOException {
-    return switch (in.readUnsignedByte()) {
+    int kind = in.readUnsignedByte();
+    return kind == 5 ? new Claim.WithGaps(in.readInt(), claim(in.readUnsignedByte())) : claim(kind);
+  }
+
+  private Claim claim(int kind) throws IOException {
+    return switch (kind) {
       case 0 -> new Claim.Reproduces(in.readInt(), in.readLong());
       case 1 -> new Claim.Flips(in.readInt(), change());
       case 2 -> new Claim.FlipsMinimally(in.readInt(), change());

@@ -59,8 +59,12 @@ class CheckerConformanceTest {
         counts.merge("because " + java.replaceAll("\\d+", "N"), 1, Integer::sum);
     }
     System.out.println(counts);
-    // Agreement means little unless both answers are common for every kind of claim.
-    for (Class<?> kind : Claim.class.getPermittedSubclasses())
+    // Agreement means little unless both answers are common for every kind of claim. The model has
+    // no
+    // evidence about states with gaps, so there is nothing to compare a declaration of them with.
+    List<Class<?>> kinds = new ArrayList<>(List.of(Claim.class.getPermittedSubclasses()));
+    assertTrue(kinds.remove(Claim.WithGaps.class));
+    for (Class<?> kind : kinds)
       for (String answer : List.of(" accepted", " rejected"))
         assertTrue(
             counts.getOrDefault(kind.getSimpleName() + answer, 0) > EXAMPLES / 40,

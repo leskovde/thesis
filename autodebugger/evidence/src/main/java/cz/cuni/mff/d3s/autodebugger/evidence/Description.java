@@ -29,6 +29,12 @@ final class Description {
           + ", and undoing it in call "
           + c.other()
           + " turns a hit into a miss";
+    if (claim instanceof Claim.WithGaps c)
+      return words(c.claim())
+          + ", from states of which one had "
+          + c.gaps()
+          + (c.gaps() == 1 ? " gap" : " gaps")
+          + " and none had more";
     Claim.ChangesExactly c = (Claim.ChangesExactly) claim;
     return "from version "
         + c.from()

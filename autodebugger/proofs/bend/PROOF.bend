@@ -14,6 +14,8 @@ import ./replaying.bend as Y
 import ./shapes.bend as H
 import ./evidence.bend as E
 import ./evidencing.bend as D
+import ./gaps.bend as U
+import ./gapping.bend as W
 
 # The proof of every law. The work is in the imported files.
 
@@ -115,3 +117,26 @@ def Laws.accepted_claims_hold(claim, trials, judge, versions, happened, classifi
 
 def Laws.rerun_trials_happened(trials, fuel, versions, confirmed):
   D.rerun_true(trials, fuel, versions, confirmed)
+
+def Laws.untouched_gaps_do_not_matter(fuel, code, p, env, s, t, recorded, marked, only, untouched):
+  +r = U.replay(fuel, code, p, env, s)
+  +q = U.replay(fuel, code, p, env, t)
+  +k = W.runs_known(fuel, code, p, env, s, t, recorded, marked, only)
+  (W.other_untouched(r, q, k, untouched), W.alike(r, q, s, t, only, k))
+
+def Laws.untouched_replay_shows_the_real_run(fuel, code, p, env, s, t, recorded, marked, only, untouched):
+  W.real_alike(fuel, code, p, env, s, t, recorded, marked, only, untouched)
+
+def Laws.same_gap_touched(fuel, code, p, env, s, t, recorded, marked, only):
+  W.same_out(U.replay(fuel, code, p, env, s), U.replay(fuel, code, p, env, t),
+    W.runs_known(fuel, code, p, env, s, t, recorded, marked, only))
+
+def Laws.gaps_stay(fuel, code, p, env, s, recorded, marked, node, slot, nullness, v, gap):
+  W.slots_kept(node, slot, nullness, v, s, U.after(U.replay(fuel, code, p, env, s)), W.kept(fuel, code, p, env, s, recorded, marked),
+    gap)
+
+def Laws.hidden_objects_stay(fuel, code, p, env, s, recorded, marked):
+  W.hidden_kept(s, U.after(U.replay(fuel, code, p, env, s)), W.kept(fuel, code, p, env, s, recorded, marked))
+
+def Laws.same_number_of_gaps(s, t, only):
+  W.same_gaps(s, t, only)
