@@ -9,8 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class ReflectiveCapture {
   private final IdentityHashMap<Object, Integer> ids = new IdentityHashMap<>();
   private final List<Object> objects = new ArrayList<>();
-  private final IdentityHashMap<Object, HeapNode.StaticConstant> constants =
-      new IdentityHashMap<>();
+  private final IdentityHashMap<Object, HeapNode> constants = new IdentityHashMap<>();
   private final ConstantNames names = new ConstantNames();
   private final Map<Field, Snapshot.StaticField> held = new LinkedHashMap<>();
 
@@ -110,6 +109,10 @@ public final class ReflectiveCapture {
                   object.getClass().getName(),
                   field.getDeclaringClass().getName(),
                   field.getName()));
+        else if (Catalogue.isPlatform(field.getDeclaringClass()))
+          constants.put(
+              object,
+              new HeapNode.Opaque(object.getClass().getName(), "Mutable constant " + field));
         else hold(field, new Value.Ref(id));
       }
     }
@@ -165,7 +168,7 @@ public final class ReflectiveCapture {
     if (o instanceof Class<?> literal) return new HeapNode.ClassLiteral(literal.getName());
     if (o instanceof Enum<?> e)
       return new HeapNode.EnumConstant(e.getDeclaringClass().getName(), e.name());
-    HeapNode.StaticConstant constant = constants.get(o);
+    HeapNode constant = constants.get(o);
     if (constant != null) return constant;
     if (type.isHidden()
         || o instanceof Thread
@@ -173,6 +176,7 @@ public final class ReflectiveCapture {
         || o instanceof java.io.FileDescriptor
         || o instanceof java.lang.ref.Reference<?>
         || o instanceof Member
+        || o instanceof java.util.concurrent.ForkJoinPool
         || o instanceof java.net.Socket) return new HeapNode.Opaque(name, "Unsupported object");
     if (type.isArray()) {
       List<Value> elements = new ArrayList<>();

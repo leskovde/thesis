@@ -84,6 +84,26 @@ public final class Gaps {
     if (value instanceof Object[]) compared(value);
   }
 
+  /** JDK code is about to read this object's fields or nested elements by itself. */
+  public static void searched(@Nullable Object value) {
+    Gaps gaps = current;
+    if (value == null || gaps == null || gaps.unread.isEmpty()) return;
+    Gap gap = Reach.firstGap(value, gaps.unread);
+    if (gap != null) throw gaps.touch(gap, "Gave JDK code a gap in the recording:");
+  }
+
+  /**
+   * JDK code gets a method of the JDK that reads arrays, such as {@code Arrays::stream}. Nobody
+   * sees which arrays it is called with.
+   */
+  public static void handedReader() {
+    Gaps gaps = current;
+    if (gaps == null) return;
+    for (var holder : gaps.holders.entrySet())
+      if (holder.getKey() instanceof Object[])
+        throw gaps.touch(holder.getValue(), "JDK code may read a gap in the recording:");
+  }
+
   /** Generated code is about to read every component of this record. */
   public static void compared(@Nullable Object value) {
     Gaps gaps = current;

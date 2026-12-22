@@ -118,6 +118,11 @@ class MissingStaticTest {
       return hide(() -> Overwriting.SELF.hashCode() + Limits.limit);
     }
 
+    /** Unlike an object that could not be saved, a missing field may well be null. */
+    static Object nullCheck() {
+      return hide(() -> Mutable.SHARED == null);
+    }
+
     static int constants() {
       int size =
           switch (Constant.SIZE) {
@@ -210,6 +215,7 @@ class MissingStaticTest {
     "handle, Limits, limit",
     "unreflected, Limits, limit",
     "overwritten, Limits, limit",
+    "nullCheck, Mutable, SHARED",
   })
   void statesThatMayHaveChangedAreMissing(String method, String owner, String field)
       throws Exception {

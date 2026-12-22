@@ -11,6 +11,8 @@ dependencies {
     isolated(project(":trace-model"))
     isolated(project(":trace-store"))
     isolated(project(":boundary"))
+    "testImplementation"(project(":replayer"))
+    "testImplementation"(project(":scenarios"))
     "testRuntimeOnly"("com.h2database:h2:2.2.224")
 }
 
@@ -52,6 +54,8 @@ tasks.processResources { from(agentJar) }
 
 // Each test spends its time in target JVMs of its own, so a few can run side by side.
 tasks.test {
+    // Several tests at once hold a whole recording each.
+    maxHeapSize = "1g"
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
     systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")

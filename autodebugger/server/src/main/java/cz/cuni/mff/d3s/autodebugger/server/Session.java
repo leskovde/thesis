@@ -5,6 +5,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.*;
 import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent.*;
 import java.io.IOException;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.stream.Stream;
 
@@ -49,13 +50,15 @@ public final class Session {
   }
 
   private final Path file;
+  private final BasicFileAttributes indexedFile;
   private final List<Row> rows = new ArrayList<>();
   private final Coverage coverage;
   private final Set<MethodRef> crossings = new HashSet<>();
 
   public Session(Path path) throws IOException {
     file = path.toRealPath();
-    if (!Files.isRegularFile(file)) throw new IOException("Expected a trace file");
+    indexedFile = attributes();
+    if (!indexedFile.isRegularFile()) throw new IOException("Expected a trace file");
     long dropped = 0;
     int failed = 0;
     boolean ended = false;
@@ -102,12 +105,32 @@ public final class Session {
         }
       }
     }
+    checkFile();
     coverage =
         new Coverage(
             file.getFileName().toString(), rows.size(), dropped, failed, ended, List.copyOf(gaps));
   }
 
+  private BasicFileAttributes attributes() throws IOException {
+    return Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+  }
+
+  // A later detail read must still describe the file whose rows and gaps we indexed.
+  private void checkFile() {
+    try {
+      var now = attributes();
+      if (now.isRegularFile()
+          && Objects.equals(indexedFile.fileKey(), now.fileKey())
+          && indexedFile.size() == now.size()
+          && indexedFile.lastModifiedTime().equals(now.lastModifiedTime())) return;
+    } catch (IOException e) {
+      throw new IllegalStateException("Recording unavailable. Reopen the trace.", e);
+    }
+    throw new IllegalStateException("Recording changed. Reopen the trace.");
+  }
+
   public Coverage coverage() {
+    checkFile();
     return coverage;
   }
 
@@ -116,6 +139,7 @@ public final class Session {
   }
 
   public Page page(Filter filter, int offset, int limit) {
+    checkFile();
     if (offset < 0 || limit < 1 || limit > 500)
       throw new IllegalArgumentException("Use offset >= 0 and limit 1–500");
     int total = 0;
@@ -130,11 +154,13 @@ public final class Session {
 
   /** Caller closes the stream, including on early return. */
   public Stream<CallRecord> calls() {
+    checkFile();
     return TraceFile.open(file)
         .events()
         .filter(CallRecorded.class::isInstance)
         .map(CallRecorded.class::cast)
-        .map(CallRecorded::call);
+        .map(CallRecorded::call)
+        .onClose(this::checkFile);
   }
 
   public CallRecord call(long id) {

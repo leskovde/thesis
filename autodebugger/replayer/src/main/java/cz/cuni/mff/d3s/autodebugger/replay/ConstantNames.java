@@ -14,13 +14,16 @@ final class ConstantNames {
           "org.apache.logging.log4j.Logger",
           "org.apache.log4j.Logger",
           "org.slf4j.Logger");
+  // A stream that the program puts in their place can have state of its own.
+  private static final java.io.PrintStream OUT = System.out;
+  private static final java.io.PrintStream ERR = System.err;
   private final IdentityHashMap<Object, Field> names = new IdentityHashMap<>();
   private final Set<Class<?>> scanned = new HashSet<>();
 
   ConstantNames() {
     try {
-      names.put(System.out, System.class.getField("out"));
-      names.putIfAbsent(System.err, System.class.getField("err"));
+      names.put(OUT, System.class.getField("out"));
+      names.putIfAbsent(ERR, System.class.getField("err"));
       names.put(System.in, System.class.getField("in"));
       Class<?> holder = Class.forName("java.nio.file.FileSystems$DefaultFileSystemHolder");
       names.put(
@@ -33,9 +36,7 @@ final class ConstantNames {
   void scan(Class<?> type) throws IllegalAccessException {
     if (type.isArray() || type == Class.class || type == String.class || scanned.contains(type))
       return;
-    Set<Class<?>> owners = hierarchy(type);
-    owners.addAll(enclosing(type));
-    for (Class<?> owner : owners) {
+    for (Class<?> owner : hierarchy(type)) {
       if (!scanned.add(owner) || !Memory.initialized(owner)) continue;
       for (Field field : owner.getDeclaredFields()) {
         int flags = field.getModifiers();
@@ -58,9 +59,10 @@ final class ConstantNames {
     return names.get(value);
   }
 
+  /** Whether the name says all about the object. Exceptions are those of the recorder. */
   static boolean identifies(Field field, Object value) {
-    ClassLoader loader = field.getDeclaringClass().getClassLoader();
-    if (loader == null || loader == ClassLoader.getPlatformClassLoader()) return true;
+    if (Catalogue.isPlatform(field.getDeclaringClass()) && Catalogue.isPlatform(value.getClass()))
+      return !(value instanceof java.util.concurrent.ForkJoinPool) && value != System.in;
     if (value.getClass().isArray()) return Array.getLength(value) == 0;
     if (isLogger(value.getClass())) return true;
     for (Class<?> owner : hierarchy(value.getClass()))
@@ -71,21 +73,6 @@ final class ConstantNames {
 
   static boolean isLogger(Class<?> type) {
     return hierarchy(type).stream().anyMatch(owner -> LOGGERS.contains(owner.getName()));
-  }
-
-  /** A constant is often an instance of a class nested in its holder. */
-  private static List<Class<?>> enclosing(Class<?> type) {
-    List<Class<?>> found = new ArrayList<>();
-    String name = type.getName();
-    if (type.isHidden()) return found;
-    for (int at = name.lastIndexOf('$'); at > 0; at = name.lastIndexOf('$', at - 1)) {
-      try {
-        found.add(Class.forName(name.substring(0, at), false, type.getClassLoader()));
-      } catch (ClassNotFoundException notNested) {
-        // The dollar sign was part of the name.
-      }
-    }
-    return found;
   }
 
   private static Set<Class<?>> hierarchy(Class<?> type) {

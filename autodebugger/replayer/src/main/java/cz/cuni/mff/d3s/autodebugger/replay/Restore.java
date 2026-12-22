@@ -10,6 +10,7 @@ final class Restore {
   private final Gaps gaps;
   private Untouched missing = Untouched.NONE;
   private Untouched untouched = Untouched.NONE;
+  private @Nullable String reordered;
   private final Memory memory;
   private final FieldLayouts layouts = new FieldLayouts();
 
@@ -30,6 +31,11 @@ final class Restore {
   /** What was missing from the state before. Meaningful once the replay read none of it. */
   Untouched untouched() {
     return untouched;
+  }
+
+  /** An immutable collection that may iterate in another order than in the recorded JVM, if any. */
+  Optional<String> reordered() {
+    return Optional.ofNullable(reordered);
   }
 
   Class<?> type(String name) throws ClassNotFoundException {
@@ -124,6 +130,11 @@ final class Restore {
     Object[] objects = new Object[nodes.size()];
     BitSet bound =
         new FinalReferences(nodes, objects, spread).bind(statics, graph.statics(), loader, layouts);
+    int emptySlot = EmptySlot.find(graph);
+    if (emptySlot >= 0) {
+      objects[emptySlot] = EmptySlot.value();
+      bound.set(emptySlot);
+    }
     StandIns standIns = standIns(graph, statics, types, spread);
     List<String> shown = new ArrayList<>();
     int unknown = 0;
@@ -162,11 +173,13 @@ final class Restore {
       if (!Modifier.isFinal(statics.get(i).getModifiers()))
         statics.get(i).set(null, resolve(graph.statics().get(i).value(), objects));
     missing = new Untouched(unknown, shown);
-    declare(nodes, objects, spread, gapAt);
+    declare(graph, objects, spread, gapAt);
     // Keys must see populated fields. Nested containers usually occur later in BFS order.
     for (int i = nodes.size() - 1; i >= 0; i--) {
-      if (nodes.get(i) instanceof HeapNode.Hashed hashed && !spread.isGap(i))
-        fill(objects[i], hashed, objects);
+      if (spread.isGap(i)) continue;
+      List<@Nullable Object> keys = List.of();
+      if (nodes.get(i) instanceof HeapNode.Hashed hashed) keys = fill(objects[i], hashed, objects);
+      if (!Canonical.keepsOrder(nodes.get(i), objects[i], keys)) reordered = places.of(i);
     }
     Object[] result = new Object[graph.roots().size()];
     for (int i = 0; i < result.length; i++) result[i] = resolve(graph.roots().get(i), objects);
@@ -197,21 +210,27 @@ final class Restore {
 
   /** From here on, reading a gap ends the replay. Application code runs right after this. */
   private void declare(
-      List<HeapNode> nodes, Object[] objects, GapSpread spread, Map<Integer, Gap> gapAt) {
+      Snapshot graph, Object[] objects, GapSpread spread, Map<Integer, Gap> gapAt) {
     if (gapAt.isEmpty()) return;
     List<Object> all = Arrays.asList(objects);
     IdentityHashMap<Object, Gaps.Known> unread = new IdentityHashMap<>();
     IdentityHashMap<Object, Gap> holders = new IdentityHashMap<>();
+    BitSet near = spread.near(graph);
     gapAt.forEach(
         (i, gap) -> {
-          if (spread.isGap(i)) unread.put(objects[i], new Gaps.Known(nodes.get(i), all, gap));
-          else holders.put(objects[i], gap);
+          if (spread.isGap(i))
+            unread.put(objects[i], new Gaps.Known(graph.nodes().get(i), all, gap));
+          else if (near.get(i)) holders.put(objects[i], gap);
         });
     gaps.add(unread, holders);
   }
 
-  /** Takes the contents from a new container, because this one may already be in use elsewhere. */
-  private void fill(Object target, HeapNode.Hashed hashed, Object[] objects)
+  /**
+   * Takes the contents from a new container, because this one may already be in use elsewhere.
+   *
+   * @return the keys in their recorded order
+   */
+  private List<@Nullable Object> fill(Object target, HeapNode.Hashed hashed, Object[] objects)
       throws ReflectiveOperationException {
     List<@Nullable Object> keys = new ArrayList<>();
     List<@Nullable Object> values = new ArrayList<>();
@@ -221,6 +240,7 @@ final class Restore {
     }
     Object built = Containers.build(target.getClass(), keys, values);
     for (Field field : layouts.fields(target.getClass())) field.set(target, field.get(built));
+    return keys;
   }
 
   private static @Nullable Object resolve(Value value, Object[] objects) {
@@ -237,8 +257,7 @@ final class Restore {
     Object value = field.get(null);
     if (value == null || !value.getClass().getName().equals(node.type()))
       throw new IllegalArgumentException("Changed constant type " + field);
-    if (!ConstantNames.identifies(field, value)
-        || value instanceof java.util.concurrent.ForkJoinPool)
+    if (!ConstantNames.identifies(field, value))
       throw new IllegalArgumentException("Missing mutable constant state " + field);
     return value;
   }

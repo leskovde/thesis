@@ -3,13 +3,16 @@ package cz.cuni.mff.d3s.autodebugger.experiment;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.contrast.CheckoutCases;
-import cz.cuni.mff.d3s.autodebugger.contrast.CheckoutProgram;
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch;
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Limits;
-import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Origin;
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Status;
 import cz.cuni.mff.d3s.autodebugger.contrast.ContrastSearch.Strength;
-import cz.cuni.mff.d3s.autodebugger.contrast.Replay;
+import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Claim;
+import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
+import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
+import cz.cuni.mff.d3s.autodebugger.evidence.Report;
+import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import cz.cuni.mff.d3s.autodebugger.replay.CrossingPolicy;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
@@ -17,147 +20,159 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Random;
 import java.util.Set;
+import java.util.zip.CRC32C;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class EvidenceTest {
-  private static final Limits LIMITS = new Limits(100, 1, 100, 71);
-
   public static void main(String[] args) throws Exception {
     Path directory = Files.createTempDirectory(Files.createDirectories(Path.of(args[0])), "run-");
     Path path = directory.resolve("tax.adce");
     try (Replayer worker = IsolatedCheckoutTest.worker()) {
-      IsolatedCheckoutTest.Data data = IsolatedCheckoutTest.data(CheckoutCases.TAX);
-      Evidence evidence =
-          Evidence.search(
-              data.source(),
-              data.donors(),
-              tax(),
-              new IsolatedReplay(worker, CrossingPolicy.STRICT),
-              LIMITS);
-      assertEquals(Strength.REVERSED, evidence.strength());
-      EvidenceFile.write(path, evidence);
-      assertEquals(evidence, EvidenceFile.read(path));
+      EvidenceWriter.write(path, Searches.search(CheckoutCases.TAX, worker).evidence());
       System.out.println(path);
+      System.out.println(Checker.check(EvidenceReader.read(path), rerun(worker)));
     }
   }
 
-  private static Rule tax() {
-    String order = CheckoutProgram.Order.class.getName();
-    return new Rule.IntResult(
-        new IntExpression.IfZero(
-            new IntExpression.Field(1, order, "customer"),
-            new IntExpression.Literal(0),
-            new IntExpression.Divide(
-                new IntExpression.Add(
-                    new IntExpression.Field(1, order, "cents"), new IntExpression.Literal(5)),
-                new IntExpression.Literal(10))));
+  static IsolatedRerun rerun(Replayer worker) {
+    return new IsolatedRerun(Map.of(Searches.VERSION, worker));
   }
 
-  private static Rule rule(CheckoutCases.Case scenario, IsolatedCheckoutTest.Data data) {
-    if (scenario.equals(CheckoutCases.TAX)) return tax();
-    if (scenario.equals(CheckoutCases.EMPTY)) return new Rule.Returns();
-    return new Rule.Same(data.donors().get(0).outcome());
+  static List<Report.Status> statuses(Report report) {
+    return report.rulings().stream().map(Report.Ruling::status).toList();
   }
 
   @Test
-  void portableClaimsForEveryCheckoutCase(@TempDir Path dir) throws Exception {
+  void theCheckerAcceptsWhatTheSearchFound(@TempDir Path dir) throws Exception {
     try (Replayer worker = IsolatedCheckoutTest.worker()) {
-      IsolatedReplay replay = new IsolatedReplay(worker, CrossingPolicy.STRICT);
       for (CheckoutCases.Case scenario : CheckoutCases.CASES) {
-        IsolatedCheckoutTest.Data data = IsolatedCheckoutTest.data(scenario);
-        Evidence evidence =
-            Evidence.search(data.source(), data.donors(), rule(scenario, data), replay, LIMITS);
-        ContrastSearch.Result local = data.search(CheckoutCases.adapter(scenario));
-        assertEquals(local.status(), evidence.status());
-        assertEquals(local.strength(), evidence.strength());
-        assertEquals(local.trials().size(), evidence.trials().size());
-        assertEquals(local.best().map(local.trials()::indexOf).orElse(-1), evidence.bestIndex());
-        assertEquals(500, evidence.recording().size());
-        if (scenario.equals(CheckoutCases.TAX)) {
-          assertEquals(Strength.REVERSED, evidence.strength());
-          assertEquals(
-              Origin.INVERSE, evidence.trials().get(evidence.trials().size() - 1).origin());
-          assertEquals(
-              "arg[0].cents", evidence.trials().get(evidence.bestIndex()).edits().get(0).path());
-        }
+        PortableSearch search = Searches.search(scenario, worker);
+        ContrastSearch.Result local =
+            IsolatedCheckoutTest.data(scenario).search(CheckoutCases.adapter(scenario));
+        assertEquals(local.status(), search.result().status());
+        assertEquals(local.strength(), search.result().strength());
+
         Path file = dir.resolve(scenario.name() + ".adce");
-        EvidenceFile.write(file, evidence);
-        Evidence loaded = EvidenceFile.read(file);
-        if (scenario.equals(CheckoutCases.TAX)) {
-          // Frozen v1 tax transcript for cross-language readers. No timing data enters this file.
-          byte[] bytes = Files.readAllBytes(file);
-          assertEquals(0x3eebb5e2, ByteBuffer.wrap(bytes).getInt(bytes.length - 4));
-        }
-        assertEquals(evidence, loaded);
-        Path copy = dir.resolve(scenario.name() + "-copy.adce");
-        EvidenceFile.write(copy, loaded);
-        assertEquals(-1L, Files.mismatch(file, copy));
+        EvidenceWriter.write(file, search.evidence());
+        Evidence loaded = EvidenceReader.read(file);
+        assertEquals(search.evidence(), loaded);
+
+        Report testimony = Checker.check(loaded);
+        Report rerun = Checker.check(loaded, rerun(worker));
+        System.out.println(scenario.name() + " (" + Files.size(file) + " bytes): " + rerun);
+        assertFalse(testimony.rerun());
+        assertTrue(testimony.toString().startsWith("NOTHING WAS RUN AGAIN"));
+        assertTrue(rerun.rerun());
+        List<Report.Status> all =
+            loaded.claims().stream().map(c -> Report.Status.ACCEPTED).toList();
+        assertEquals(all, statuses(testimony), testimony::toString);
+        assertEquals(all, statuses(rerun), rerun::toString);
+        assertEquals(
+            local.status() == Status.ONE_MINIMAL,
+            loaded.claims().stream().anyMatch(Claim.FlipsMinimally.class::isInstance));
+        assertEquals(
+            local.strength() == Strength.REVERSED,
+            loaded.claims().stream().anyMatch(Claim.Reverses.class::isInstance));
       }
     }
   }
 
   @Test
-  void failedBaselineSurvivesAndCorruptFilesAreRejected(@TempDir Path dir) throws Exception {
+  void aFailedBaselineSupportsNoClaim(@TempDir Path dir) throws Exception {
     CallRecord source = IsolatedCheckoutTest.data(CheckoutCases.TAX).source();
-    Evidence evidence;
+    PortableSearch search;
     try (Replayer worker =
-        new Replayer(List.of(), Set.of(source.method()), java.time.Duration.ofSeconds(15))) {
-      evidence =
-          Evidence.search(
-              source,
-              List.of(),
-              tax(),
-              new IsolatedReplay(worker, CrossingPolicy.MATCH_RECORDED),
-              LIMITS);
+        new Replayer(List.of(), Set.of(source.method()), Duration.ofSeconds(15))) {
+      search =
+          Searches.search(
+              CheckoutCases.TAX, worker, CrossingPolicy.MATCH_RECORDED, 0, Searches.LIMITS);
     }
-    assertEquals(Status.BASELINE_FAILED, evidence.status());
-    assertInstanceOf(Replay.NotComparable.class, evidence.trials().get(0).observation());
+    assertEquals(Status.BASELINE_FAILED, search.result().status());
+    assertEquals(List.of(), search.evidence().claims());
+    assertInstanceOf(Trial.NotComparable.class, search.evidence().trials().get(0).result());
     Path file = dir.resolve("failed.adce");
-    EvidenceFile.write(file, evidence);
-    assertEquals(evidence, EvidenceFile.read(file));
-    assertThrows(IOException.class, () -> EvidenceFile.write(file, evidence));
+    EvidenceWriter.write(file, search.evidence());
+    assertEquals(search.evidence(), EvidenceReader.read(file));
+    assertThrows(IOException.class, () -> EvidenceWriter.write(file, search.evidence()));
+  }
+
+  @Test
+  void relaxedCrossingsNeverGetTheProvenStatus(@TempDir Path dir) throws Exception {
+    try (Replayer worker = IsolatedCheckoutTest.worker()) {
+      for (int donors : List.of(0, 1, 500)) {
+        Limits limits = donors == 500 ? Searches.LIMITS : new Limits(8, 0, 0, 71);
+        Evidence evidence =
+            Searches.search(
+                    CheckoutCases.TAX, worker, CrossingPolicy.MATCH_RECORDED, donors, limits)
+                .evidence();
+        Path file = dir.resolve(donors + ".adce");
+        EvidenceWriter.write(file, evidence);
+        assertEquals(evidence, EvidenceReader.read(file));
+        Report report = Checker.check(evidence, rerun(worker));
+        for (Report.Ruling ruling : report.rulings())
+          assertEquals(
+              ruling.claim() instanceof Claim.Reproduces
+                  ? Report.Status.ACCEPTED
+                  : Report.Status.RELAXED_ONLY,
+              ruling.status(),
+              report::toString);
+        assertTrue(donors == 0 || report.toString().contains("WITHOUT PROOF"), report::toString);
+      }
+    }
+  }
+
+  @Test
+  void damagedFilesAreRefusedWithoutHarm(@TempDir Path dir) throws Exception {
+    Path file = dir.resolve("tax.adce");
+    try (Replayer worker = IsolatedCheckoutTest.worker()) {
+      EvidenceWriter.write(file, Searches.search(CheckoutCases.TAX, worker).evidence());
+    }
     byte[] valid = Files.readAllBytes(file);
     byte[] damaged = valid.clone();
     damaged[valid.length - 1] ^= 1;
-    byte[] future = valid.clone();
-    future[7] = 2;
+    byte[] old = valid.clone();
+    old[7] = 1;
     for (byte[] bytes :
         List.of(
             damaged,
-            future,
+            checksummed(old),
             Arrays.copyOf(valid, valid.length + 1),
             Arrays.copyOf(valid, valid.length - 1),
             Arrays.copyOf(valid, 80))) {
       Files.write(file, bytes);
-      assertThrows(IOException.class, () -> EvidenceFile.read(file));
+      assertThrows(IOException.class, () -> EvidenceReader.read(file));
     }
-  }
 
-  @Test
-  void changedPolicyAndSyntheticTrialsSurvive(@TempDir Path dir) throws Exception {
-    IsolatedCheckoutTest.Data data = IsolatedCheckoutTest.data(CheckoutCases.TAX);
-    try (Replayer worker = IsolatedCheckoutTest.worker()) {
-      IsolatedReplay replay = new IsolatedReplay(worker, CrossingPolicy.MATCH_RECORDED);
-      for (int count : List.of(0, 1)) {
-        Evidence evidence =
-            Evidence.search(
-                data.source(),
-                data.donors().subList(0, count),
-                tax(),
-                replay,
-                new Limits(8, 0, 0, 71));
-        assertEquals(
-            count == 0 ? Origin.INVENTED : Origin.OBSERVED_VALUE,
-            evidence.trials().get(1).origin());
-        assertEquals(Replay.Policy.MATCH_RECORDED, evidence.trials().get(1).observation().policy());
-        Path file = dir.resolve("synthetic" + count + ".adce");
-        EvidenceFile.write(file, evidence);
-        assertEquals(evidence, EvidenceFile.read(file));
+    // With a right checksum any byte may be wrong. The checker must answer, not crash.
+    Random random = new Random(71);
+    int read = 0;
+    int refused = 0;
+    for (int i = 0; i < 3_000; i++) {
+      byte[] bytes = valid.clone();
+      bytes[random.nextInt(bytes.length - 4)] = (byte) random.nextInt(4);
+      Files.write(file, checksummed(bytes));
+      try {
+        assertNotNull(Checker.check(EvidenceReader.read(file)).toString());
+        read++;
+      } catch (IOException expected) {
+        refused++;
       }
     }
+    System.out.println("one wrong byte: " + refused + " refused, " + read + " read and checked");
+    assertTrue(read > 300 && refused > 300);
+  }
+
+  private static byte[] checksummed(byte[] bytes) {
+    CRC32C crc = new CRC32C();
+    crc.update(bytes, 0, bytes.length - 4);
+    ByteBuffer.wrap(bytes).putInt(bytes.length - 4, (int) crc.getValue());
+    return bytes;
   }
 }

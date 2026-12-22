@@ -98,6 +98,46 @@ class GapTest {
       return hide(() -> Service.class.getDeclaredField("updated").get(this));
     }
 
+    int updaterFunction() {
+      return hide(() -> UPDATER.getAndUpdate(this, old -> "new"));
+    }
+
+    int arrayText() {
+      return hide(() -> Arrays.toString(handlers));
+    }
+
+    int joinedArray() {
+      return hide(() -> List.of(handlers));
+    }
+
+    int nestedArray() {
+      return hide(() -> Arrays.deepToString(new Object[] {"new", handlers}));
+    }
+
+    int arraysReadByStreams() {
+      return hide(
+          () -> List.of(this).stream().map(s -> s.handlers).flatMap(Arrays::stream).count());
+    }
+
+    int serialised() {
+      return hide(() -> serialise(this));
+    }
+
+    int serialisedInsideNewObjects() {
+      return hide(() -> serialise(new ArrayList<>(List.of("new", this))));
+    }
+
+    private static Object serialise(Object value) throws java.io.IOException {
+      new java.io.ObjectOutputStream(new java.io.ByteArrayOutputStream()).writeObject(value);
+      return value;
+    }
+
+    /** Neither the object nor what it leads to has anything to do with a gap. */
+    int harmless(int[] counts) throws java.io.IOException {
+      serialise(new ArrayList<>(List.of("new", counts)));
+      return Arrays.deepToString(new Object[] {counts, new Object[] {"new"}}).length();
+    }
+
     int recordHash() {
       return hide(() -> entry.hashCode());
     }
@@ -175,6 +215,12 @@ class GapTest {
     assertEquals("before/this.handlers[1]", touched(call("element", 1)));
   }
 
+  @Test
+  void jdkCodeMayReadWhatLeadsToNoGap() throws Exception {
+    assertInstanceOf(
+        Verdict.Reproduced.class, worker.replay(call("harmless", (Object) new int[] {1, 2})));
+  }
+
   @ParameterizedTest
   @CsvSource({
     "field, this.journal",
@@ -188,6 +234,13 @@ class GapTest {
     "container, this.listeners.elementData[1]",
     "updater, this.updated",
     "reflection, this.updated",
+    "updaterFunction, this.journal",
+    "arrayText, this.handlers[1]",
+    "joinedArray, this.handlers[1]",
+    "nestedArray, this.handlers[1]",
+    "arraysReadByStreams, this.handlers[1]",
+    "serialised, this.journal",
+    "serialisedInsideNewObjects, this.journal",
     "recordHash, this.entry.item",
     "recordEquals, this.entry.item",
   })
@@ -383,6 +436,23 @@ class GapTest {
     assertEquals(new Verdict.Reproduced(), worker.replay(capture(build, null, 40)));
   }
 
+  static final class Sizes {
+    static final Object LOCK = new Object();
+
+    static List<Integer> sizes(Object lock, List<?> list, Set<?> set, List<?> locks) {
+      return Arrays.asList(list.size(), set.size(), locks.size(), locks.indexOf(lock));
+    }
+  }
+
+  @Test
+  void oneElementIsNotTwo() throws Exception {
+    var sizes =
+        Sizes.class.getDeclaredMethod("sizes", Object.class, List.class, Set.class, List.class);
+    var call =
+        capture(sizes, null, Sizes.LOCK, List.of("a"), Set.of("a"), List.of("a", Sizes.LOCK));
+    assertEquals(new Verdict.Reproduced(), worker.replay(call));
+  }
+
   static final class Grown {
     static String keys(Map<String, Integer> map, Set<String> set) {
       map.remove("SKU-37");
@@ -405,5 +475,26 @@ class GapTest {
       }
       assertEquals(new Verdict.Reproduced(), worker.replay(capture(keys, null, map, set)));
     }
+  }
+
+  static final class Orders {
+    static String joined(Collection<String> items) {
+      return String.join(",", items);
+    }
+  }
+
+  @Test
+  void anOrderThatEveryJvmPicksForItselfIsNoDifference() throws Exception {
+    var joined = Orders.class.getDeclaredMethod("joined", Collection.class);
+    for (int i = 0; i < 12; i++) {
+      Set<String> items = i % 2 == 0 ? Set.of("a" + i, "b") : Set.of("a" + i, "b", "c", "d", "e");
+      var call = capture(joined, null, items);
+      var verdict = worker.replay(call);
+      assertFalse(verdict instanceof Verdict.Diverged, () -> "" + verdict);
+      var other = capture(joined, null, Set.of("x" + i, "y", "z", "u", "v", "w"));
+      if (worker.observe(new Neighbour(call, other.before())) instanceof Observation.Observed seen)
+        assertEquals(other.outcome(), seen.outcome());
+    }
+    assertEquals(new Verdict.Reproduced(), worker.replay(capture(joined, null, Set.of("one"))));
   }
 }

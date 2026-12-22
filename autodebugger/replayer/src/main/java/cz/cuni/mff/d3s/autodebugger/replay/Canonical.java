@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 
 /**
  * CanonicalForm without two things that say nothing about the program: why the recorder left an
@@ -26,6 +27,15 @@ final class Canonical {
         nodes.set(i, new HeapNode.Hashed(node.type(), sorted(hashed.entries(), nodes)));
     }
     return CanonicalForm.of(new Snapshot(nodes, graph.roots(), graph.statics()));
+  }
+
+  /** Whether this JVM is known to iterate a restored object as the recorded JVM did. */
+  static boolean keepsOrder(HeapNode node, Object restored, List<@Nullable Object> keys) {
+    if (node instanceof HeapNode.Hashed && immutable(node.type()))
+      return Containers.isOrdered(restored, keys);
+    // Its fields do not tell which of two elements comes first.
+    return !node.type().equals("java.util.ImmutableCollections$Set12")
+        || ((Set<?>) restored).size() < 2;
   }
 
   static boolean immutable(String type) {

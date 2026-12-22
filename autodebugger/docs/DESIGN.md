@@ -124,14 +124,50 @@ what was missing.
 - The name of a touched gap tells the recorder what to capture next time. So snapshots can start
   small and grow where needed.
 
-*Prior work.* ReCrash (ECOOP 2008) copies arguments to a limited depth and notes that deeper fields
-"contain values that are possibly incorrect"; test factoring (ASE 2005) raises a replay exception
-when mocks see unexpected calls. Both read in part. SCARPE (ICSM 2007) captures partial data and is
-the closest; **not read yet**, so nothing here may be called new.
+*Prior work.* **The core idea is not ours.** SCARPE (Joshi and Orso, ICSM 2007; technique, assumptions
+and related work read) states it: "we only need to capture the subsets of those objects that affect
+the computation", found "incrementally and on demand". It records object IDs, types and every scalar
+that the observed code reads across a boundary, so the log is complete for the recorded run by
+construction. A replay whose events do not match the log is reported and the user may stop or skip.
+It also numbers objects through a weak map, as we consider for origin tracing. ReCrash (ECOOP 2008,
+read in part) copies arguments to a limited depth and accepts that deeper fields may be "possibly
+incorrect". Test factoring (ASE 2005, read in part) raises a replay exception on unexpected calls.
+
+What differs, and may be claimed only after a wider search:
+
+- SCARPE instruments the program before it starts and replays the run that was recorded. We attach to
+  a running program and replay **changed** inputs, which may read what the original run never read. So
+  a gap must be found during the replay; it cannot be ruled out when recording.
+- A touched gap always ends the replay; there is no skipping. That an untouched one cannot matter is
+  to be proven for the model.
+- The touched place drives the next recording.
+
+Still to read: Clause and Orso, "A Technique for Enabling and Supporting Debugging of Field Failures"
+(ICSE 2007), which minimises captured failing executions; carving (Elbaum et al., FSE 2006).
 
 *Shared state.* In `warehouse`, other threads change the stock during a recorded call, so the state
 after differs although the outcome agrees. That stays `DIVERGED`. Whether a weaker, separately named
 verdict is worth having is open.
+
+## One minimal contrast is not an explanation
+
+First study with a realistic wrong answer (2026-12-22, `live/BILLING.md`): 20 wrong invoices recorded
+in a running program, judged against the fixed version and, separately, against a property. All 40
+searches ended in a one-minimal contrast that passed the independent rerun. **All 40 said the same
+thing: pay by card instead of cash.** That is true and minimal, and it only avoids the faulty branch.
+None pointed to the premature rounding of fractional amounts. Seed 1 is development data from now on.
+
+So "accepted" means *true*, not *helpful*, and the paper must measure the two separately. The next
+attempt looks for all separate contrasts of a call (hold the found places fixed, search again), which
+should give "cash **and** a fractional amount". It is evaluated on seeds 2 and 3 with a protocol
+committed beforehand.
+
+*Prior work.* Causal Testing (Johnson, Brun and Meliou, ICSE 2020) already returns a small set of
+minimally different executions without the fault, for unit tests in Java, and reports a study with 37
+developers. Alhazen (FSE 2020) learns the circumstances of a failure from generated inputs, and DDSet
+generalises a failing input; both work on grammars. Known from search summaries only: read all three
+before claiming anything. A set of contrasts is therefore not new as an idea. What may differ is the
+object graph of a live call as the input, and that every member is checked independently.
 
 ## Principles
 

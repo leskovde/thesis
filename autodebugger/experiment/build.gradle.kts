@@ -2,6 +2,7 @@ description = "Run recorded contrast experiments in an isolated replay worker"
 dependencies {
     "api"(project(":contrast"))
     "api"(project(":replayer"))
+    "api"(project(":evidence"))
     "implementation"(project(":trace-store"))
     "testImplementation"(testFixtures(project(":contrast")))
 }

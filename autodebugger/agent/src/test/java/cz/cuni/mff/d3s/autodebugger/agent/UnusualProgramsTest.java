@@ -15,6 +15,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Timeout;
@@ -23,7 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Cases that a recorder built for simple programs would get wrong. */
-@Timeout(60)
+@Timeout(300)
 class UnusualProgramsTest {
   private static final String ODD = "demo.target.Oddities";
   private static final Budgets AMPLE = new Budgets(20_000, 1_000_000, 100_000);
@@ -38,7 +40,13 @@ class UnusualProgramsTest {
   void unusualObjectsAndEndings(int version) throws Exception {
     Path trace = folder.resolve("trace.adbg");
     try (Target target =
-        Target.start(Target.java(version), VERIFY_ALL, folder, ":" + foreignByteBuddy(), ODD)) {
+        Target.start(
+            Target.java(version),
+            VERIFY_ALL,
+            folder,
+            ":" + foreignByteBuddy(),
+            ODD,
+            folder.toString())) {
       target.readLine();
       RecordingSession session =
           Recorder.attach(
@@ -53,6 +61,8 @@ class UnusualProgramsTest {
                       ODD + "#after",
                       ODD + "#failing",
                       ODD + "#reference",
+                      ODD + "#callback",
+                      ODD + "#line",
                       ODD + "#loopsAtOnce",
                       ODD + "#hang",
                       ODD + "#overflow",
@@ -63,6 +73,28 @@ class UnusualProgramsTest {
       assertEquals("done the application's own", target.ask("run"));
       SessionSummary summary = session.detach();
       assertEquals(List.of(), summary.notRestored());
+
+      // The budget allows an array that is larger than the trace file accepts.
+      Path second = folder.resolve("second.adbg");
+      RecordingSession large =
+          Recorder.attach(
+              target.pid(),
+              new RecorderConfig(
+                  second,
+                  RecorderEndToEndTest.patterns(ODD + "#huge"),
+                  new Budgets(1_000_000, 1_000_000, 100_000)));
+      assertEquals("done the application's own", target.ask("run"));
+      assertEquals(1, large.detach().droppedCalls());
+      List<TraceEvent.CallsDropped> dropped =
+          RecorderEndToEndTest.read(second).stream()
+              .filter(TraceEvent.CallsDropped.class::isInstance)
+              .map(TraceEvent.CallsDropped.class::cast)
+              .toList();
+      assertEquals(1, dropped.size());
+      assertEquals("huge", dropped.get(0).method().name());
+      assertTrue(
+          dropped.get(0).reason().startsWith("not writable: java.io.IOException"), "" + dropped);
+
       assertEquals("done the application's own", target.ask("run"));
       assertEquals("", target.errors().replaceAll("(?m)^(OpenJDK.*warning|WARNING).*\n?", ""));
     }
@@ -79,7 +111,7 @@ class UnusualProgramsTest {
     assertEquals(2, ((HeapNode.Hashed) saved.field("fixed").node()).entries().size());
     assertEquals(3, ((HeapNode.Hashed) saved.field("fixedSet").node()).entries().size());
     assertEquals("b", saved.field("tree").field("root").field("key").text());
-    assertTrue(saved.field("empty").node() instanceof HeapNode.StaticConstant);
+    assertEquals("java.util.Collections$EmptyList", saved.field("empty").node().type());
     assertEquals("2", saved.field("point").field("next").field("x").text());
     assertEquals("[[1, 2], null, [3]]", saved.field("nested").text());
     assertEquals(0xd800, saved.field("chars").at(1).bits());
@@ -133,6 +165,17 @@ class UnusualProgramsTest {
         View.root(((Outcome.Returned) reference.interactions().get(0).outcome()).result(), 0)
             .bits());
 
+    // Every call around a crossing gets it, except that replay answers the write as a whole, so
+    // what the application did inside it is not listed again.
+    CallRecord callback = only(calls, "callback");
+    assertEquals(List.of("write", "nanoTime"), crossings(callback));
+    List<CallRecord> lines = named(calls, "line");
+    assertEquals(2, lines.size());
+    for (CallRecord line : lines) {
+      assertEquals(callback.id(), line.parent().orElseThrow());
+      assertEquals(List.of("nanoTime"), crossings(line));
+    }
+
     List<CallRecord> late =
         calls.stream().filter(call -> call.method().className().equals(ODD + "$Late")).toList();
     assertEquals(2, late.size());
@@ -142,9 +185,45 @@ class UnusualProgramsTest {
 
     CallRecord hang = only(calls, "hang");
     assertEquals(new Outcome.Unfinished(), hang.outcome());
-    assertEquals(
-        List.of("accept"), hang.interactions().stream().map(each -> each.method().name()).toList());
+    assertEquals(List.of("accept"), crossings(hang));
     assertEquals(new Outcome.Unfinished(), hang.interactions().get(0).outcome());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {17, 21})
+  void constantsOfTheJdkThatCanChangeAreDeclared(int version) throws Exception {
+    Path trace = folder.resolve("trace.adbg");
+    String program = "demo.target.Shared";
+    try (Target target = Target.start(Target.java(version), List.of(), folder, "", program)) {
+      target.readLine();
+      RecordingSession session =
+          Recorder.attach(
+              target.pid(),
+              new RecorderConfig(trace, RecorderEndToEndTest.patterns(program + "#hold"), AMPLE));
+      assertEquals("done", target.ask("run"));
+      session.detach();
+    }
+    Map<String, String> held = new TreeMap<>();
+    for (CallRecord call : calls(trace)) {
+      HeapNode node = View.root(call.before(), 2).node();
+      assertEquals(node instanceof HeapNode.StaticConstant, call.isComplete());
+      held.put(
+          View.root(call.before(), 1).text(),
+          node instanceof HeapNode.Opaque opaque ? opaque.reason() : "named");
+    }
+    String replaced = " was replaced by the program";
+    assertEquals(
+        Map.of(
+            "common pool", "shared by the whole JVM, with state of its own",
+            "in", "standard input that was read ahead is not recorded",
+            "out", "named",
+            "err", "named",
+            "replaced out", "System.out" + replaced,
+            "wrapped err", "System.err" + replaced,
+            "runtime", "named",
+            "files", "named",
+            "random", "named"),
+        held);
   }
 
   @ParameterizedTest
@@ -179,7 +258,7 @@ class UnusualProgramsTest {
               "next",
               "close",
               "close"),
-          total.interactions().stream().map(each -> each.method().name()).toList());
+          crossings(total));
       assertEquals(
           List.of("10", "20"),
           total.interactions().stream()
@@ -217,6 +296,10 @@ class UnusualProgramsTest {
 
   private static List<CallRecord> calls(Path trace) {
     return RecorderEndToEndTest.calls(RecorderEndToEndTest.read(trace));
+  }
+
+  private static List<String> crossings(CallRecord call) {
+    return call.interactions().stream().map(each -> each.method().name()).toList();
   }
 
   private static String answer(Interaction crossing) {

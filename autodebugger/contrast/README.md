@@ -148,10 +148,9 @@ supply a plan. Neighbours never insert or delete a static entry point.
 
 ## Portable transcripts
 
-[ADCE v1](../experiment/README.md#portable-evidence) records the source, same-method
-recording, declarative judgement, limits, ordered trials and claims. Use its origin table
-to determine the plan and replay context. Plan order for independent implementations is
-as follows.
+[Evidence](../evidence/README.md) states edits in full, as `Difference.place` gives them, so
+checking a claim does not need this algorithm. It is described here for those who want to
+repeat a search. Plan order is as follows.
 
 1. Canonicalise both snapshots. Pair positional roots first, then static fields by
    qualified name. Expand compatible node pairs in breadth-first discovery order.

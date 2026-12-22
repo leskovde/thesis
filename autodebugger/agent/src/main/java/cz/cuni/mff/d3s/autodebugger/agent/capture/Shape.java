@@ -48,6 +48,7 @@ final class Shape {
           "java.lang.reflect.AccessibleObject",
           "java.lang.reflect.Proxy",
           "java.security.Provider",
+          "java.util.concurrent.ForkJoinPool",
           "java.util.zip.Deflater",
           "java.util.zip.Inflater",
           "jdk.internal.reflect.ConstantPool");
@@ -92,13 +93,15 @@ final class Shape {
   /** All static fields of the class and its supertypes, except compiler-made ones. */
   final Slot[] statics;
 
-  /**
-   * Final static fields that hold objects: those among {@link #statics} and those of enclosing
-   * classes, because a constant is often an instance of a class nested in its holder.
-   */
+  /** Those of {@link #statics} that are final and hold objects. The replayer uses the same. */
   final Slot[] constants;
 
   final boolean isPlatform;
+
+  /**
+   * Its state changes by itself or is hidden in the JVM, so even a constant does not say it all.
+   */
+  final boolean isMachinery;
 
   /** Whether a static-final field names the object completely, so its contents are not needed. */
   final boolean isNamedByConstant;
@@ -109,6 +112,7 @@ final class Shape {
     this.reason = reason;
     this.lossKind = lossKind;
     this.isPlatform = isPlatform(type);
+    this.isMachinery = false;
     this.fields = new Slot[0];
     this.statics = new Slot[0];
     this.constants = new Slot[0];
@@ -119,6 +123,7 @@ final class Shape {
   private Shape(Class<?> type, Set<String> names) {
     this.name = type.getName();
     this.isPlatform = isPlatform(type);
+    this.isMachinery = !Collections.disjoint(names, MACHINERY);
     List<Slot> instance = new ArrayList<>();
     List<Slot> fixed = new ArrayList<>();
     List<Slot> all = new ArrayList<>();
@@ -135,17 +140,6 @@ final class Shape {
           if (Modifier.isFinal(modifiers) && slot.isReference()) {
             fixed.add(slot);
           }
-        }
-      }
-    }
-    for (Class<?> outer : enclosing(type)) {
-      for (Field field : outer.getDeclaredFields()) {
-        int modifiers = field.getModifiers();
-        if (Modifier.isStatic(modifiers)
-            && Modifier.isFinal(modifiers)
-            && !field.isSynthetic()
-            && !field.getType().isPrimitive()) {
-          fixed.add(Memory.slot(field));
         }
       }
     }
@@ -244,32 +238,6 @@ final class Shape {
       addInterfaces(c, all);
     }
     return all;
-  }
-
-  /** The classes around a nested class, found by name and without loading application classes. */
-  private static List<Class<?>> enclosing(Class<?> type) {
-    List<Class<?>> found = new ArrayList<>();
-    if (type.isHidden()) {
-      return found;
-    }
-    String name = type.getName();
-    ClassLoader loader = type.getClassLoader();
-    for (int at = name.lastIndexOf('$'); at > 0; at = name.lastIndexOf('$', at - 1)) {
-      Class<?> outer = null;
-      if (!isPlatform(type) && loader != null) {
-        outer = Memory.loaded(loader, name.substring(0, at));
-      } else {
-        try {
-          outer = Class.forName(name.substring(0, at), false, loader);
-        } catch (ClassNotFoundException notNested) {
-          // The dollar sign was part of the name.
-        }
-      }
-      if (outer != null) {
-        found.add(outer);
-      }
-    }
-    return found;
   }
 
   private static void addInterfaces(Class<?> type, Set<Class<?>> all) {

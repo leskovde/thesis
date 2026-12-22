@@ -70,7 +70,15 @@ final class Invocation {
     Snapshot after = end.capture(types, roots, statics);
     if (end.unsupported() >= 0)
       return unsupported(new Places(after, "after").of(end.unsupported()), policy);
-    return new Observation.Observed(actual, after, policy, restore.untouched());
+    var seen = new Observation.Observed(actual, after, policy, restore.untouched());
+    // The order may have decided the result, unless the result is the recorded one.
+    if (restore.reordered().isPresent()
+        && !(before.equals(call.before())
+            && Compare.judge(call, seen) instanceof Verdict.Reproduced))
+      return new Observation.NotComparable(
+          "Every JVM iterates this collection in an order of its own: " + restore.reordered().get(),
+          policy);
+    return seen;
   }
 
   /** The replay made something, such as a lambda, that cannot be compared with anything. */

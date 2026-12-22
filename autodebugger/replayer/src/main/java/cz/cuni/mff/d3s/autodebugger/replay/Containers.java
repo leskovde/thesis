@@ -49,7 +49,7 @@ final class Containers {
     return empty;
   }
 
-  private static boolean isOrdered(Object container, List<@Nullable Object> keys) {
+  static boolean isOrdered(Object container, List<@Nullable Object> keys) {
     // Not through keySet or entrySet: maps keep those views, and this one's fields are copied.
     List<@Nullable Object> actual = new ArrayList<>();
     if (container instanceof Map<?, ?> map) map.forEach((key, value) -> actual.add(key));
