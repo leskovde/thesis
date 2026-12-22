@@ -69,7 +69,7 @@ So `allAccepted()` counts `WITH_GAPS` only if the trials were run again. The sta
 printed with the number of gaps, because it rests on more than `ACCEPTED` does:
 
 - **The replayer must notice every use of a gap** and then answer `NotComparable`. The checker cannot
-  tell whether it did. Today's replayer refuses every state with a gap, so a rerun confirms no such claim.
+  tell whether it did. The replayer's tests try many ways to hide a read, which is testing and no proof.
 - The outcome and the state after are compared as snapshots, so without what unsaved objects hold. A
   judgement sees no more than that either.
 - The proof is about objects that could not be saved. It covers neither missing static fields nor JDK

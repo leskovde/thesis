@@ -230,9 +230,12 @@ little.
 **What can be proven, and what cannot.**
 
 1. *Limit.* Two programs that go wrong on the same states cannot be told apart by any experiment that
-   only sees "right" or "wrong". So a condition that is exact is all that such experiments can give, and
-   the flips of a single call give strictly less. More needs other information: values inside the call,
-   earlier calls, or the code.
+   only sees "right" or "wrong", however it chooses the next one (proven in Bend,
+   `same_wrong_states_same_output`). So a condition that is exact is all that such experiments can give.
+   The flips of a single call can give less: a counterexample shows two programs that agree on every
+   combination of a fixed set of edits and still differ on another order. More needs other information:
+   values inside the call, earlier calls, or the code. Our tool also sees the result and the state
+   after, and the law does not speak about that.
 2. *Bound.* If a condition, chosen without looking at them, agrees with n calls drawn at random, then
    with 95 % confidence it is wrong on at most about 3/n of such calls: 0.125 % for n = 2,400. Up to a
    constant no method can promise more from n calls. This is textbook statistics, not a contribution.
