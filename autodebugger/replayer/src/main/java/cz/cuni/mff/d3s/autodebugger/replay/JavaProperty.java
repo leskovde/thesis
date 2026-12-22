@@ -6,6 +6,7 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.*;
 import java.security.*;
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 
 /** A locally trusted entry point. The child checks the bytes it actually defines. */
 public record JavaProperty(MethodRef method, String sha256) {
@@ -35,7 +36,14 @@ public record JavaProperty(MethodRef method, String sha256) {
       MethodType.methodType(
           boolean.class, Object[].class, Object.class, Throwable.class, Object[].class);
 
-  Observation invoke(CallRecord call, ApplicationLoader loader)
+  private static final MethodType RELATION =
+      FULL.appendParameterTypes(Object.class, Throwable.class, Object[].class);
+
+  public boolean isRelation() {
+    return method.descriptor().equals(RELATION.descriptorString());
+  }
+
+  Observation invoke(CallRecord call, ApplicationLoader loader, @Nullable Observation proposed)
       throws ReflectiveOperationException {
     Class<?> owner = loader.define(method.className(), this);
     MethodType type = MethodType.fromMethodDescriptorString(method.descriptor(), loader);
@@ -49,7 +57,23 @@ public record JavaProperty(MethodRef method, String sha256) {
     Object[] before = values(restore, call.before(), "before");
     Object[] result = values(restore, Compare.state(call.outcome()), "outcome");
     Object[] args;
-    if (type.equals(FULL)) {
+    if (proposed != null) {
+      if (!type.equals(RELATION) || !(proposed instanceof Observation.Observed next))
+        throw new IllegalArgumentException("Expected two behaviours and a seven-argument relation");
+      boolean threw = call.outcome() instanceof Outcome.Threw;
+      boolean failed = next.outcome() instanceof Outcome.Threw;
+      Object[] second = values(restore, Compare.state(next.outcome()), "new/outcome");
+      args =
+          new Object[] {
+            before,
+            threw || result.length == 0 ? null : result[0],
+            threw ? result[0] : null,
+            values(restore, call.after(), "after"),
+            failed || second.length == 0 ? null : second[0],
+            failed ? second[0] : null,
+            values(restore, next.after(), "new/after")
+          };
+    } else if (type.equals(FULL)) {
       boolean threw = call.outcome() instanceof Outcome.Threw;
       args =
           new Object[] {

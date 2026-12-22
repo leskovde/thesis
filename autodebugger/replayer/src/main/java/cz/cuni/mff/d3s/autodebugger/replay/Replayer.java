@@ -86,8 +86,18 @@ public final class Replayer implements AutoCloseable {
     }
   }
 
+  /** Evaluate one predicate over the same input and two independent behaviours. */
+  public Observation relation(
+      CallRecord original, Observation.Observed proposed, JavaProperty predicate) {
+    if (proposed.policy() != CrossingPolicy.STRICT)
+      throw new IllegalArgumentException("Expected strict replay");
+    return measure(
+            original, null, CrossingPolicy.STRICT, Objects.requireNonNull(predicate), proposed)
+        .observation();
+  }
+
   public Execution measure(CallRecord call) {
-    return measure(call, null, CrossingPolicy.STRICT, null);
+    return measure(call, null, CrossingPolicy.STRICT, null, null);
   }
 
   private Observation execute(
@@ -95,14 +105,15 @@ public final class Replayer implements AutoCloseable {
       @Nullable Snapshot changed,
       CrossingPolicy policy,
       @Nullable JavaProperty property) {
-    return measure(call, changed, policy, property).observation();
+    return measure(call, changed, policy, property, null).observation();
   }
 
   private synchronized Execution measure(
       CallRecord call,
       @Nullable Snapshot changed,
       CrossingPolicy policy,
-      @Nullable JavaProperty property) {
+      @Nullable JavaProperty property,
+      Observation.@Nullable Observed proposed) {
     if (closed) throw new IllegalStateException("Closed replayer");
     Optional<String> refusal = Losses.refusal(call);
     if (refusal.isPresent()) return new Execution(refusal.get(), policy);
@@ -113,7 +124,8 @@ public final class Replayer implements AutoCloseable {
       if (first) process = start();
       Process worker = Objects.requireNonNull(process);
       Future<Execution> response =
-          io.submit(() -> exchange(worker, first, payload, replacement, policy, property));
+          io.submit(
+              () -> exchange(worker, first, payload, replacement, policy, property, proposed));
       return response.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException e) {
       stop();
@@ -178,7 +190,8 @@ public final class Replayer implements AutoCloseable {
       byte[] payload,
       byte @Nullable [] replacement,
       CrossingPolicy policy,
-      @Nullable JavaProperty property)
+      @Nullable JavaProperty property,
+      Observation.@Nullable Observed proposed)
       throws IOException {
     DataOutputStream out = new DataOutputStream(worker.getOutputStream());
     if (first) {
@@ -205,6 +218,8 @@ public final class Replayer implements AutoCloseable {
       out.writeUTF(property.method().name());
       out.writeUTF(property.method().descriptor());
       out.writeUTF(property.sha256());
+      out.writeBoolean(proposed != null);
+      if (proposed != null) Protocol.reply(out, proposed);
     }
     out.flush();
     var in = new DataInputStream(worker.getInputStream());

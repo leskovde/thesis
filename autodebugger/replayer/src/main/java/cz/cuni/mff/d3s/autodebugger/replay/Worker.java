@@ -43,10 +43,14 @@ public final class Worker {
               ? new JavaProperty(
                   new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()), in.readUTF())
               : null;
+      Observation proposed =
+          property != null && in.readBoolean() ? Protocol.receive(in, policy) : null;
       BitSet entered = new BitSet();
       FutureTask<Observation> task =
           new FutureTask<>(
-              () -> observe(urls, boundary, watched, entered, call, before, policy, property));
+              () ->
+                  observe(
+                      urls, boundary, watched, entered, call, before, policy, property, proposed));
       new Thread(null, task, "replay", 0, false).start();
       Protocol.reply(out, guard.check(task.get()));
       out.writeInt(entered.cardinality());
@@ -63,7 +67,8 @@ public final class Worker {
       CallRecord call,
       Snapshot before,
       CrossingPolicy policy,
-      @Nullable JavaProperty property) {
+      @Nullable JavaProperty property,
+      @Nullable Observation proposed) {
     Properties properties = System.getProperties();
     Locale locale = Locale.getDefault();
     TimeZone zone = TimeZone.getDefault();
@@ -92,7 +97,7 @@ public final class Worker {
               watched,
               entered)) {
         Thread.currentThread().setContextClassLoader(loader);
-        return run(call, before, loader, policy, property);
+        return run(call, before, loader, policy, property, proposed);
       }
     } catch (Throwable failure) {
       return new Observation.NotComparable(failure.toString(), policy);
@@ -108,12 +113,13 @@ public final class Worker {
       Snapshot before,
       ApplicationLoader loader,
       CrossingPolicy policy,
-      @Nullable JavaProperty property)
+      @Nullable JavaProperty property,
+      @Nullable Observation proposed)
       throws ReflectiveOperationException {
     try {
       return property == null
           ? Invocation.run(call, before, loader, policy)
-          : property.invoke(call, loader);
+          : property.invoke(call, loader, proposed);
     } catch (Throwable failure) {
       // Whatever went wrong after a gap was read, the gap is the reason.
       if (loader.gaps.touched().isEmpty()) throw failure;

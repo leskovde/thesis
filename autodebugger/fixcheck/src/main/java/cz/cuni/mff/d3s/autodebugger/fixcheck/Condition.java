@@ -65,7 +65,10 @@ public final class Condition {
   }
 
   public static Result judge(CallRecord execution, JavaProperty predicate, Replayer worker) {
-    var result = worker.property(execution, predicate);
+    return answer(worker.property(execution, predicate));
+  }
+
+  public static Result answer(Observation result) {
     if (result instanceof Observation.NotComparable failure)
       return new Result(Answer.NO_ANSWER, failure.reason());
     var outcome = ((Observation.Observed) result).outcome();
