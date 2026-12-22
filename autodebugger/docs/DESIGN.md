@@ -149,6 +149,26 @@ Still to read: Clause and Orso, "A Technique for Enabling and Supporting Debuggi
 after differs although the outcome agrees. That stays `DIVERGED`. Whether a weaker, separately named
 verdict is worth having is open.
 
+## One minimal contrast is not an explanation
+
+First study with a realistic wrong answer (2026-12-22, `live/BILLING.md`): 20 wrong invoices recorded
+in a running program, judged against the fixed version and, separately, against a property. All 40
+searches ended in a one-minimal contrast that passed the independent rerun. **All 40 said the same
+thing: pay by card instead of cash.** That is true and minimal, and it only avoids the faulty branch.
+None pointed to the premature rounding of fractional amounts. Seed 1 is development data from now on.
+
+So "accepted" means *true*, not *helpful*, and the paper must measure the two separately. The next
+attempt looks for all separate contrasts of a call (hold the found places fixed, search again), which
+should give "cash **and** a fractional amount". It is evaluated on seeds 2 and 3 with a protocol
+committed beforehand.
+
+*Prior work.* Causal Testing (Johnson, Brun and Meliou, ICSE 2020) already returns a small set of
+minimally different executions without the fault, for unit tests in Java, and reports a study with 37
+developers. Alhazen (FSE 2020) learns the circumstances of a failure from generated inputs, and DDSet
+generalises a failing input; both work on grammars. Known from search summaries only: read all three
+before claiming anything. A set of contrasts is therefore not new as an idea. What may differ is the
+object graph of a live call as the input, and that every member is checked independently.
+
 ## Principles
 
 - **No silent loss.** Missing information is a value (`Loss`, `CallsDropped`, `ProbeFailed`,
