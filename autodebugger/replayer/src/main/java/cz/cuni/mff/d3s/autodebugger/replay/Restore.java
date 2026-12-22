@@ -8,6 +8,11 @@ import org.jspecify.annotations.Nullable;
 final class Restore {
   private final ClassLoader loader;
   private final Memory memory;
+  private final FieldLayouts layouts = new FieldLayouts();
+
+  ReflectiveCapture capture() {
+    return new ReflectiveCapture(layouts);
+  }
 
   Restore(ClassLoader loader) throws ReflectiveOperationException {
     this.loader = loader;
@@ -40,7 +45,7 @@ final class Restore {
     }
   }
 
-  private List<Field> layout(HeapNode.Instance instance) throws ReflectiveOperationException {
+  List<Field> layout(HeapNode.Instance instance) throws ReflectiveOperationException {
     Class<?> owner = type(instance.type());
     if (owner.isHidden()
         || owner.isArray()
@@ -49,18 +54,7 @@ final class Restore {
         || owner == Class.class
         || ReflectiveCapture.hashed(owner))
       throw new IllegalArgumentException("Unsupported instance " + owner);
-    List<Field> fields = ReflectiveCapture.fields(owner);
-    if (fields.size() != instance.fields().size())
-      throw new IllegalArgumentException("Changed field count in " + owner);
-    for (int i = 0; i < fields.size(); i++) {
-      Field f = fields.get(i);
-      HeapNode.Field expected = instance.fields().get(i);
-      if (!f.getDeclaringClass().getName().equals(expected.declaringClass())
-          || !f.getName().equals(expected.name())
-          || !compatible(f.getType(), expected.value()))
-        throw new IllegalArgumentException("Changed field layout at " + f);
-    }
-    return fields;
+    return layouts.validate(owner, instance);
   }
 
   static boolean compatible(Class<?> type, Value value) {
@@ -82,7 +76,7 @@ final class Restore {
       // Writing a platform field could leak state into the next replay.
       if (owner.getClassLoader() != loader
           || !Modifier.isStatic(field.getModifiers())
-          || Modifier.isFinal(field.getModifiers())
+          || (Modifier.isFinal(field.getModifiers()) && field.getType().isPrimitive())
           || !compatible(field.getType(), entry.value())
           || !seen.add(field))
         throw new IllegalArgumentException("Unrestorable static field " + field);
@@ -100,7 +94,17 @@ final class Restore {
     Snapshot graph = CanonicalForm.of(snapshot);
     List<HeapNode> nodes = graph.nodes();
     Object[] objects = new Object[nodes.size()];
-    for (int i = 0; i < nodes.size(); i++) objects[i] = allocate(nodes.get(i));
+    BitSet bound =
+        new FinalReferences(nodes, objects).bind(statics, graph.statics(), loader, layouts);
+    for (int i = 0; i < nodes.size(); i++) {
+      if (!bound.get(i)) objects[i] = allocate(nodes.get(i));
+      else if (nodes.get(i) instanceof HeapNode.Hashed) {
+        if (!ReflectiveCapture.hashed(objects[i].getClass()))
+          throw new IllegalArgumentException("Unsupported final container");
+        if (objects[i] instanceof Map<?, ?> map) map.clear();
+        else ((Set<?>) objects[i]).clear();
+      }
+    }
     for (int i = 0; i < nodes.size(); i++) {
       HeapNode node = nodes.get(i);
       if (node instanceof HeapNode.Array array) {
@@ -108,12 +112,19 @@ final class Restore {
           Array.set(objects[i], j, resolve(array.elements().get(j), objects));
       } else if (node instanceof HeapNode.Instance instance) {
         List<Field> fields = layout(instance);
-        for (int j = 0; j < fields.size(); j++)
-          memory.set(objects[i], fields.get(j), resolve(instance.fields().get(j).value(), objects));
+        // Never patch interned platform objects or overwrite a folded final field.
+        // The before-state check verifies the fields we leave alone.
+        if (bound.get(i) && objects[i].getClass().getClassLoader() != loader) continue;
+        for (int j = 0; j < fields.size(); j++) {
+          Field field = fields.get(j);
+          if (!bound.get(i) || !Modifier.isFinal(field.getModifiers()))
+            memory.set(objects[i], field, resolve(instance.fields().get(j).value(), objects));
+        }
       }
     }
     for (int i = 0; i < statics.size(); i++)
-      statics.get(i).set(null, resolve(graph.statics().get(i).value(), objects));
+      if (!Modifier.isFinal(statics.get(i).getModifiers()))
+        statics.get(i).set(null, resolve(graph.statics().get(i).value(), objects));
     // Keys must see populated fields. Nested containers usually occur later in BFS order.
     for (int i = nodes.size() - 1; i >= 0; i--) {
       if (nodes.get(i) instanceof HeapNode.Hashed hashed) insert(objects[i], hashed, objects);
@@ -123,7 +134,7 @@ final class Restore {
     return result;
   }
 
-  // Only fresh empty JDK containers allocated below reach here. No typed views escape.
+  // Only empty containers of the supported exact JDK classes reach here. No typed views escape.
   @SuppressWarnings("unchecked")
   private static void insert(Object target, HeapNode.Hashed hashed, Object[] objects) {
     for (var e : hashed.entries()) {
@@ -148,6 +159,9 @@ final class Restore {
     Object value = field.get(null);
     if (value == null || !value.getClass().getName().equals(node.type()))
       throw new IllegalArgumentException("Changed constant type " + field);
+    if (!ConstantNames.identifies(field, value)
+        || value instanceof java.util.concurrent.ForkJoinPool)
+      throw new IllegalArgumentException("Missing mutable constant state " + field);
     return value;
   }
 

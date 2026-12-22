@@ -13,6 +13,33 @@ final class Memory {
     unsafe = api.getMethod("getUnsafe").invoke(null);
   }
 
+  // An implemented interface may still be uninitialized. Field.get would run its initializer.
+  // Standalone captures also run in test JVMs without an open jdk.internal.misc package.
+  private static final class Initialization {
+    static final Object UNSAFE;
+    static final Method PENDING;
+
+    static {
+      try {
+        Class<?> type = Class.forName("sun.misc.Unsafe");
+        Field field = type.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        UNSAFE = field.get(null);
+        PENDING = type.getMethod("shouldBeInitialized", Class.class);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Cannot check class initialization", e);
+      }
+    }
+  }
+
+  static boolean initialized(Class<?> type) {
+    try {
+      return !(boolean) Initialization.PENDING.invoke(Initialization.UNSAFE, type);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("Cannot check initialization of " + type, e);
+    }
+  }
+
   Object allocate(Class<?> type) throws ReflectiveOperationException {
     return api.getMethod("allocateInstance", Class.class).invoke(unsafe, type);
   }

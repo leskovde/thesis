@@ -62,9 +62,18 @@ For format 2, the worker initializes the target and declaring classes before wri
 any named static fields. It restores them from the same object table as the receiver
 and arguments, and recaptures those fields in the same graph walk before and after
 the call. Paths use binary class names, e.g. `after/static shop.Shop.cache[3].value`.
-Missing, duplicate, non-static, final or platform fields and inconsistent field lists
-across the recording and neighbour yield NOT_COMPARABLE. Only named fields are restored.
-Other application statics retain their fresh initial values.
+Final application fields are bound to the object that class initialization created, and that
+object is refilled in place. The reference itself is never rewritten, so a value the JIT has
+already folded stays correct. Refilling follows final members of application objects, keeps
+aliases and cycles, and requires equal array lengths. Final primitives, final objects of another
+type, missing, duplicate, non-static or platform fields, and inconsistent field lists across the
+recording and neighbour yield NOT_COMPARABLE. Only named fields are restored. Other application
+statics retain their fresh initial values.
+
+An object held by a static final field is reduced to its name only if the holder belongs to the
+platform, or it is stateless, a logger or an empty array. Otherwise its contents are captured, as
+in the recorder, so a replay cannot miss a change to it. The common ForkJoinPool is refused,
+because its name would hide its mutable parallelism.
 
 ## Crossing coverage
 
@@ -110,10 +119,11 @@ clocks are outside this isolation model. Use OS isolation for untrusted programs
 ## State and comparison
 
 ReflectiveCapture traverses by identity in breadth-first order. Declarations distinguish
-primitives from boxed objects. Fields are sorted by declaring binary name then field name.
+primitives from boxed objects. Fields follow declaration order, as in the recorder.
+Recordings that sort them by declaring binary name then field name are also
+accepted, one order per type and replay.
 Throwable omits stackTrace, backtrace and depth, retaining message, cause, suppressed
-exceptions and subclass state. Objects in static final fields of encountered classes
-can retain sentinel identity. For a common recorder implementation, extract
+exceptions and subclass state. For a common recorder implementation, extract
 ReflectiveCapture and Scalars into a JDK-only module depending on trace-model, and
 give the recorder a budget and loss adapter for inaccessible or unsupported objects.
 Recordings in the tests is only an invocation harness.
