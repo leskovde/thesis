@@ -20,13 +20,21 @@ public final class ReflectiveCapture {
   }
 
   private final FieldLayouts layouts;
+  private final @Nullable Gaps gaps;
+  private int unsupported = -1;
 
   ReflectiveCapture() {
-    this(new FieldLayouts());
+    this(new FieldLayouts(), null);
   }
 
-  ReflectiveCapture(FieldLayouts layouts) {
+  ReflectiveCapture(FieldLayouts layouts, @Nullable Gaps gaps) {
     this.layouts = layouts;
+    this.gaps = gaps;
+  }
+
+  /** The first object that is no recorded gap and still cannot be captured, or -1. */
+  int unsupported() {
+    return unsupported;
   }
 
   Object object(int node) {
@@ -50,7 +58,14 @@ public final class ReflectiveCapture {
     for (int i = 0; i < types.length; i++) values.add(value(types[i], roots[i]));
     for (Field f : statics) hold(f, value(f.getType(), f.get(null)));
     List<HeapNode> nodes = new ArrayList<>();
-    for (int i = 0; i < objects.size(); i++) nodes.add(node(objects.get(i)));
+    for (int i = 0; i < objects.size(); i++) {
+      HeapNode node = known(objects.get(i));
+      if (node == null) {
+        node = node(objects.get(i));
+        if (unsupported < 0 && node instanceof HeapNode.Opaque) unsupported = i;
+      }
+      nodes.add(node);
+    }
     return new Snapshot(nodes, values, List.copyOf(held.values()));
   }
 
@@ -108,11 +123,39 @@ public final class ReflectiveCapture {
   }
 
   static boolean hashed(Class<?> type) {
-    return type == HashMap.class
+    return Canonical.immutable(type.getName())
+        || type == HashMap.class
         || type == LinkedHashMap.class
         || type == HashSet.class
         || type == LinkedHashSet.class
         || type == java.util.concurrent.ConcurrentHashMap.class;
+  }
+
+  /** An unread gap still is what was recorded. Its stand-in has no content to look at. */
+  private @Nullable HeapNode known(Object object) throws IllegalAccessException {
+    Gaps.Known known = gaps == null ? null : gaps.known(object);
+    if (known == null) return null;
+    List<Value> held = new ArrayList<>();
+    for (Value value : Snapshot.references(known.node()))
+      held.add(
+          value instanceof Value.Ref ref
+              ? value(Object.class, known.objects().get(ref.node()))
+              : value);
+    if (known.node() instanceof HeapNode.Instance instance) {
+      List<HeapNode.Field> fields = new ArrayList<>();
+      for (int i = 0; i < held.size(); i++) {
+        HeapNode.Field field = instance.fields().get(i);
+        fields.add(new HeapNode.Field(field.declaringClass(), field.name(), held.get(i)));
+      }
+      return new HeapNode.Instance(instance.type(), fields);
+    }
+    if (known.node() instanceof HeapNode.Hashed hashed) {
+      List<HeapNode.Entry> entries = new ArrayList<>();
+      for (int i = 0; i < held.size(); i += 2)
+        entries.add(new HeapNode.Entry(held.get(i), held.get(i + 1)));
+      return new HeapNode.Hashed(hashed.type(), entries);
+    }
+    return known.node();
   }
 
   private HeapNode node(Object o) throws IllegalAccessException {

@@ -33,7 +33,9 @@ final class ConstantNames {
   void scan(Class<?> type) throws IllegalAccessException {
     if (type.isArray() || type == Class.class || type == String.class || scanned.contains(type))
       return;
-    for (Class<?> owner : hierarchy(type)) {
+    Set<Class<?>> owners = hierarchy(type);
+    owners.addAll(enclosing(type));
+    for (Class<?> owner : owners) {
       if (!scanned.add(owner) || !Memory.initialized(owner)) continue;
       for (Field field : owner.getDeclaredFields()) {
         int flags = field.getModifiers();
@@ -60,13 +62,30 @@ final class ConstantNames {
     ClassLoader loader = field.getDeclaringClass().getClassLoader();
     if (loader == null || loader == ClassLoader.getPlatformClassLoader()) return true;
     if (value.getClass().isArray()) return Array.getLength(value) == 0;
-    boolean stateless = true;
-    for (Class<?> owner : hierarchy(value.getClass())) {
-      if (LOGGERS.contains(owner.getName())) return true;
+    if (isLogger(value.getClass())) return true;
+    for (Class<?> owner : hierarchy(value.getClass()))
       for (Field f : owner.getDeclaredFields())
-        if (!Modifier.isStatic(f.getModifiers())) stateless = false;
+        if (!Modifier.isStatic(f.getModifiers())) return false;
+    return true;
+  }
+
+  static boolean isLogger(Class<?> type) {
+    return hierarchy(type).stream().anyMatch(owner -> LOGGERS.contains(owner.getName()));
+  }
+
+  /** A constant is often an instance of a class nested in its holder. */
+  private static List<Class<?>> enclosing(Class<?> type) {
+    List<Class<?>> found = new ArrayList<>();
+    String name = type.getName();
+    if (type.isHidden()) return found;
+    for (int at = name.lastIndexOf('$'); at > 0; at = name.lastIndexOf('$', at - 1)) {
+      try {
+        found.add(Class.forName(name.substring(0, at), false, type.getClassLoader()));
+      } catch (ClassNotFoundException notNested) {
+        // The dollar sign was part of the name.
+      }
     }
-    return stateless;
+    return found;
   }
 
   private static Set<Class<?>> hierarchy(Class<?> type) {

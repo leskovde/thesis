@@ -37,9 +37,9 @@ public final class Replayer implements AutoCloseable {
   public Verdict replay(CallRecord call) {
     Observation result = observe(call);
     if (result instanceof Observation.NotComparable failure)
-      return new Verdict.NotComparable(failure.reason());
+      return new Verdict.NotComparable(failure.reason(), failure.gap());
     Observation.Observed actual = (Observation.Observed) result;
-    return Compare.judge(call, actual.outcome(), actual.after());
+    return Compare.judge(call, actual);
   }
 
   public Observation observe(CallRecord call) {
@@ -57,9 +57,8 @@ public final class Replayer implements AutoCloseable {
   private synchronized Observation execute(
       CallRecord call, @Nullable Snapshot changed, CrossingPolicy policy) {
     if (closed) throw new IllegalStateException("Closed replayer");
-    if (!call.isComplete()) return new Observation.NotComparable("Incomplete recording", policy);
-    if (changed != null && !changed.isComplete())
-      return new Observation.NotComparable("Opaque neighbour", policy);
+    Optional<String> refusal = Losses.refusal(call);
+    if (refusal.isPresent()) return new Observation.NotComparable(refusal.get(), policy);
     try {
       byte[] payload = EventCodec.encode(new TraceEvent.CallRecorded(call));
       byte @Nullable [] replacement = changed == null ? null : EventCodec.encodeSnapshot(changed);
@@ -108,6 +107,7 @@ public final class Replayer implements AutoCloseable {
             "java.util",
             "java.util.concurrent",
             "java.util.concurrent.atomic",
+            "java.util.concurrent.locks",
             "java.math",
             "java.time",
             "java.time.zone",
@@ -115,7 +115,9 @@ public final class Replayer implements AutoCloseable {
             "java.io",
             "java.net",
             "java.nio.file",
-            "java.nio")) command.add("--add-opens=java.base/" + pkg + "=ALL-UNNAMED");
+            "java.nio",
+            "sun.nio.ch",
+            "sun.nio.cs")) command.add("--add-opens=java.base/" + pkg + "=ALL-UNNAMED");
     command.add("-cp");
     command.add(cp.toString());
     command.add(Worker.class.getName());

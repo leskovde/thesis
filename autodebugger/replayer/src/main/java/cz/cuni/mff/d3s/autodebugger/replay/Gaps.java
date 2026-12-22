@@ -1,0 +1,131 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
+import java.util.*;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The gaps of one replay, and the calls that {@link GapReads} weaves into application code to
+ * notice when one is read.
+ *
+ * <p>A gap has an identity and nothing else. The first read decides the replay, whatever the
+ * application does with the error.
+ */
+public final class Gaps {
+  /**
+   * @param node what the recorder knew. Nobody can have changed it, so the state after shows it too
+   * @param objects what the node's references mean
+   */
+  record Known(HeapNode node, List<Object> objects, Gap gap) {}
+
+  // A worker runs one replay at a time.
+  private static volatile @Nullable Gaps current;
+
+  private volatile IdentityHashMap<Object, Known> unread = new IdentityHashMap<>();
+  // Not gaps themselves, but JDK code that is given one of these can read a gap in it.
+  private volatile IdentityHashMap<Object, Gap> holders = new IdentityHashMap<>();
+  private volatile @Nullable GapTouched first;
+  private volatile @Nullable Gap touched;
+  final StaticReads statics;
+
+  Gaps(ClassLoader application) {
+    statics = new StaticReads(application, this);
+    current = this;
+  }
+
+  void add(IdentityHashMap<Object, Known> more, IdentityHashMap<Object, Gap> holding) {
+    // Copy, because threads of the JDK's pools may be reading.
+    IdentityHashMap<Object, Known> all = new IdentityHashMap<>(unread);
+    all.putAll(more);
+    unread = all;
+    IdentityHashMap<Object, Gap> held = new IdentityHashMap<>(holders);
+    held.putAll(holding);
+    holders = held;
+  }
+
+  @Nullable Known known(Object object) {
+    return unread.get(object);
+  }
+
+  synchronized GapTouched touch(Gap gap, String reason) {
+    GapTouched failure = first;
+    if (failure == null) {
+      failure = new GapTouched(reason + " " + gap.path());
+      first = failure;
+      touched = gap;
+    }
+    return failure;
+  }
+
+  Optional<Gap> touched() {
+    return Optional.ofNullable(touched);
+  }
+
+  String reason() {
+    GapTouched failure = first;
+    return failure == null ? "" : String.valueOf(failure.getMessage());
+  }
+
+  void verify() {
+    GapTouched failure = first;
+    if (failure != null) throw failure;
+  }
+
+  /** Application code has just got hold of this reference. */
+  public static void loaded(@Nullable Object value) {
+    Gaps gaps = current;
+    if (value == null || gaps == null || gaps.unread.isEmpty()) return;
+    Known known = gaps.unread.get(value);
+    if (known != null) throw gaps.touch(known.gap, "Read a gap in the recording:");
+  }
+
+  /** Application code is about to give this reference to JDK code. */
+  public static void passed(@Nullable Object value) {
+    if (value instanceof Object[]) compared(value);
+  }
+
+  /** Generated code is about to read every component of this record. */
+  public static void compared(@Nullable Object value) {
+    Gaps gaps = current;
+    if (value == null || gaps == null || gaps.holders.isEmpty()) return;
+    Gap gap = gaps.holders.get(value);
+    if (gap != null) throw gaps.touch(gap, "Gave JDK code a gap in the recording:");
+  }
+
+  /** Application code has just read a static field, known by its number. */
+  public static void readStatic(int site) {
+    Gaps gaps = current;
+    if (gaps != null) gaps.statics.read(site);
+  }
+
+  public static void wroteStatic(int site) {
+    Gaps gaps = current;
+    if (gaps != null) gaps.statics.wrote(site);
+  }
+
+  /** Application code is about to read a field by reflection. */
+  public static void reflected(java.lang.reflect.Field field) {
+    Gaps gaps = current;
+    if (gaps != null) gaps.statics.reflected(field);
+  }
+
+  /** Stands in for {@link java.lang.invoke.MethodHandles.Lookup#findStaticVarHandle}. */
+  public static java.lang.invoke.VarHandle findStaticVarHandle(
+      java.lang.invoke.MethodHandles.Lookup lookup, Class<?> owner, String name, Class<?> type)
+      throws ReflectiveOperationException {
+    var handle = lookup.findStaticVarHandle(owner, name, type);
+    Gaps gaps = current;
+    if (gaps != null) gaps.statics.named(owner, name, type);
+    return handle;
+  }
+
+  public static void enteredInitializer() {
+    Gaps gaps = current;
+    if (gaps != null) gaps.statics.initializers.incrementAndGet();
+  }
+
+  public static void leftInitializer() {
+    Gaps gaps = current;
+    if (gaps != null) gaps.statics.initializers.decrementAndGet();
+  }
+}

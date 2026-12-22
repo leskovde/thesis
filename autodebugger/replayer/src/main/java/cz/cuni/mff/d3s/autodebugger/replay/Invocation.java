@@ -29,18 +29,21 @@ final class Invocation {
     List<Field> statics = restore.staticFields(before);
     if (!statics.equals(restore.staticFields(call.after()))
         || !statics.equals(restore.staticFields(call.before())))
-      throw new IllegalArgumentException("Static roots changed");
+      throw new IllegalArgumentException("Static roots changed: " + statics);
     if (!statics.isEmpty()) Class.forName(owner.getName(), true, loader);
-    Object[] roots = restore.roots(before, statics);
+    Object[] roots = restore.before(before, statics, types);
     if ((roots[0] == null) != (method.isConstructor() || Modifier.isStatic(target.getModifiers())))
       throw new IllegalArgumentException("Invalid receiver");
     if (roots[0] != null && Catalogue.resolve(method, roots[0].getClass()) != null)
       throw new IllegalArgumentException("Target implements a boundary " + method);
-    if (!CanonicalForm.equivalent(
-        before, restore.capture().knowing(owner).capture(types, roots, statics)))
-      throw new IllegalArgumentException("Cannot reconstruct before");
+    loader.gaps.verify();
+    Snapshot rebuilt = restore.capture().knowing(owner).capture(types, roots, statics);
+    if (!Canonical.equivalent(before, rebuilt))
+      throw new IllegalArgumentException(
+          "Cannot reconstruct " + Compare.difference("before", before, rebuilt).path());
     Object[] args = Arrays.copyOfRange(roots, 1, roots.length);
     Outcome actual;
+    ReflectiveCapture ending = restore.capture().knowing(owner);
     Crossings crossings = loader.crossings();
     crossings.begin();
     try {
@@ -50,17 +53,29 @@ final class Invocation {
         result = null;
       } else result = ((Method) target).invoke(roots[0], args);
       crossings.end();
-      actual = restore.capture().knowing(owner).result(type.returnType(), result);
+      loader.gaps.verify();
+      actual = ending.result(type.returnType(), result);
     } catch (InvocationTargetException error) {
       crossings.end();
+      loader.gaps.verify();
       Throwable cause = Objects.requireNonNull(error.getCause());
       if (cause instanceof LinkageError || cause instanceof VirtualMachineError)
         throw new IllegalArgumentException("JVM or linkage failure", cause);
-      actual = restore.capture().knowing(owner).failure(cause);
+      actual = ending.failure(cause);
     }
     crossings.verify();
-    return new Observation.Observed(
-        actual, restore.capture().knowing(owner).capture(types, roots, statics), policy);
+    if (ending.unsupported() >= 0)
+      return unsupported(new Places(actual, "outcome").of(ending.unsupported()), policy);
+    ReflectiveCapture end = restore.capture().knowing(owner);
+    Snapshot after = end.capture(types, roots, statics);
+    if (end.unsupported() >= 0)
+      return unsupported(new Places(after, "after").of(end.unsupported()), policy);
+    return new Observation.Observed(actual, after, policy, restore.untouched());
+  }
+
+  /** The replay made something, such as a lambda, that cannot be compared with anything. */
+  private static Observation unsupported(String path, CrossingPolicy policy) {
+    return new Observation.NotComparable("Cannot compare " + path, policy);
   }
 
   private static Executable target(Class<?> owner, MethodRef ref, MethodType type)

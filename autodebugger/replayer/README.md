@@ -21,8 +21,8 @@ Observation strict = worker.observe(neighbour);
 Observation experiment = worker.observe(neighbour, CrossingPolicy.MATCH_RECORDED);
 ```
 
-An Observation is either Observed(outcome, after, policy) or NotComparable(reason,
-policy). The worker returns actual values, including thrown exceptions. Only
+An Observation is either Observed(outcome, after, policy, gaps) or NotComparable(reason,
+policy, gap). The worker returns actual values, including thrown exceptions. Only
 `replay(CallRecord)` compares a strict observation with its recording and returns
 a Verdict. Neighbour keeps the original recording and the changed input separate.
 Pass changed inputs through that type. A fabricated CallRecord has no provenance
@@ -65,10 +65,84 @@ the call. Paths use binary class names, e.g. `after/static shop.Shop.cache[3].va
 Final application fields are bound to the object that class initialization created, and that
 object is refilled in place. The reference itself is never rewritten, so a value the JIT has
 already folded stays correct. Refilling follows final members of application objects, keeps
-aliases and cycles, and requires equal array lengths. Final primitives, final objects of another
-type, missing, duplicate, non-static or platform fields, and inconsistent field lists across the
-recording and neighbour yield NOT_COMPARABLE. Only named fields are restored. Other application
-statics retain their fresh initial values.
+aliases and cycles, and requires equal array lengths. Final objects of another type, missing,
+duplicate, non-static or platform fields, and inconsistent field lists across the recording and
+neighbour yield NOT_COMPARABLE. A final primitive must already have the recorded value. Other
+application statics have their fresh initial values, which the next section keeps the replay from
+mistaking for recorded ones.
+
+## Gaps
+
+A gap is a place whose content the record does not have: an unsaved (opaque) object, or an
+application static that is not listed. A replay starts with gaps and ends as NOT_COMPARABLE when
+application code reads one. The verdict has the place as a typed `Gap`, with the path the recorder
+uses in its losses, e.g. `before/this.stock.journal`. The error is an `Error` and the first read is
+remembered, so no catch block hides it. A replay that reads no gap reports in `Untouched` how many
+objects were missing and names the first 20. Unread statics are not counted, because nobody knows
+them.
+
+Losses that lead to an opaque object do not refuse a record. All others do: recorder errors, missing
+crossings, unreadable settings, and objects saved incompletely, such as an enum with mutable fields.
+
+**An unsaved object** gets a stand-in: an unconstructed instance of its class or, for a lambda,
+whose class exists only in the recorded JVM, a proxy for the interfaces of the places that hold it.
+Identity and aliasing work, and the JIT compiler sees no value of an impossible type. These count as
+reads:
+
+* loading its reference with getfield, getstatic or aaload, or getting it from a JDK method
+* the first use of an argument of the replayed method, which includes capturing it in a lambda
+* entering one of its methods, which JDK code may do
+* giving JDK code an array that holds it, or running the equals, hashCode or toString that the
+  compiler generates for a record that holds it
+* a crossing whose record has a gap in the arguments, the answer or the state after
+
+Loading is already a read because afterwards nothing distinguishes a harmless use from a harmful one
+without checking every instruction. So these end a replay that could have continued, never the other
+way round: passing a gap along, comparing it with `==`, `instanceof`. `instanceof` would be safe for
+a stand-in of the recorded class, but not for a proxy, and almost always a use follows. A null check
+directly after the load reads nothing: the record says that there is an object.
+
+No check runs inside JDK code. A JDK object that leads to an unsaved object through JDK objects,
+arrays or fields that a JDK superclass declares is therefore a gap itself, and so is a JDK object
+that this JVM does not let us rebuild. The place names the unsaved object behind it. An array in an
+application field is not a gap: its other elements can be read.
+
+**An application static** outside the record may be read if
+
+* the replayed call wrote it before,
+* it is being read by the initialiser of its own class, or
+* it is final and everything reachable from it is immutable: primitives, strings, enums and records
+  with only such fields, `java.time` values, `List.of`, lambdas with such captures. A non-empty array
+  is mutable, even if nobody changes it.
+
+A final value is safe only if a fresh JVM computes the same one. An initialiser that reads something
+that is not constant (even a recorded field: who knows what it held back then) taints its class, and
+reading a tainted class's constants counts like reading a mutable field. A crossing in an
+initialiser, such as reading the clock, ends the replay. `Field.get`, `findStaticVarHandle` and
+`unreflectVarHandle` count as reads of the static they name.
+
+In the state after, an unread gap equals the gap at the same place in the recording. If only one side
+has a gap there and the other an object of the same type, nobody can say whether they differ:
+NOT_COMPARABLE with the place. If the types differ, or one is null, it is a difference. The parts of
+an unread JDK object that the recorder did save must still equal those in the recording.
+
+### What can still fool it
+
+* Initialisers that read what neither the catalogue nor the ambient settings cover: identity hash
+  codes, JVM properties such as `java.vendor`, thread names, the order of `Set.of`. Whether
+  assertions are on is such a value, too.
+* The level of a logger. Loggers are known by name only.
+* Mutable fields of an enum constant reached by `valueOf` or `values` of the JDK, without a static
+  read or a snapshot that shows it.
+* JDK code that reads private fields by itself (serialisation) and `sun.misc.Unsafe`.
+* An array with a gap given to a method that an application class inherits from the JDK. Calls are
+  recognised by the class they name.
+* Two gaps of one type that swap places. Snapshots do not say which is which.
+* An application static that the call writes and the record does not list. Nothing compares it.
+* An initialiser that first runs during the replay may change recorded state that it changed long
+  before the call in the recorded JVM.
+* The table size of a hash container is guessed from its order of iteration. A key added during the
+  replay can iterate elsewhere than in the recorded JVM.
 
 An object held by a static final field is reduced to its name only if the holder belongs to the
 platform, or it is stateless, a logger or an empty array. Otherwise its contents are captured, as
@@ -136,16 +210,21 @@ The child opens these java.base packages to unnamed modules via --add-opens
 Memory uses jdk.internal.misc.Unsafe reflectively for constructor-free allocation
 and writes to validated record components. Other fields use reflection. Only the
 target constructor itself is invoked when replaying a constructor. Array slots and
-fields are wired after allocation, then JDK hash maps and sets are filled by
-insertion. The rebuilt before-state must compare equal before execution. Differences
+fields are wired after allocation, then JDK hash maps and sets take their contents from new
+ones, whose table size is chosen so that they iterate in the recorded order. The rebuilt before-state must compare equal before execution. Differences
 in hash iteration order can prevent comparison. The model omits container options
 such as access order, declared reference field types and identity across separate
 snapshots. A hidden lambda in a field has no portable class name or factory in the
-model and yields NOT_COMPARABLE. Lambdas created within the replay can execute.
+model and is a gap. Lambdas created within the replay can execute, but a state after or an
+outcome that holds one yields NOT_COMPARABLE.
+
+`Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
+without it, and the worker fixes its own, so replays repeat. Until the recorder saves the two
+values (`ImmutableCollections.SALT32L` and `REVERSE`), a method that iterates over one can diverge.
 
 REPRODUCED requires both equivalent outcomes and equivalent after graphs using
 CanonicalForm. Differences use breadth-first paths, including alias and cycle changes.
-Losses, opaque objects, incomplete interactions, layout errors and timeouts yield
+Losses that are not gaps, gaps that were read, incomplete interactions, layout errors and timeouts yield
 NOT_COMPARABLE.
 
 ## Measurement

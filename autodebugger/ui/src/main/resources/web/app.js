@@ -152,7 +152,7 @@ function actions(call) {
       const v = await api('replay', {id: call.id}, true)
       feedback.replaceChildren(v.tag === 'NotComparable' ? warn('Not comparable · ' + v.reason)
         : v.tag === 'Diverged' ? warn('Diverged · first difference at ' + v.path)
-        : el('strong', 'Reproduced · outcome and state after match.'))
+        : el('strong', 'Reproduced · outcome and state after match.', v.gaps?.count ? ` Not recorded and not needed (${v.gaps.count}): ${v.gaps.places.join(', ')}` : ''))
     } catch (e) { feedback.replaceChildren(warn(e.message)) }
     finally { replay.disabled = false }
   })

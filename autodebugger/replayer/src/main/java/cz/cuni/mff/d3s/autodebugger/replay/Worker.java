@@ -19,6 +19,7 @@ public final class Worker {
     System.setIn(InputStream.nullInputStream());
     System.setOut(new PrintStream(OutputStream.nullOutputStream()));
     EffectGuard guard = EffectGuard.install();
+    Memory.fixIterationOrder();
     Set<MethodRef> boundary = new HashSet<>();
     for (int i = in.readInt(); i > 0; i--)
       boundary.add(new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()));
@@ -65,9 +66,9 @@ public final class Worker {
           || JdkCalls.adapts(call.method()))
         return new Observation.NotComparable("Target is itself a crossing", policy);
       try (ApplicationLoader loader =
-          new ApplicationLoader(urls, methods, call.interactions(), policy)) {
+          new ApplicationLoader(urls, call.method(), methods, call.interactions(), policy)) {
         Thread.currentThread().setContextClassLoader(loader);
-        return Invocation.run(call, before, loader, policy);
+        return run(call, before, loader, policy);
       }
     } catch (Throwable failure) {
       return new Observation.NotComparable(failure.toString(), policy);
@@ -75,6 +76,18 @@ public final class Worker {
       System.setProperties(properties);
       Locale.setDefault(locale);
       TimeZone.setDefault(zone);
+    }
+  }
+
+  private static Observation run(
+      CallRecord call, Snapshot before, ApplicationLoader loader, CrossingPolicy policy)
+      throws ReflectiveOperationException {
+    try {
+      return Invocation.run(call, before, loader, policy);
+    } catch (Throwable failure) {
+      // Whatever went wrong after a gap was read, the gap is the reason.
+      if (loader.gaps.touched().isEmpty()) throw failure;
+      return new Observation.NotComparable(loader.gaps.reason(), policy, loader.gaps.touched());
     }
   }
 }
