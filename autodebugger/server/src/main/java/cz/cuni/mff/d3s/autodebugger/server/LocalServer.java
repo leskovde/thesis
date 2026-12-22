@@ -3,6 +3,7 @@ package cz.cuni.mff.d3s.autodebugger.server;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.sun.net.httpserver.*;
+import cz.cuni.mff.d3s.autodebugger.agent.MethodPattern;
 import java.io.*;
 import java.net.*;
 import java.nio.file.Path;
@@ -31,14 +32,15 @@ public final class LocalServer implements AutoCloseable {
   private final String base = "/" + secret() + "/";
   private final String cookie = "session=" + secret();
   private final AtomicBoolean redeemed = new AtomicBoolean();
-  private final Optional<Experiments> experiments;
+  private volatile Optional<Experiments> experiments;
   private final Live live;
 
-  public LocalServer(
-      Optional<Experiments> experiments, Optional<Recorder> recorder, Optional<Path> output)
-      throws IOException {
+  /**
+   * @param recordings the folder for recordings made from the browser
+   */
+  public LocalServer(Optional<Experiments> experiments, Path recordings) throws IOException {
     this.experiments = experiments;
-    live = new Live(recorder, output);
+    live = new Live(recordings);
     server =
         HttpServer.create(
             new InetSocketAddress(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), 0), 16);
@@ -63,7 +65,7 @@ public final class LocalServer implements AutoCloseable {
   public void close() throws IOException {
     server.stop(0);
     pool.shutdownNow();
-    live.detach();
+    live.close();
   }
 
   private void handle(HttpExchange x) throws IOException {
@@ -121,7 +123,7 @@ public final class LocalServer implements AutoCloseable {
     if (route.startsWith("api/")) {
       String action = route.substring(4);
       boolean write =
-          Set.of("attach", "start", "stop", "detach", "replay", "explain").contains(action);
+          Set.of("record", "add", "remove", "finish", "replay", "explain").contains(action);
       if (write ? !post : !get) {
         error(x, 405, "Wrong HTTP method");
         return;
@@ -162,21 +164,42 @@ public final class LocalServer implements AutoCloseable {
           case "call", "replay" -> Set.of("id");
           case "compare" -> Set.of("id", "other");
           case "explain" -> Set.of("id", "like");
-          case "attach" -> Set.of("pid");
-          case "start" -> Set.of("methods");
+          case "methods" -> Set.of("pid", "text");
+          case "record" -> Set.of("pid", "patterns");
+          case "add", "remove" -> Set.of("patterns");
           default -> Set.of();
         };
     if (!allowed.containsAll(p.keySet()))
       throw new IllegalArgumentException("Unexpected parameter");
-    if (action.equals("live")) return live.state();
-    if (Set.of("attach", "start", "stop", "detach").contains(action)) return live.change(action, p);
+    String pid = p.getOrDefault("pid", "");
+    switch (action) {
+      case "live":
+        return live.state();
+      case "methods":
+        return live.methods(pid, p.getOrDefault("text", ""));
+      case "record":
+        return live.record(pid, patterns(p));
+      case "add":
+        return live.add(patterns(p));
+      case "remove":
+        return live.remove(patterns(p));
+      case "finish":
+        var finished = live.finish();
+        experiments =
+            Optional.of(
+                new Experiments(new Session(finished.trace()), finished.classPath(), Set.of()));
+        return Map.of("trace", finished.trace().toString(), "problems", finished.problems());
+      default:
+        break;
+    }
+    var open = experiments;
     if (action.equals("session"))
       return Map.of(
           "coverage",
-          experiments.map(e -> e.session().coverage()),
+          open.map(e -> e.session().coverage()),
           "replay",
-          experiments.map(e -> !e.classpath().isEmpty()).orElse(false));
-    var runner = experiments.orElseThrow(() -> new IllegalArgumentException("No trace selected"));
+          open.map(e -> !e.classpath().isEmpty()).orElse(false));
+    var runner = open.orElseThrow(() -> new IllegalArgumentException("No trace selected"));
     Session session = runner.session();
     if (action.equals("calls"))
       return session.page(
@@ -220,6 +243,17 @@ public final class LocalServer implements AutoCloseable {
                       : OptionalLong.empty()));
       default -> throw new IllegalArgumentException("Unknown API route");
     };
+  }
+
+  private static List<MethodPattern> patterns(Map<String, String> p) {
+    var patterns =
+        p.getOrDefault("patterns", "")
+            .lines()
+            .filter(line -> !line.isBlank())
+            .map(line -> MethodPattern.parse(line.strip()))
+            .toList();
+    if (patterns.isEmpty()) throw new IllegalArgumentException("Name at least one method");
+    return patterns;
   }
 
   private static void error(HttpExchange x, int code, @Nullable String message) throws IOException {

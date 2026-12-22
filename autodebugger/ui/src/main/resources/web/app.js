@@ -249,63 +249,98 @@ function explanation(call, report, like) {
   return section
 }
 
+// Which program and methods the user is choosing. Kept while moving between screens.
+let choice = null
+const patternOf = m => m.className + '#' + m.name + m.descriptor
+
 function live(state) {
   const section = el('section', el('h1', 'Live'))
-  if (!state.available)
-    return section.append(warn('No recorder is installed with this copy of Auto-Debugger, so it cannot attach to a running program. Recorded traces work as usual.')), section
   const feedback = el('div')
   feedback.setAttribute('role', 'alert')
-  const act = (action, params) => async event => {
+  const act = (action, params = () => ({}), then = render) => async event => {
     event.target.disabled = true
-    try { await api(action, params ? params() : {}, true); render() }
+    feedback.replaceChildren()
+    try { await then(await api(action, params(), true)) }
     catch (e) { feedback.replaceChildren(warn(e.message)); event.target.disabled = false }
   }
-  if (!state.pid) {
-    section.append(note('Attaching runs recording code inside the chosen program. Attach only to programs you are allowed to inspect.'),
-      state.destination ? line('Recording to', el('code', state.destination)) : warn('Restart with --record-to <file> to choose where the recording goes.'))
+  if (state.pid) return recording(state, section, feedback, act)
+  if (!choice || !state.machines.some(m => m.pid === choice.pid)) {
+    choice = null
     const body = el('tbody')
     for (const m of state.machines)
       body.append(el('tr', el('td', m.pid), el('td', el('code', m.name || 'unnamed')),
-        el('td', button('Attach', act('attach', () => ({pid: m.pid})), !state.destination))))
-    section.append(feedback, state.machines.length
+        el('td', button('Choose methods', () => { choice = {...m, patterns: new Set()}; render() }))))
+    section.append(note('Choose a running Java program. It keeps running and does not need a restart.'), state.machines.length
       ? el('table', el('thead', el('tr', ...['PID', 'Program', ''].map(t => el('th', t)))), body)
       : note('No other Java programs found for this user.'), button('Refresh', render))
     return section
   }
-  const recording = state.selected.length > 0
-  section.append(line('Attached to', el('strong', 'PID ' + state.pid),
-    styled('strong', recording ? 'recording' : '', recording ? 'Recording ' + state.selected.length + ' methods' : 'Not recording'),
-    button('Detach', act('detach'))), feedback)
-  const chosen = new Set(state.selected)
-  const search = input('search', 'Class or method')
-  const list = styled('div', 'methods')
-  const start = button('Start recording', act('start', () => ({methods: [...chosen].join(',')})))
+  const chosen = el('div')
+  const start = styled('button', 'primary', 'Start recording')
+  start.onclick = act('record', () => ({pid: choice.pid, patterns: [...choice.patterns].join('\n')}), () => { choice = null; return render() })
   function show() {
-    const wanted = search.value.toLowerCase()
-    const found = state.methods.map((m, i) => [method(m), i]).filter(([name]) => name.toLowerCase().includes(wanted))
-    list.replaceChildren(...found.slice(0, 200).map(([name, i]) => {
-      const box = input('method', '')
-      box.type = 'checkbox'
-      box.checked = chosen.has(i)
-      box.disabled = recording
-      box.onchange = () => { if (box.checked) chosen.add(i); else chosen.delete(i); show.count() }
-      return el('label', box, el('code', name))
-    }), found.length > 200 ? note((found.length - 200) + ' more. Narrow the filter to see them.') : found.length ? '' : note('No matching methods.'))
+    start.disabled = !choice.patterns.size
+    chosen.replaceChildren(...[...choice.patterns].map(p =>
+      line(button('Remove', () => { choice.patterns.delete(p); show() }), el('code', p))))
   }
-  show.count = () => {
-    start.disabled = recording || !chosen.size
-    start.textContent = chosen.size ? 'Start recording ' + chosen.size + ' methods' : 'Start recording'
-  }
-  search.oninput = show
   show()
-  show.count()
-  section.append(line(el('label', 'Methods', search), start, button('Stop recording', act('stop'), !recording)), list)
+  section.append(line('Program', el('strong', 'PID ' + choice.pid), el('code', choice.name),
+      button('Choose another program', () => { choice = null; render() })),
+    note('Recording runs inside the chosen program and saves the values its methods see. Record only programs you are allowed to inspect.'),
+    feedback, heading('Methods to record'), chosen, line(start),
+    finder(choice.pid, p => { choice.patterns.add(p); show() }))
+  return section
+}
+
+function finder(pid, add) {
+  const search = input('search', 'Class or method, or a pattern such as shop.Cart#*')
+  search.size = 50
+  const found = el('div')
+  let latest = 0
+  async function look() {
+    const mine = ++latest
+    try {
+      const {total, methods} = await api('methods', {pid, text: search.value.trim()})
+      if (mine !== latest) return
+      found.replaceChildren(...methods.map(m => line(button('Add', () => add(patternOf(m))), el('code', method(m)))),
+        total > methods.length ? note(number(total - methods.length) + ' more. Narrow the search to see them.')
+          : total ? '' : note('Nothing in the class path matches. A pattern still works for classes loaded in other ways.'))
+    } catch (e) { if (mine === latest) found.replaceChildren(warn(e.message)) }
+  }
+  search.oninput = look
+  look()
+  const typed = button('Add as pattern', () => {
+    if (/^[^#\s]+#[^#\s]+$/.test(search.value.trim())) add(search.value.trim())
+    else found.replaceChildren(warn('Write a pattern as class#method. * stands for any characters.'))
+  })
+  return el('div', heading('Find methods'), line(el('label', 'Search', search), typed), found)
+}
+
+function recording(state, section, feedback, act) {
+  const finish = styled('button', 'primary', 'Finish and open recording')
+  finish.onclick = act('finish', undefined, async finished => {
+    session = undefined
+    picked.clear()
+    offset = 0
+    if (finished.problems.length) {
+      sessionBar((session = await api('session')).coverage)
+      section.replaceChildren(el('h1', 'Recording finished with problems'), ...finished.problems.map(p => warn(p)), link('Open recording', 'calls'))
+    } else location.hash = 'calls'
+  })
+  section.append(line(styled('strong', 'recording', 'Recording PID ' + state.pid), 'to', el('code', state.trace), finish), feedback)
+  if (state.failed.length) section.append(warn(el('strong', 'Not recorded'),
+    ...state.failed.map(f => el('div', el('code', method(f.method)), ' · ', f.reason))))
+  if (state.waiting.length) section.append(note('Waiting for a class to load: ' + state.waiting.join(', ')))
+  section.append(heading('Recorded methods'), ...state.installed.map(m =>
+    line(button('Remove', act('remove', () => ({patterns: patternOf(m)}))), el('code', method(m)))))
+  if (!state.installed.length) section.append(note('None yet.'))
+  section.append(finder(state.pid, p => api('add', {patterns: p}, true).then(render, e => feedback.replaceChildren(warn(e.message)))))
   return section
 }
 
 const screens = {
   calls: async () => {
-    if (!session.coverage) return el('section', el('h1', 'Calls'), note('No trace is open. Start with: autodebugger ui <trace>'))
+    if (!session.coverage) return el('section', el('h1', 'Calls'), note('No recording is open. Record a running program under ', link('Live', 'live'), ', or start with: autodebugger ui <trace>'))
     return listing(await api('calls', {...filters, offset, limit: size}))
   },
   call: async id => detail(await api('call', {id})),

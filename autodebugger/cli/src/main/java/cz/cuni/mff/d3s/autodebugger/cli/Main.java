@@ -227,14 +227,14 @@ public final class Main {
   int ui(
       @Parameters(index = "0", arity = "0..1") @Nullable Path trace,
       @Mixin Execution options,
-      @Option(names = "--record-to") @Nullable Path output,
+      @Option(names = "--recordings", description = "Folder for new recordings (default: here)")
+          @Nullable Path recordings,
       @Option(names = "--no-open") boolean noOpen)
       throws Exception {
     var server =
         new LocalServer(
             trace == null ? Optional.empty() : Optional.of(options.on(new Session(trace))),
-            ServiceLoader.load(Recorder.class).findFirst(),
-            Optional.ofNullable(output));
+            recordings == null ? Path.of("") : recordings);
     Runtime.getRuntime()
         .addShutdownHook(
             new Thread(

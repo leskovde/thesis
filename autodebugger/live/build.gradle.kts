@@ -4,6 +4,7 @@ dependencies {
     "testImplementation"(project(":agent"))
     "testImplementation"(project(":replayer"))
     "testImplementation"(project(":scenarios"))
+    "testImplementation"(project(":server"))
     "testImplementation"(project(":trace-store"))
 }
 
