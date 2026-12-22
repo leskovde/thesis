@@ -179,26 +179,12 @@ public final class ContrastSearch {
 
   private Trial run(
       CallRecord context, Origin origin, OptionalLong donor, List<Edit> edits, Snapshot before) {
-    CallRecord changed =
-        new CallRecord(
-            context.id(),
-            context.parent(),
-            context.method(),
-            context.threadId(),
-            context.threadName(),
-            context.startNanos(),
-            context.durationNanos(),
-            context.caller(),
-            context.ambient(),
-            before,
-            context.interactions(),
-            context.outcome(),
-            context.after(),
-            context.losses());
-    Replay.Result observation = replay.run(changed);
+    boolean baseline = origin == Origin.BASELINE || origin == Origin.CONTROL;
+    Replay.Result observation = baseline ? replay.run(context) : replay.run(context, before);
     Verdict verdict = Verdict.NOT_COMPARABLE;
-    if (observation instanceof Replay.Observed observed && Donors.complete(observed.outcome()))
-      verdict = target.judge(before, observed.outcome());
+    if ((!baseline || observation.policy() == Replay.Policy.STRICT)
+        && observation instanceof Replay.Observed observed
+        && Donors.complete(observed.outcome())) verdict = target.judge(before, observed.outcome());
     Trial trial = new Trial(origin, donor, edits, before, observation, verdict);
     trials.add(trial);
     return trial;
