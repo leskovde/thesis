@@ -53,6 +53,26 @@ public final class Difference {
     return base;
   }
 
+  // Canonical source node and original slot, independent of which alias led to it.
+  // Distinguish several insertions at one boundary by their donor position.
+  record Site(int owner, int slot, int insertion) {}
+
+  List<Site> sites() {
+    List<Site> result = new ArrayList<>();
+    int ordinal = 0;
+    for (Patch p : patches) {
+      if (p.removed() == 0 && !(p.edit() instanceof Edit.Text)) {
+        if (!result.isEmpty()) {
+          Site previous = result.get(result.size() - 1);
+          if (previous.owner() != p.owner() || previous.slot() != p.offset()) ordinal = 0;
+        }
+        ordinal++;
+      } else ordinal = 0;
+      result.add(new Site(p.owner(), p.offset(), ordinal));
+    }
+    return List.copyOf(result);
+  }
+
   public Place place(int index) {
     Patch patch = patches.get(index);
     List<Value> slots = Graph.slots(base, patch.owner());
