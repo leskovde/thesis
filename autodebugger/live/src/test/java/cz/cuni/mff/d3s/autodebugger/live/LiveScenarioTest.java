@@ -166,11 +166,11 @@ class LiveScenarioTest {
       case LIBRARY -> {
         allReproduced(verdicts, "assess");
         // Both work on a connection, which the replayer stands in for. Its state stays a gap.
-        for (String method : List.of("lend", "giveBack")) {
-          List<Verdict> all = verdicts.getOrDefault(method, List.of());
-          assertFalse(all.isEmpty(), method);
-          all.forEach(each -> assertInstanceOf(Verdict.Reproduced.class, each, method));
-        }
+        List<Verdict> lent = verdicts.getOrDefault("lend", List.of());
+        assertFalse(lent.isEmpty());
+        lent.forEach(each -> assertInstanceOf(Verdict.Reproduced.class, each));
+        // Then it asks a lambda for the fine.
+        onlyMissing(verdicts.getOrDefault("giveBack", List.of()), "before/this.fines");
       }
       case WAREHOUSE -> {
         // One picker works on each shelf, so no other thread interferes.
