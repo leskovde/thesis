@@ -14,6 +14,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -225,6 +226,59 @@ class UnusualProgramsTest {
             "files", "named",
             "random", "named"),
         held);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {17, 21})
+  void theSessionTellsHowImmutableCollectionsIterate(int version) throws Exception {
+    Path trace = folder.resolve("trace.adbg");
+    String program = "demo.target.Orders";
+    try (Target target = Target.start(Target.java(version), List.of(), folder, "", program)) {
+      target.readLine();
+      RecordingSession session =
+          Recorder.attach(
+              target.pid(),
+              new RecorderConfig(
+                  trace,
+                  RecorderEndToEndTest.patterns(program + "#order", program + "#one"),
+                  AMPLE));
+      assertEquals("done", target.ask("run"));
+      session.detach();
+    }
+    TraceEvent.ImmutableOrder drawn =
+        ((TraceEvent.SessionStarted) RecorderEndToEndTest.read(trace).get(0))
+            .immutableOrder()
+            .orElseThrow();
+    List<CallRecord> orders = named(calls(trace), "order");
+    assertEquals(38, orders.size());
+    for (CallRecord call : orders) {
+      String expected = iteration((int) View.root(call.before(), 1).bits(), drawn).toString();
+      assertEquals(expected + " " + expected, Truth.result(call).text());
+    }
+
+    // An unnamed object in the second slot would make them collections of two elements.
+    CallRecord one = only(calls(trace), "one");
+    assertTrue(one.isComplete());
+    for (int argument : List.of(1, 2)) {
+      assertEquals(
+          new HeapNode.StaticConstant(
+              "java.lang.Object", "java.util.ImmutableCollections", "EMPTY"),
+          View.root(one.before(), argument).field("e1").node());
+    }
+  }
+
+  /** The even numbers below twice the size, as a table with a slot for each number is walked. */
+  private static List<Integer> iteration(int size, TraceEvent.ImmutableOrder drawn) {
+    int slots = 2 * size;
+    int slot = (int) ((drawn.salt() * slots) >>> 32);
+    List<Integer> found = new ArrayList<>();
+    for (int step = 0; step < slots; step++) {
+      slot = Math.floorMod(drawn.isReversed() ? slot + 1 : slot - 1, slots);
+      if (slot % 2 == 0) {
+        found.add(slot);
+      }
+    }
+    return found;
   }
 
   @ParameterizedTest

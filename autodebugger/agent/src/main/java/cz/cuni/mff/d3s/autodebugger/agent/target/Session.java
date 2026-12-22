@@ -6,6 +6,7 @@ import cz.cuni.mff.d3s.autodebugger.agent.ProbeReport;
 import cz.cuni.mff.d3s.autodebugger.agent.RecorderConfig;
 import cz.cuni.mff.d3s.autodebugger.agent.SessionSummary;
 import cz.cuni.mff.d3s.autodebugger.agent.boot.Bridge;
+import cz.cuni.mff.d3s.autodebugger.agent.capture.GraphCapture;
 import cz.cuni.mff.d3s.autodebugger.agent.capture.MemoryAccess;
 import cz.cuni.mff.d3s.autodebugger.boundary.JdkBoundary;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -79,7 +81,8 @@ final class Session implements Weaver.Listener {
             TraceFile.VERSION,
             System.getProperty("java.vm.name") + " " + System.getProperty("java.runtime.version"),
             ProcessHandle.current().pid(),
-            attached),
+            attached,
+            Optional.of(GraphCapture.immutableOrder())),
         () -> {});
     writer.start();
   }

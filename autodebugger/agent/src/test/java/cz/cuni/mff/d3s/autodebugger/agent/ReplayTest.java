@@ -45,16 +45,7 @@ class ReplayTest {
 
   /** The replayer cannot restore these yet, and must say so. The reasons are in the README. */
   private static final Set<String> UNRESTORABLE =
-      Set.of(
-          "ConcurrentHashMap",
-          "Date",
-          "Hashtable",
-          "IdentityHashMap",
-          "Map.of",
-          "Map.of 0",
-          "Path",
-          "Pattern",
-          "Set.of");
+      Set.of("Date", "Hashtable", "IdentityHashMap", "Map.of", "Path", "Pattern", "Set.of");
 
   /** Replaced by JUnit before each test. */
   @TempDir Path folder = Path.of("");
@@ -289,8 +280,8 @@ class ReplayTest {
           assertEquals(Set.of("parse Reproduced", "totals Reproduced"), verdicts.keySet());
       case SHOP -> assertTrue(verdicts.containsKey("unitCents Reproduced"), "" + verdicts);
       case WAREHOUSE -> assertTrue(verdicts.containsKey("reserve Reproduced"), "" + verdicts);
-      // Holds a connection and a lambda, so every record is incomplete.
-      case LIBRARY -> assertEquals(Set.of("lend NotComparable"), verdicts.keySet());
+      // Everything it learns from the database comes from the numbered objects on the tape.
+      case LIBRARY -> assertEquals(Set.of("lend Reproduced"), verdicts.keySet());
     }
   }
 

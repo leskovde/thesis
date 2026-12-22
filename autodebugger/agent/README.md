@@ -64,6 +64,10 @@ then `add PATTERN`, `remove PATTERN`, `static PATTERN+CLASS.FIELD` or `detach` o
   `StaticConstant` without contents. Any other one is saved in full and named in `statics`.
 - A JDK stream or writer that ends in a file or socket is one `Opaque` object. Its buffers are not
   copied: nothing can be done with them without the handle.
+- An `Opaque` object that stands for something outside the heap, such as a connection, has the reason
+  `resource <n> outside the heap`. The same object has the same `n` in the whole call record, nested
+  interactions included; **between records the numbers mean nothing**. The replayer needs them to
+  answer calls on such an object.
 - Some JDK constants are live, so their name would hide changes. These are `Opaque` with a loss:
   every `ForkJoinPool`, `System.in`, `System.out` and `err` after `setOut`/`setErr`, threads and
   other JVM machinery, and application objects held by the JDK. `GraphCapture.liveConstant` gives
@@ -82,8 +86,11 @@ then `add PATTERN`, `remove PATTERN`, `static PATTERN+CLASS.FIELD` or `detach` o
 `ReplayTest` records with the agent and replays with `replayer`; `Reproduced` requires that both
 copies of the state before and after agree on every node. Recordings that do not replay today:
 
-- `Map.of`, `Set.of`, `Hashtable` and `IdentityHashMap` are saved as `Hashed`, because their layout
-  depends on hash codes or a salt of the JVM. The replayer cannot fill them yet.
+- `Hashtable` and `IdentityHashMap` are saved as `Hashed`, because their layout depends on hash
+  codes. The replayer does not fill them.
+- `Map.of` and `Set.of` iterate in an order that each JVM draws at random. `SessionStarted` holds
+  what the recorded JVM drew, but the replayer does not use it yet: a call that reads such a
+  collection may be refused.
 - `Date`, `Pattern` and `Path` need packages that the replay worker does not open.
 - The capacity of a hash container is not in the model. A container that was not grown by
   insertion from empty (a copy, or one with a chosen size) can be refused because its order differs,
@@ -91,7 +98,8 @@ copies of the state before and after agree on every node. Recordings that do not
 - The contents of a `static final` JDK collection are recorded, but the replayer does not refill it.
 - A constructor recorded as the `super(...)` of another diverges, since replay makes an object of
   its own class.
-- Anything that reaches a lambda or a handle such as a connection is incomplete.
+- Anything that reaches a lambda or a handle such as a connection is incomplete. It replays if the
+  call does not read the lambda, and only calls methods of the handle that are crossings.
 
 ## Limits
 

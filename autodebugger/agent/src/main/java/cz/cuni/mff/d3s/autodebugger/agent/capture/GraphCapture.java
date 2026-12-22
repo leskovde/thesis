@@ -3,6 +3,7 @@ package cz.cuni.mff.d3s.autodebugger.agent.capture;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Loss;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
+import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -81,7 +82,9 @@ public final class GraphCapture {
           constant("java.lang.System", "out"),
           constant("java.lang.System", "err"),
           constant("java.lang.System", "in"),
-          constant("java.nio.file.FileSystems$DefaultFileSystemHolder", "defaultFileSystem"));
+          constant("java.nio.file.FileSystems$DefaultFileSystemHolder", "defaultFileSystem"),
+          // Fills the second slot of List.of(x) and Set.of(x), which know it by identity.
+          constant("java.util.ImmutableCollections", "EMPTY"));
 
   private static Constant constant(String owner, String field) {
     try {
@@ -89,6 +92,11 @@ public final class GraphCapture {
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException("unknown JDK layout: " + owner + "." + field, e);
     }
+  }
+
+  /** How the JVM iterates {@code Set.of} and {@code Map.of}; the same for its whole life. */
+  public static TraceEvent.ImmutableOrder immutableOrder() {
+    return HashedContents.immutableOrder();
   }
 
   /** Makes the static-final fields of a class known, so that objects they hold keep identity. */
@@ -317,11 +325,13 @@ public final class GraphCapture {
     if (shape.isStream && endsInHandle(object, new ArrayList<>())) {
       // Nothing can use such a stream without the file or socket, and its buffers are large.
       gaps.add(new RawGraph.Gap(Loss.Kind.UNSUPPORTED_OBJECT, index, Shape.HANDLE));
-      return new RawGraph.Leaf(new HeapNode.Opaque(shape.name, Shape.HANDLE));
+      return new RawGraph.Resource(shape.name, shapes.resources.of(object));
     }
     if (shape.kind == Shape.Kind.OPAQUE) {
       gaps.add(new RawGraph.Gap(shape.lossKind, index, shape.reason));
-      return new RawGraph.Leaf(new HeapNode.Opaque(shape.name, shape.reason));
+      return shape.reason.equals(Shape.HANDLE)
+          ? new RawGraph.Resource(shape.name, shapes.resources.of(object))
+          : new RawGraph.Leaf(new HeapNode.Opaque(shape.name, shape.reason));
     }
     used += 1L + length(object);
     if (used > budget) {

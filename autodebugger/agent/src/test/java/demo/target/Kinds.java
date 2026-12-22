@@ -103,6 +103,8 @@ public final class Kinds {
       use("ArrayDeque", new ArrayDeque<>(List.of(1, 2)));
       use("PriorityQueue", new PriorityQueue<>(List.of(3, 1, 2)));
       use("Arrays.asList", Arrays.asList("p", "q"));
+      use("List.of 1", List.of("p"));
+      use("Set.of 1", Set.of("p"));
       use("List.of 2", List.of("p", "q"));
       use("List.of 3", List.of("p", "q", "r"));
       use("Set.of", Set.of("p", "q", "r", "s"));
