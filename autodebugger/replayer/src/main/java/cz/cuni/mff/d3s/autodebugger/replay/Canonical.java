@@ -22,7 +22,8 @@ final class Canonical {
     // Contents usually follow their containers, so nested sets are sorted before outer ones.
     for (int i = nodes.size() - 1; i >= 0; i--) {
       HeapNode node = nodes.get(i);
-      if (node instanceof HeapNode.Opaque) nodes.set(i, new HeapNode.Opaque(node.type(), ""));
+      if (node instanceof HeapNode.Opaque)
+        nodes.set(i, new HeapNode.Opaque(node.type(), Resources.identity(node).orElse("")));
       else if (EmptySlot.isNamed(node)) nodes.set(i, new HeapNode.Instance(node.type(), List.of()));
       else if (node instanceof HeapNode.Hashed hashed && varies(node))
         nodes.set(i, new HeapNode.Hashed(node.type(), sorted(hashed.entries(), nodes)));

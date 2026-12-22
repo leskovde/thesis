@@ -12,6 +12,7 @@ final class Restore {
   private Untouched untouched = Untouched.NONE;
   private @Nullable String doubt;
   private final Memory memory;
+  final Resources resources;
   private final FieldLayouts layouts = new FieldLayouts();
 
   ReflectiveCapture capture() {
@@ -22,6 +23,7 @@ final class Restore {
     this.loader = loader;
     this.gaps = gaps;
     memory = new Memory();
+    resources = new Resources(this, gaps);
   }
 
   ClassLoader loader() {
@@ -234,9 +236,10 @@ final class Restore {
     BitSet near = spread.near(graph);
     gapAt.forEach(
         (i, gap) -> {
-          if (spread.isGap(i))
+          if (spread.isGap(i)) {
             unread.put(objects[i], new Gaps.Known(graph.nodes().get(i), all, gap));
-          else if (near.get(i)) holders.put(objects[i], gap);
+            resources.held(graph.nodes().get(i), objects[i]);
+          } else if (near.get(i)) holders.put(objects[i], gap);
         });
     gaps.add(unread, holders);
   }

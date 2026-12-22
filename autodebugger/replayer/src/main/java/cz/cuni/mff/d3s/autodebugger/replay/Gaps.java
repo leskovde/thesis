@@ -24,6 +24,7 @@ public final class Gaps {
   private volatile IdentityHashMap<Object, Known> unread = new IdentityHashMap<>();
   // Not gaps themselves, but JDK code that is given one of these can read a gap in it.
   private volatile IdentityHashMap<Object, Gap> holders = new IdentityHashMap<>();
+  private volatile IdentityHashMap<Object, Resources.Resource> resources = new IdentityHashMap<>();
   private volatile @Nullable GapTouched first;
   private volatile @Nullable Gap touched;
   final StaticReads statics;
@@ -44,7 +45,18 @@ public final class Gaps {
   }
 
   @Nullable Known known(Object object) {
-    return unread.get(object);
+    Resources.Resource resource = resources.get(object);
+    return resource == null ? unread.get(object) : resource.known();
+  }
+
+  void add(Object standIn, Resources.Resource resource) {
+    IdentityHashMap<Object, Resources.Resource> all = new IdentityHashMap<>(resources);
+    all.put(standIn, resource);
+    resources = all;
+  }
+
+  Resources.@Nullable Resource resource(@Nullable Object object) {
+    return resources.get(object);
   }
 
   synchronized GapTouched touch(Gap gap, String reason) {
@@ -84,11 +96,49 @@ public final class Gaps {
     if (value instanceof Object[]) compared(value);
   }
 
+  /**
+   * The same for JDK code whose answer is not in the record. It may ask a resource for more than
+   * its methods tell.
+   */
+  public static void given(@Nullable Object value) {
+    passed(value);
+    Gaps gaps = current;
+    if (value == null || gaps == null || gaps.resources.isEmpty()) return;
+    used(value);
+    if (value instanceof Object[] array) for (Object element : array) used(element);
+  }
+
+  /** Something other than calling its methods is about to happen to this object. */
+  public static void used(@Nullable Object value) {
+    Gaps gaps = current;
+    if (gaps == null || gaps.resources.isEmpty()) return;
+    Resources.Resource resource = gaps.resources.get(value);
+    if (resource != null) throw gaps.touch(resource.known().gap(), "Looked at an unsaved object:");
+  }
+
+  /** Application code is about to test or cast this object. Only interfaces are as recorded. */
+  public static void typed(@Nullable Object value, String type) {
+    Gaps gaps = current;
+    if (value == null || gaps == null || gaps.resources.isEmpty()) return;
+    Resources.Resource resource = gaps.resources.get(value);
+    if (resource == null) return;
+    try {
+      Class<?> asked = Class.forName(type, false, resource.type().getClassLoader());
+      if (asked.isInstance(value) == asked.isAssignableFrom(resource.type())) return;
+    } catch (ClassNotFoundException unknown) {
+      // Then nobody knows the answer.
+    }
+    throw gaps.touch(resource.known().gap(), "Asked for the class of an unsaved object:");
+  }
+
   /** JDK code is about to read this object's fields or nested elements by itself. */
   public static void searched(@Nullable Object value) {
     Gaps gaps = current;
-    if (value == null || gaps == null || gaps.unread.isEmpty()) return;
-    Gap gap = Reach.firstGap(value, gaps.unread);
+    if (value == null || gaps == null) return;
+    IdentityHashMap<Object, Known> all = new IdentityHashMap<>(gaps.unread);
+    gaps.resources.forEach((object, resource) -> all.put(object, resource.known()));
+    if (all.isEmpty()) return;
+    Gap gap = Reach.firstGap(value, all);
     if (gap != null) throw gaps.touch(gap, "Gave JDK code a gap in the recording:");
   }
 

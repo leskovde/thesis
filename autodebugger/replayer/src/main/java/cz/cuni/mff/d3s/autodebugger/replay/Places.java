@@ -55,10 +55,10 @@ final class Places {
     return where + "/" + String.join("", path);
   }
 
-  /** The first unsaved object, if any. */
-  Optional<Gap> firstOpaque() {
+  /** The first unsaved object that matters, if any. */
+  Optional<Gap> firstOpaque(java.util.function.IntPredicate matters) {
     for (int i = 0; i < steps.length; i++)
-      if (steps[i] != null && graph.nodes().get(i) instanceof HeapNode.Opaque)
+      if (steps[i] != null && graph.nodes().get(i) instanceof HeapNode.Opaque && matters.test(i))
         return Optional.of(new Gap.Unread(of(i)));
     return Optional.empty();
   }
