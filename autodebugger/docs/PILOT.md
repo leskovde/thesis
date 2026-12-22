@@ -125,3 +125,8 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     model of arm B and of the contracts. It is therefore not one of the authors. The task writer had seen
     titles of commits of the main project, which name a gate and recorded calls. A second model compares each
     task with its check before the first change, and the frozen list of files has the SHA-256 `fc6cb9f2…8e6e`.
+12. **The hidden checks are made stronger before the first change, 2026-12-23.** The second model (GPT-6.2 Sol)
+    found a problem with 25 of the 26 tasks: nearly all checks would miss some likely wrong solution, two texts
+    were unclear and two checks too strict. The task writer judges each finding, changes tasks and checks where
+    it agrees, and freezes them again, so the SHA-256 in item 11 is replaced. The coordinator knows only the
+    numbers of the tasks and the kinds of problem.
