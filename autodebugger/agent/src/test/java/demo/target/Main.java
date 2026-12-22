@@ -99,9 +99,28 @@ public final class Main {
         lap(id, seq, data, log);
         DONE.set(id, seq);
         LockSupport.parkNanos(100_000);
+        if (seq % 20 == 0) {
+          awaitRecorder();
+        }
       }
     } catch (IOException e) {
       throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
+   * Waits until nothing waits to be written. So the recorder is never more than 20 laps of each
+   * worker behind, which fit into its queue: it has no excuse for dropping a call, however slow the
+   * machine is.
+   */
+  private static void awaitRecorder() {
+    for (Thread thread : Thread.getAllStackTraces().keySet()) {
+      if (thread.getName().equals("auto-debugger-writer")) {
+        // It waits with a time limit only when its queue is empty.
+        while (thread.isAlive() && thread.getState() != Thread.State.TIMED_WAITING) {
+          LockSupport.parkNanos(100_000);
+        }
+      }
     }
   }
 
