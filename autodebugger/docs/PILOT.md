@@ -102,4 +102,4 @@ that time; nobody working on the gate, the coordinator included, had seen a task
    of the solutions and of a check for these two tasks. No agent that builds the gate saw them, and
    the coordinator passes nothing on. From here on the coordinator writes no gate code, contract or permission,
    and gives no briefs based on a task. Results are reported with and without these two tasks. The status
-   list is not used again while the pilot runs.
+   list is not used again while the pilot runs. (A process list showed the same command once more, minutes later.)
