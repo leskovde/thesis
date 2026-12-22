@@ -259,9 +259,12 @@ that 11.0 % of the patches that pass on SWE-bench are wrong (arXiv 2503.15223). 
 benchmark bugs are in libraries without a running program, so real workloads have to be found or built,
 and a workload we write ourselves is not "real traffic".
 
-## Proposal: a gate for changes made by agents
+## Main goal: a gate for changes made by agents
 
-Idea of the user (2026-12-22), after Lauren Tan's talk "All Code Is Slop (Except Mine)": where agents
+**Decided by the user on 2026-12-22: this is the main goal of the paper**, if the pilot in
+[PILOT.md](PILOT.md) supports it. The purpose is better software, so a result against it is published too.
+
+Idea of the user, after Lauren Tan's talk "All Code Is Slop (Except Mine)": where agents
 write most of the code, trust has to come from checks. Her rule is to turn every correction of an agent
 into a deterministic check. Treude (arXiv 2612.01434, 1 Dec 2026) argues that people should review the
 checks and the exceptions, not the code, and names what is missing: "To our knowledge, no general
@@ -295,12 +298,14 @@ AutoJML. Bug conditions for agents: Kiro. Refinement between contracts is textbo
 subtyping). Differential replay is old. We found no tool that joins replayed real calls, contracts and a
 ratchet; Treude's paper describes the policy, not a tool.
 
-*Pilot that decides*, before building much: 30 changes made by agents to the scenario applications (bug
-fixes, features, refactorings; no seeded faults, but record how many are wrong). Compare tests and lint,
-a reviewing language model, and the gate, on three numbers: wrong changes that got through, right
-changes stopped, and questions put to a person. **Drop it if the gate asks about most changes, or if a
-reviewing model does as well.** The first is the likelier failure: features change behaviour on purpose,
-so contracts must be cheap to extend.
+**Who writes the contract.** An agent that explains its own change can explain a wrong one just as well:
+the counterexample `right_calls_stay_right` comes with in Bend. So the contract is written by a second agent
+that sees the task and the old code, but not the change. Where change and contract disagree, a person
+gets one concrete call.
+
+The pilot has 30 changes by agents and four arms: tests and lint, a reviewing model that may run code, the
+contract on generated calls, and the gate on recorded calls. The likeliest failure is that the gate asks
+about most changes: features change behaviour on purpose, so contracts must be cheap to write.
 
 ## Principles
 

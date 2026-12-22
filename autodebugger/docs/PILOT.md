@@ -1,0 +1,81 @@
+# Pilot: does the gate make agents' changes safer?
+
+Protocol, written on 2026-12-22 before any task, change or result existed. Later edits go into the section
+"Deviations" with a date and a reason; nothing above it is rewritten.
+
+**Question.** Agents change a running Java program. Which way of accepting their changes lets the fewest wrong
+ones through, without stopping right ones or asking a person all the time?
+
+The purpose is better software, not a win for our tool. A negative result is reported like a positive one.
+
+## Material
+
+- **Programs:** the four scenario applications, each as a repository of its own, with an ordinary visible test
+  suite and lint. The stories, fixes and wrong fixes of `scenarios` are not in there.
+- **30 changes:** 8 bug fixes (each of the four known bugs, by two authors), 12 features or changed rules, 10
+  refactorings. A task is written as a maintainer would write it. No faults are planted, and no author is asked
+  to make mistakes.
+- **Authors:** three models of different strength take the tasks in rotation, 10 each. The two fixes of one bug
+  come from different models. An author sees the repository and its task, and may build and test. Its first
+  submission that builds and passes the visible tests counts. After three failed tries the task is recorded
+  as not done.
+
+## Truth
+
+- A person who does not build the gate would be best. Here a separate agent, which is told nothing about the
+  gate, writes the tasks **and hidden acceptance checks before any change exists**. The checks compute the
+  expected results independently. For refactorings they say that nothing observable changes.
+- **Wrong** means that a hidden check fails. Failures caused by an ambiguous task are listed one by one and
+  shown to the user, who decides without knowing which arm said what.
+- The checks stay on their own branch. Whoever builds the gate does not see tasks, checks or changes until
+  the gate is frozen at a commit.
+
+## Arms
+
+All arms judge the same 30 changes and answer *accept*, or *stop* with one concrete reason.
+
+| Arm | What it uses |
+|---|---|
+| A. Tests and lint | the visible checks of the repository |
+| B. Reviewer | a strong model with the task, the change, the repository, and the right to write and run its own tests |
+| C. Contract, generated calls | the contract of arm D, checked on generated calls (the idea of Kiro and Poracle) |
+| D. Gate | the contract, checked on recorded calls of the running program |
+
+- **The contract comes from someone else.** An agent that explains its own change repeats its own
+  misunderstanding, and then change and contract agree. So the contract that says what may change is written
+  by a second agent that sees the task and the old code, but not the change. It is the same model as in arm B.
+  As a comparison, D is also run with the contract of the change's author.
+- C and D differ only in where the calls come from. B and D get the same model, and both report tokens and time.
+- Recordings use seeds 10 and up. Seeds 1 to 3 are used up; 4 and 5 belong to the study of conditions.
+- A call that cannot be compared, was not recorded faithfully or was dropped is never evidence for *accept*.
+
+## Measures
+
+1. Wrong changes accepted.
+2. Right changes stopped.
+3. Questions to a person: how many, and whether the call that is shown decides the matter.
+4. Tokens and time. Calls recorded, dropped and not comparable, per program.
+
+Raw rows are published with every number. The main run happens once, from a frozen commit.
+
+## What ends it
+
+- **Drop the gate** if D stops more than half of the right changes.
+- **Drop the gate** if B accepts no more wrong changes than D and stops no more right ones.
+- **Drop recorded calls** if C does as well as D on both.
+- **No verdict** on the last two if fewer than 5 of the 30 changes are wrong. Then, and only then, 30 more tasks
+  are written by the same rules and given to the weakest of the three authors, and both sets are reported.
+
+30 changes to programs that we wrote cannot support a general claim. The pilot decides whether to build the
+real study, on software that others wrote.
+
+## Order
+
+1. Repositories with visible tests, tasks and hidden checks, committed.
+2. Changes by the three authors, committed. Independent of 3.
+3. The gate, developed on examples of its own. Freeze.
+4. Contracts, recordings, the four arms. Once.
+
+## Deviations
+
+None yet.
