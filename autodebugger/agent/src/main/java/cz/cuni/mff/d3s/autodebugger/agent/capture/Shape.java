@@ -53,6 +53,9 @@ final class Shape {
           "java.util.zip.Inflater",
           "jdk.internal.reflect.ConstantPool");
 
+  private static final Set<String> STREAMS =
+      Set.of("java.io.InputStream", "java.io.OutputStream", "java.io.Reader", "java.io.Writer");
+
   private static final Set<String> HANDLES = Set.copyOf(JdkBoundary.handles());
 
   private static final Set<String> LOGGERS =
@@ -98,6 +101,9 @@ final class Shape {
 
   final boolean isPlatform;
 
+  /** A stream, reader or writer of the JDK, which may wrap another one. */
+  final boolean isStream;
+
   /**
    * Its state changes by itself or is hidden in the JVM, so even a constant does not say it all.
    */
@@ -113,6 +119,7 @@ final class Shape {
     this.lossKind = lossKind;
     this.isPlatform = isPlatform(type);
     this.isMachinery = false;
+    this.isStream = false;
     this.fields = new Slot[0];
     this.statics = new Slot[0];
     this.constants = new Slot[0];
@@ -124,6 +131,7 @@ final class Shape {
     this.name = type.getName();
     this.isPlatform = isPlatform(type);
     this.isMachinery = !Collections.disjoint(names, MACHINERY);
+    this.isStream = isPlatform && !Collections.disjoint(names, STREAMS);
     List<Slot> instance = new ArrayList<>();
     List<Slot> fixed = new ArrayList<>();
     List<Slot> all = new ArrayList<>();

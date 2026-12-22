@@ -74,6 +74,9 @@ printed with the number of gaps, because it rests on more than `ACCEPTED` does:
   judgement sees no more than that either.
 - The proof is about objects that could not be saved. It covers neither missing static fields nor JDK
   code that reads a gap. For the latter the checker takes the JDK object itself for the gap.
+- Replayed code may create an object of a kind that cannot be saved, such as a thread, and use it. The
+  replayer allows that, because such an object is complete. The model's watch forbids it, so **the proof
+  does not cover these trials**, and the report does not mark them.
 - A missing static field that neither the state nor a loss mentions is invisible here. The recorder
   has to mark it.
 - `Opaque` says that there is an object. A replay may therefore let a null check on it pass. The

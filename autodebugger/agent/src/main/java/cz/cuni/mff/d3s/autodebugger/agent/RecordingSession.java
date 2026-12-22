@@ -42,6 +42,22 @@ public final class RecordingSession implements AutoCloseable {
     return Wire.readReport(in);
   }
 
+  /**
+   * Adds static fields to the state before and after every matching call that begins after this
+   * returns, until the session ends. They apply to probes installed later as well. A field that
+   * does not exist or belongs to the JDK is refused, and then none of the list is added.
+   *
+   * @return those whose class is not initialised yet, so that there is nothing to record; the trace
+   *     names each one that a call had to do without
+   */
+  public synchronized List<ExtraStatic> captureStatics(List<ExtraStatic> statics)
+      throws IOException {
+    out.writeUTF(Wire.STATICS);
+    Wire.writeStatics(out, statics);
+    awaitOk();
+    return Wire.readStatics(in);
+  }
+
   /** Removes every probe that matches; returns the methods that were being recorded. */
   public synchronized List<MethodRef> remove(List<MethodPattern> patterns) throws IOException {
     out.writeUTF(Wire.REMOVE);

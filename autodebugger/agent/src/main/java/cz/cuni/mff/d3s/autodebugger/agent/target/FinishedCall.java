@@ -64,8 +64,8 @@ record FinishedCall(
           losses);
     }
 
-    int weight() {
-      return arguments.weight() + FinishedCall.weight(outcome.value) + FinishedCall.weight(after);
+    long weight() {
+      return arguments.bytes() + FinishedCall.weight(outcome.value) + FinishedCall.weight(after);
     }
   }
 
@@ -88,8 +88,8 @@ record FinishedCall(
         losses);
   }
 
-  int weight() {
-    int weight = before.weight() + weight(outcome.value) + weight(after);
+  long weight() {
+    long weight = before.bytes() + weight(outcome.value) + weight(after);
     for (RawCrossing crossing : crossings) {
       weight += crossing.weight();
     }
@@ -122,7 +122,7 @@ record FinishedCall(
     return graph == null ? new Snapshot(List.of(), List.of()) : graph.toSnapshot("after", losses);
   }
 
-  private static int weight(@Nullable RawGraph graph) {
-    return graph == null ? 0 : graph.weight();
+  private static long weight(@Nullable RawGraph graph) {
+    return graph == null ? 0 : graph.bytes();
   }
 }

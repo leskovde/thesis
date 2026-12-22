@@ -173,9 +173,7 @@ class LiveScenarioTest {
         allReproduced(verdicts, "reserve");
         // Every reservation is logged, to a file.
         onlyMissing(
-            verdicts.getOrDefault("prepare", List.of()),
-            "before/this.stock.val$journal.calls.out.se.ch",
-            "before/this.stock.val$journal.calls.out.lock.ch");
+            verdicts.getOrDefault("prepare", List.of()), "before/this.stock.val$journal.calls");
       }
     }
   }

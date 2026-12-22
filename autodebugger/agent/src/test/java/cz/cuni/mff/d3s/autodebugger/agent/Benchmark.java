@@ -7,7 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Prints the cost of attaching and of recorded calls. Run with {@code gradlew :agent:benchmark}.
+ * Prints the cost of attaching and of recorded calls. Run with {@code gradlew :agent:benchmark}, or
+ * {@code --args="21 medium"} for the calls of one case only.
  */
 final class Benchmark {
   private static final String BENCH = "demo.target.Bench";
@@ -16,13 +17,16 @@ final class Benchmark {
 
   public static void main(String[] args) throws Exception {
     AgentJar.locate();
-    for (int version : new int[] {17, 21}) {
+    boolean isOnlyCalls = args.length > 0;
+    List<Integer> versions = isOnlyCalls ? List.of(Integer.valueOf(args[0])) : List.of(17, 21);
+    List<String> sizes = isOnlyCalls ? List.of(args[1]) : List.of("small", "medium", "large");
+    for (int version : versions) {
       Path folder = Files.createTempDirectory("adbg-bench");
       Path trace = folder.resolve("trace.adbg");
       try {
         List<Double> attach = new ArrayList<>();
         List<Double> detach = new ArrayList<>();
-        for (int round = 0; round < 5; round++) {
+        for (int round = 0; round < (isOnlyCalls ? 0 : 5); round++) {
           try (Target target = Target.start(Target.java(version), List.of(), folder, "", BENCH)) {
             target.readLine();
             long start = System.nanoTime();
@@ -34,7 +38,7 @@ final class Benchmark {
           }
         }
         List<Double> large = new ArrayList<>();
-        for (int round = 0; round < 3; round++) {
+        for (int round = 0; round < (isOnlyCalls ? 0 : 3); round++) {
           try (Target target =
               Target.start(
                   Target.java(version),
@@ -52,7 +56,7 @@ final class Benchmark {
         }
         System.out.printf("JDK %d attach to H2 ms %s%n", version, large);
         System.out.printf("JDK %d attach ms %s, detach ms %s%n", version, attach, detach);
-        for (String size : List.of("small", "medium")) {
+        for (String size : sizes) {
           calls(version, folder, trace, size);
         }
       } finally {
@@ -64,7 +68,13 @@ final class Benchmark {
   }
 
   private static void calls(int version, Path folder, Path trace, String size) throws Exception {
-    String method = BENCH + (size.equals("small") ? "$Counter#add" : "#sum");
+    String method =
+        BENCH
+            + switch (size) {
+              case "small" -> "$Counter#add";
+              case "medium" -> "#sum";
+              default -> "$Shelf#find";
+            };
     int batches = size.equals("small") ? 600 : 80;
     String request = size + " " + batches;
     try (Target target = Target.start(Target.java(version), List.of(), folder, "", BENCH)) {

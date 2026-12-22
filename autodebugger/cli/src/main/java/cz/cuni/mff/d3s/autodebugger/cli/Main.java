@@ -5,6 +5,8 @@ import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.evidence.Report;
 import cz.cuni.mff.d3s.autodebugger.experiment.*;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.*;
+import cz.cuni.mff.d3s.autodebugger.replay.JavaProperty;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
 import cz.cuni.mff.d3s.autodebugger.server.*;
@@ -78,6 +80,10 @@ public final class Main {
     }
 
     private List<Path> files() throws IOException {
+      return files(path);
+    }
+
+    static List<Path> files(String path) throws IOException {
       var files = new ArrayList<Path>();
       if (!path.isEmpty())
         for (String file : path.split(File.pathSeparator, -1)) {
@@ -260,11 +266,123 @@ public final class Main {
 
   @Command(
       mixinStandardHelpOptions = true,
+      description = "Compare two trusted versions on recorded calls using strict replay.")
+  int fixcheck(
+      @Parameters(index = "0") Path trace,
+      @Option(names = "--old", required = true) String oldPath,
+      @Option(
+              names = "--new",
+              required = true,
+              description = "New class path, with any overlay first")
+          String newPath,
+      @Option(
+              names = "--method",
+              description = "Repeat for each Class#method or Class#method(descriptor)")
+          @Nullable List<String> methods,
+      @Option(
+              names = "--condition",
+              description = "Static boolean Class#method on the old class path")
+          @Nullable String condition,
+      @Option(names = "--output", description = "New evidence file (default <trace>.fixcheck.adce)")
+          @Nullable Path output,
+      @Option(names = "--json") boolean json)
+      throws IOException, ClassNotFoundException {
+    Path file = output == null ? Path.of(trace + ".fixcheck.adce") : output;
+    if (Files.exists(file)) throw new FileAlreadyExistsException(file.toString());
+    List<Path> old = Execution.files(oldPath), next = Execution.files(newPath);
+    if (old.isEmpty() || next.isEmpty())
+      throw new IllegalArgumentException("Expected two nonempty class paths");
+    var predicate =
+        condition == null
+            ? Optional.<JavaProperty>empty()
+            : Optional.of(Condition.pin(old, condition));
+    Set<String> selected = methods == null ? Set.of() : Set.copyOf(methods);
+    var result =
+        new FixCheck(old, next, Duration.ofSeconds(15), predicate)
+            .check(
+                trace,
+                m ->
+                    selected.isEmpty()
+                        || selected.contains(m.toString())
+                        || selected.contains(m.className() + "#" + m.name()));
+    EvidenceWriter.write(file, result.evidence());
+    var report = result.report();
+    if (json) {
+      var unexplained =
+          report.calls().stream()
+              .filter(FixReport.Row::unexplained)
+              .map(FixReport.Row::id)
+              .toList();
+      System.out.println(
+          Json.encode(
+              Map.of("file", file.toString(), "report", report, "unexplained", unexplained)));
+    } else printFixReport(report, file);
+    return report.exitCode();
+  }
+
+  private static void printFixReport(FixReport report, Path file) {
+    for (var row : report.calls()) {
+      String detail =
+          row.difference()
+              .map(d -> d.path() + "  " + d.before() + " -> " + d.after())
+              .orElse(row.reason());
+      if (row.unexplained()) detail += "  UNEXPLAINED";
+      if (row.condition() != FixReport.Answer.NOT_REQUESTED)
+        detail += "  " + row.condition() + " " + row.conditionFailure();
+      if (row.untouchedGaps() > 0) detail += "  untouched gaps " + row.untouchedGaps();
+      System.out.printf(
+          "#%d  %s  %s  %s%n", row.id(), row.status(), safe(row.method()), safe(detail));
+    }
+    var t = report.totals();
+    System.out.printf(
+        "%d unchanged, %d changed (%d unexplained), %d unknown, %d unfaithful, %d dropped%n",
+        t.unchanged(), t.changed(), t.unexplained(), t.unknown(), t.unfaithful(), t.dropped());
+    report.problems().forEach(p -> System.out.println(safe(p)));
+    report
+        .explanation()
+        .ifPresent(
+            e -> {
+              System.out.println(
+                  "Condition  " + safe(e.predicate().method()) + "  " + e.predicate().sha256());
+              System.out.printf(
+                  "Holds on %d changed and %d unchanged. Does not hold on %d changed and %d unchanged. No answer on %d.%n",
+                  e.changedHolds(),
+                  e.unchangedHolds(),
+                  e.changedDoesNotHold(),
+                  e.unchangedDoesNotHold(),
+                  e.noAnswer());
+            });
+    System.out.println("Evidence for comparable calls  " + safe(file));
+  }
+
+  @Command(
+      mixinStandardHelpOptions = true,
       description =
-          "Check an evidence file with the independent checker. With --classpath, every trial is run again.")
-  int check(@Parameters(index = "0") Path file, @Mixin Execution options) throws IOException {
+          "Check evidence. Rerun with --classpath for one version or --old and --new for fixcheck.")
+  int check(
+      @Parameters(index = "0") Path file,
+      @Mixin Execution options,
+      @Option(names = "--old") @Nullable String oldPath,
+      @Option(names = "--new") @Nullable String newPath)
+      throws IOException {
     var evidence = EvidenceReader.read(file);
-    var report = options.path.isEmpty() ? Checker.check(evidence) : options.recheck(evidence);
+    Report report;
+    if (oldPath != null || newPath != null) {
+      if (oldPath == null
+          || newPath == null
+          || oldPath.isEmpty()
+          || newPath.isEmpty()
+          || !options.path.isEmpty()
+          || !options.crossings.isEmpty())
+        throw new IllegalArgumentException(
+            "Use --old and --new together, without --classpath or --crossing");
+      Set<MethodRef> observed = new HashSet<>();
+      for (var call : evidence.calls()) call.interactions().forEach(i -> observed.add(i.method()));
+      try (var old = new Replayer(Execution.files(oldPath), observed, Duration.ofSeconds(15));
+          var next = new Replayer(Execution.files(newPath), observed, Duration.ofSeconds(15))) {
+        report = Checker.check(evidence, new IsolatedRerun(Map.of("old", old, "new", next)));
+      }
+    } else report = options.path.isEmpty() ? Checker.check(evidence) : options.recheck(evidence);
     report.toString().lines().forEach(line -> System.out.println(safe(line)));
     return report.allAccepted() ? 0 : 4;
   }

@@ -224,8 +224,9 @@ written by the user says they must not. Kiro (Amazon, blog post of 19 Feb 2026) 
 bug condition C, a fix property and a preservation property, and tests them on generated inputs. What we
 found in neither: inputs that are a sample of the calls of the running program, with their object graphs
 and answers from the outside world; a bound that follows from that sample; evidence checked by others.
-A search for replay of recorded JVM state to validate patches of agents found no match, which proves
-little.
+**Replaying recorded calls on two versions is old too** (differential unit tests, RICK, AREX, Unlogged;
+`RELATED_WORK.md`, section B). So `fixcheck` alone is engineering. What may be new is what stands on it:
+a condition that has to account for every difference, and a verdict that others can check.
 
 **What can be proven, and what cannot.**
 
@@ -258,9 +259,12 @@ that 11.0 % of the patches that pass on SWE-bench are wrong (arXiv 2503.15223). 
 benchmark bugs are in libraries without a running program, so real workloads have to be found or built,
 and a workload we write ourselves is not "real traffic".
 
-## Proposal: a gate for changes made by agents
+## Main goal: a gate for changes made by agents
 
-Idea of the user (2026-12-22), after Lauren Tan's talk "All Code Is Slop (Except Mine)": where agents
+**Decided by the user on 2026-12-22: this is the main goal of the paper**, if the pilot in
+[PILOT.md](PILOT.md) supports it. The purpose is better software, so a result against it is published too.
+
+Idea of the user, after Lauren Tan's talk "All Code Is Slop (Except Mine)": where agents
 write most of the code, trust has to come from checks. Her rule is to turn every correction of an agent
 into a deterministic check. Treude (arXiv 2612.01434, 1 Dec 2026) argues that people should review the
 checks and the exceptions, not the code, and names what is missing: "To our knowledge, no general
@@ -268,38 +272,55 @@ automated method exists for determining whether an arbitrary change introduces u
 There can be no complete one. We can offer one that is exact for the calls it has seen:
 
 > A change may be merged without a person only if, on real recorded calls, **every difference in
-> behaviour is explained by a contract, no contract became weaker**, and the evidence for both passes an
-> independent checker. Everything else goes to a person, as one concrete call: before, after, and the
-> contract that is silent about it.
+> behaviour is one that the change was permitted to make, all contracts hold, and none became weaker**, and
+> the evidence passes an independent checker. Everything else goes to a person, as one concrete call: the
+> state before, the old and the new behaviour, and the rule that objects.
 
-- A **contract** is an executable Java predicate over a call: state before, outcome, state after. A
-  condition is the special case that explains one bug. A fixed bug leaves its contract behind.
-- **A contract has to earn its place.** It must hold on calls known to be right and fail on calls known
-  to be wrong, recorded or made by breaking the code. One that cannot fail is refused.
-- **Ratchet.** Agents may change code freely and make contracts stronger. Weaker needs a person. Weaker
-  means that some call satisfies the new contract and not the old one: search real calls for one, and
-  try to prove there is none. If neither works, ask the person; never assume.
-- **Unexplained change.** Replay the recorded calls on both versions. The checker's `ChangesExactly`
-  claim already covers which calls changed.
+The policy is modelled in Bend (`gate.bend`, section "The gate" of the proofs README). The model showed that
+the first wording of this section promised too much. What follows is the corrected policy.
 
-*To prove in the model:* over any sequence of accepted changes, the contracts in force never get weaker
-without a person, and every changed outcome of a recorded call was allowed by a contract at that time.
-*Not provable:* anything about calls that were never recorded, beyond the statistical bound above.
+- A **contract** is an executable Java predicate over a call: state before, outcome, state after. It holds for
+  every call of its method, in this and all later versions.
+- A **permission** belongs to one change. It relates state before, old behaviour and new behaviour: may the one
+  become the other? It names what may differ, and everything else must stay the same. A contract cannot do
+  this job: one that both behaviours satisfy explains nothing.
+- **Accept** needs all of: the change was checked against the current version; every recorded call was
+  replayed on both versions and is comparable; every difference is permitted; all contracts hold; no
+  contract became weaker; each new contract rejects some known wrong behaviour; and every changed method ran
+  in some replay. Otherwise a person gets one concrete call. "Unknown" always stops.
+- **Ratchet.** Agents may add contracts. "Not weaker" is certain only if the old contracts are still there and
+  the program code that they call is unchanged. A counterexample means weaker; no counterexample means
+  unknown. Both need a person, whose approval is bound to the exact contracts.
+- **The set of recorded calls only grows.** When calls are added, the contracts are first judged on the current
+  version, and failures go to a person: an old bug must not block the next innocent change.
+
+*Proven in the model*, for any history of accepted changes, if replays, judges and provers report the truth:
+no behaviour that a contract refused becomes allowed without an approval by a person; a compared call ends
+as it began, or its last change was permitted or approved. *Not guaranteed*, each with a computed example:
+
+- A misunderstanding shared by contract, permission and program passes. Teeth do not help.
+- A right contract can be too weak to notice a wrong change.
+- A wrong contract is easy to add and then blocks the right fix.
+- Many small approved weakenings can leave nothing checked.
+- Nothing is said about calls that were never recorded, nor about the time before a call was recorded.
+- Exact contracts send every change of a rule to a person. That may be the price that makes it useless.
 
 The direction in the previous section is one case of this: there the change is a bug fix.
 
-*What exists.* Rules from corrections: TellOnce (arXiv 2606.13174). Strength of generated contracts:
+*What exists* (details in `RELATED_WORK.md`, section "Checked changes"). Rules from corrections: TellOnce (arXiv 2606.13174). Strength of generated contracts:
 Spec-Harness (arXiv 2604.00280), where 22.7 % of the verified specifications had no postcondition at all;
 AutoJML. Bug conditions for agents: Kiro. Refinement between contracts is textbook (behavioural
 subtyping). Differential replay is old. We found no tool that joins replayed real calls, contracts and a
 ratchet; Treude's paper describes the policy, not a tool.
 
-*Pilot that decides*, before building much: 30 changes made by agents to the scenario applications (bug
-fixes, features, refactorings; no seeded faults, but record how many are wrong). Compare tests and lint,
-a reviewing language model, and the gate, on three numbers: wrong changes that got through, right
-changes stopped, and questions put to a person. **Drop it if the gate asks about most changes, or if a
-reviewing model does as well.** The first is the likelier failure: features change behaviour on purpose,
-so contracts must be cheap to extend.
+**Who writes the contract.** An agent that explains its own change can explain a wrong one just as well:
+see the first row of "What passing does not mean" in the proofs README. So the contract is written by a second agent
+that sees the task and the old code, but not the change. Where change and contract disagree, a person
+gets one concrete call.
+
+The pilot has 30 changes by agents and four arms: tests and lint, a reviewing model that may run code, the
+contract on generated calls, and the gate on recorded calls. The likeliest failure is that the gate asks
+about most changes: features change behaviour on purpose, so contracts must be cheap to write.
 
 ## Principles
 

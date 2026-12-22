@@ -23,8 +23,8 @@ final class Outbox {
 
   /**
    * @param capacity how many finished calls may wait
-   * @param weightLimit how much copied state may wait, in {@code RawGraph.weight} units; protects
-   *     the application's heap when the waiting calls are large
+   * @param weightLimit how much copied state may wait, in bytes; protects the application's heap
+   *     when the waiting calls are large
    */
   Outbox(int capacity, long weightLimit) {
     this.capacity = capacity;

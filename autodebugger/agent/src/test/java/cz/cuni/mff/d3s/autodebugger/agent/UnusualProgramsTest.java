@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Interaction;
@@ -283,14 +284,18 @@ class UnusualProgramsTest {
       assertEquals(List.of(), summary.notRestored());
       assertEquals(expected, target.ask("query 100"));
       System.out.println("JDK " + version + ": " + installed + " probes in H2, " + summary);
-      assertEquals(summary.recordedCalls(), calls(trace).size());
-      assertFalse(
-          RecorderEndToEndTest.read(trace).stream()
-              .anyMatch(
-                  event ->
-                      event instanceof TraceEvent.CallsDropped gone
-                          && gone.reason().contains("recorder")),
-          "the recorder failed on some call");
+      // One event at a time: this trace does not fit into the memory of the test.
+      long recorded = 0;
+      try (Stream<TraceEvent> events = TraceFile.open(trace).events()) {
+        for (TraceEvent event : (Iterable<TraceEvent>) events::iterator) {
+          if (event instanceof TraceEvent.CallRecorded) {
+            recorded++;
+          } else if (event instanceof TraceEvent.CallsDropped gone) {
+            assertFalse(gone.reason().contains("recorder"), () -> "failed on a call: " + gone);
+          }
+        }
+      }
+      assertEquals(summary.recordedCalls(), recorded);
     }
   }
 

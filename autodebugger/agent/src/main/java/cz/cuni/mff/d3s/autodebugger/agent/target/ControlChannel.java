@@ -84,6 +84,10 @@ final class ControlChannel implements Runnable {
         var removed = active.remove(Wire.readPatterns(in));
         return out -> Wire.writeMethods(out, removed);
       }
+      case Wire.STATICS -> {
+        var waiting = active.captureStatics(Wire.readStatics(in));
+        return out -> Wire.writeStatics(out, waiting);
+      }
       case Wire.DETACH -> {
         var summary = active.detach();
         return out -> Wire.writeSummary(out, summary);
