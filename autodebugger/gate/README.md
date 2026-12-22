@@ -1,4 +1,4 @@
-# Check a change before merging
+# A gate for Java changes
 
 Run from `autodebugger/` on JDK 21. Keep the recording, report and evidence private.
 
@@ -9,94 +9,129 @@ A=cli/build/install/autodebugger/bin/autodebugger
   --method 'shop.Calculator#totals' \
   --before 'shop.Calculator#totals=rules.Checks#balanced' \
   --after 'shop.Calculator#totals=rules.Checks#balanced' \
-  --permission 'shop.Calculator#totals=rules.Checks#cash,rules.Checks#bill' \
-  --output orders.adce --json
+  --after 'shop.Calculator#totals=rules.Checks#correct' \
+  --permission 'shop.Calculator#totals=rules.Checks#repair' --allow outcome/return \
+  --output orders.adce --save-known accepted.txt --json
 "$A" check orders.adce --old app.jar --new fixed:app.jar
 ```
 
-The exit code is 0 for ACCEPT and 4 for STOP. Invalid arguments and execution failures also
-return nonzero. The default evidence path is `<trace>.gate.adce`. Give a new path on each run.
-The JSON document contains the report and the evidence path. Longs are decimal strings.
+Exit 0 means ACCEPT, 4 means STOP. Invalid arguments and execution failures also return nonzero.
+JSON contains the report and evidence path. Longs are decimal strings. The default evidence path
+is `<trace>.gate.adce`. Give new output paths. The gate never merges code or grants approvals.
 
-Use the platform class path separator. Put overlays first. Use explicit directories and JARs.
-The gate refuses indirect paths in JAR manifests. Use fixed, trusted files throughout a check.
-Replay is for cooperative programs and does not sandbox hostile code.
+Put overlays first. Use explicit directories and JARs, separated by the platform class path
+separator. Indirect paths in JAR manifests are refused. Keep inputs fixed while checking.
+Replay assumes trusted files and cooperative programs.
 
 Repeat `--method` to select methods. By default all recorded methods are selected.
 A short name selects all overloads. For a contract or permission it must identify one recorded
-method. A JVM descriptor, as in `shop.Discount#band(I)I`, always identifies one overload.
-Repeat `--before` and `--after` to give the complete old and new sets of contracts. A
-refactoring omits `--permission`. At most one method can have permission to change.
+method. A JVM descriptor, as in `shop.Discount#band(I)I`, always identifies one overload,
+even for a method with no calls. Repeat `--before` and `--after` to give the complete old and
+new sets of contracts. A refactoring omits `--permission` and `--allow`.
 
-## Predicates
+## Contracts and permission
 
-The predicates run on the **old** path followed by `--predicates`, in a separate worker.
-This keeps the patch from changing the meaning of the checks. Use distinct names for old and
-replacement predicates so both can run. Give the name of a single static boolean method.
-The gate pins its declaring class with SHA-256 and the child checks the bytes it loads.
-Append `@<sha256>` to a predicate name to require a previously saved digest. Keep the old
-contract list, classes and their dependencies under separate control. The gate cannot know
-that someone omitted an old contract or changed an unpinned dependency.
-
-A contract and the second predicate of the permission have the same signature.
+A contract is a static boolean method. A permission relates two behaviours on the same input.
 
 ```java
 static boolean balanced(Object[] before, Object result, Throwable thrown, Object[] after) {
-  return thrown == null && result instanceof Totals t
-      && t.net() + t.vat() + t.rounding() == t.payable();
+  return result instanceof Totals t && t.net() + t.vat() + t.rounding() == t.payable();
+}
+
+static boolean repair(Object[] before, Object oldResult, Throwable oldThrown, Object[] oldAfter,
+                      Object result, Throwable thrown, Object[] after) {
+  return ((Order) before[1]).cash() && oldThrown == null && oldResult instanceof Totals
+      && correct(before, result, thrown, after);
 }
 ```
 
-Slot 0 is the receiver, followed by the arguments and then the recorded static values in
-snapshot order. Before, result or exception, and after are separate graphs. Test aliases
-within a graph only. A void return gives null for both result and thrown. The first predicate
-of the permission takes the original arguments, for example `static boolean cash(Order order)`.
-It can instead use the full signature. It receives only the before graph, nulls and an empty
-after array. Reading a gap, timing out or throwing gives no answer.
+Slot 0 is the receiver, followed by arguments and recorded static values in snapshot order.
+Input, each outcome and each exit state are separate graphs. Test aliases within one graph only.
+A void return gives null for both result and thrown. Reading a gap, timing out or throwing
+gives no answer. Untouched gaps may be harmless. A change to the sequence of crossings is
+incomparable under strict replay.
 
-Every comparable new execution must satisfy its method's active contracts. Inside the permission
-the required predicate must hold even if the result did not change. Outside it the entire
-observed behaviour must stay the same. A changed crossing fails strict replay. A missing
-answer, an unfaithful baseline or a failed comparison blocks acceptance. The CLI counts losses
-and probe failures throughout the session, even when selecting a subset of calls.
+Every comparable new execution must satisfy its method's active contracts. An equal behaviour
+needs no permission. To insist on repairing a bug even on an unchanged call, add the desired
+postcondition to `--after`. The permission alone cannot require a change.
 
-## What the report means
+At most one method has permission. Name one or more paths with `--allow`. The gate requires
+both a true relation and equality everywhere else. `Scope.sameElsewhere` masks the named slots
+and compares the remaining canonical graphs. For example, `outcome/return.payable` allows only
+that field, `outcome/return` the whole normal return, and `outcome` even a return becoming a
+throw. Other roots are `outcome/throw`, `after/receiver`, `after/arg[0]` and
+`after/static[package.Type::name]`. Select fields with dots and array elements with brackets.
+A named reference allows its subtree to change. Aliases still reachable elsewhere remain visible.
+The helper refuses to mask a nested field through a shared owner or ambiguous field names.
 
-* The gate returns all objections. For the first call-specific objection it gives the call ID,
-  the input and both observations, including the first difference where available. A missing
-  call or an unexecuted method has no honest offending example.
-* The ratchet recognises inclusion of the old pinned predicates in the new set. For each removed
-  predicate it tries every recorded behaviour of that method, then mutations of the first three.
-  A rejection by the removed predicate and acceptance by the entire new set gives a witness.
-  A synthetic witness may be unreachable. With no witness the answer is UNKNOWN. Both stop.
-* Each predicate is tried against the original calls where it applies. On the first three it
-  also faces small edits from the contrast module. A scope gets up to 12 input edits per call.
-  A postcondition gets up to 16 result edits or 8 exception edits, a different failure where
-  available, and up to 8 edits to the state after. Graphs over 4,096 nodes and slots combined skip the edit search.
-  The report separates rejections on original calls and on mutations. A missing answer never
-  counts as a rejection. A predicate must reject something, and required must reject at least
-  one mutation of the new behaviour. This is a weak test. A check that only rejects exceptions
-  can still miss a wrong amount. The billing test demonstrates this on a patch that adds one
-  heller per cash line.
+Predicates run in separate workers. Old contracts and the permission see old program classes,
+new contracts see new ones. `--predicates` is appended to both paths. Use distinct names for
+replacements on the same path. Each predicate names a unique static boolean method. The child
+checks its declaring class bytes against the SHA-256 pin. Append `@<sha256>` to a name to
+require a previously saved digest. Keep the old contract list, predicates and dependencies under
+separate control. Nothing can detect a dishonest initial list.
+
+## Decision and history
+
+The report binds the old and new class paths, predicate path, contract sets, permission including
+allowed paths, and recording with SHA-256. Paths are hashed in order, directories by relative
+names and content, JARs as whole files. The CLI hashes the trace bytes. Generated batches use
+the trace codec. These are content identities, not signatures.
+
+`--save-known FILE` writes the accepted target version on line one and the compared call keys
+on the remaining lines. Supply that trusted file with `--known FILE` on the next change.
+Without it the current base is assumed to be the head and no previous calls are required.
+A version binds the program and contracts, including the predicate class path when contracts
+exist. A call key includes the ID, method, canonical input, ambient and recorded interactions.
+A reused ID for a different input cannot replace the original call. A new recording still needs
+to be faithful on its own baseline. A changed ID or a rebuilt JAR can cause a conservative stop.
+
+The pure decision in `Decision.java` follows `proofs/bend/gate.bend`. The Java report keeps
+all objections. Its first model objection has the same priority as in Bend. The CLI grants no
+approvals. See [the laws and their assumptions](../proofs/README.md#the-gate).
+The gate also checks for an empty batch, losses, failed probes, unexercised methods and predicates
+with no applicable call **before** the model. The six laws do not cover those checks. A stop
+on a call gives the input and both observations. Missing calls and unexecuted methods have
+no offending execution to display.
+
+* The ratchet recognises inclusion of the old pinned predicates only when it can establish
+  that the code they reach is unchanged. For different paths it follows a conservative subset
+  of bytecode through identical classes with statically resolved calls and scalar operations.
+  Unresolved dispatch, callbacks, initializers or a changed helper need review. The search
+  tries every recorded behaviour of that method, then mutations of the first three. A rejection
+  by an old predicate and acceptance by the entire new set gives a witness. A synthetic witness
+  may be unreachable. With no witness the answer is UNKNOWN. Both stop.
+* New predicates face the old behaviour and small edits from the contrast module. A challenge
+  gets up to 16 result edits or 8 exception edits, a different failure where available and
+  up to 8 edits to the state after. Graphs over 4,096 nodes and slots combined skip edits.
+  Rejections on original calls and on mutations are counted separately. Missing answers
+  never count as rejections. An added contract needs a rejection. A permission must reject
+  a mutation inside its declared paths. Changes elsewhere must all be rejected.
 * Method comparison rebuilds each method with its own constant pool, omitting debug records and
-  stack frames. Entry probes run during invocation in the new worker. Restoration does not earn
+  stack frames. Entry probes run during invocation in the new worker. Restoration earns no
   coverage. An added constructor, bridge or helper also needs an entry. This measures no branch
   coverage. Removed signatures, fields and hierarchy changes appear in the report. Replay stops
   on incompatible recorded layouts. Removed code with no recorded dependency, class metadata,
   resources and behaviour outside the replay boundary can escape detection.
-* `Calls` supplies one batch of calls and losses. A generator can supply the same records with
-  the observed original results. The gate retains the batch and observations in memory.
+* `Calls` supplies one batch and its losses. A generator can supply the same records with
+  observed original results. The gate retains the batch and observations in memory.
 
-## Evidence
+## Limits of the evidence
 
 The existing `ChangesExactly` claim covers old reproduction and exactly which listed comparable
 calls changed under strict replay. The checker can rerun both class paths. With no rerun the
-observations are testimony. For untouched gaps the claim is wrapped in `WithGaps`. Uncomparable
+observations are testimony. For untouched gaps the claim is wrapped in `WithGaps`. Incomparable
 calls have no claim. The checker can accept a change claim even when the gate stops the patch.
 
-To check the whole decision independently we still need the trusted selection and trace totals,
-class path identities and method coverage, both sets of pinned contracts, the permission, and
-replayable predicate trials including mutations and ratchet witnesses. A checker would have to
-recompute these facts and apply the decision. The current evidence format is unchanged.
+Independent checking of the whole decision would need trusted selection, recording totals, version
+identities, method coverage, previous calls, both sets of predicates, the permission and replayable
+predicate trials including mutations and ratchet witnesses. A checker would have to recompute
+those facts and apply the decision. The evidence format is unchanged.
 
-Run `./gradlew :gate:test --max-workers=2` for the live billing and shop examples. Both use seed 1.
+A shared misunderstanding still passes. If the patch, permission and contract agree that
+“fractions are never billed”, they can make a correct card order free. Rejecting a mutation
+does not establish adequacy. The billing test demonstrates a predicate that rejects exceptions
+and accepts an incorrect amount. There is no guarantee for unobserved inputs.
+
+Run `./gradlew :gate:test :proofs:test --max-workers=2` for the live billing and shop examples
+(seed 1), generated calls, and decision conformance against compiled Bend when installed.

@@ -1,7 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.gate;
 
-import static cz.cuni.mff.d3s.autodebugger.gate.Policy.Decision.*;
-import static cz.cuni.mff.d3s.autodebugger.gate.Policy.Reason.*;
+import static cz.cuni.mff.d3s.autodebugger.gate.Policy.Vote.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cz.cuni.mff.d3s.autodebugger.agent.*;
@@ -80,7 +79,7 @@ class ScenarioTest {
     return Condition.pin(List.of(OLD, CHECKS), rules.getName() + "#" + name);
   }
 
-  private static void stopped(Gate.Report report, Policy.Reason... reasons) {
+  private static void stopped(Gate.Report report, String... reasons) {
     assertEquals(STOP, report.verdict().decision());
     var observed =
         report.verdict().objections().stream().map(Policy.Objection::reason).distinct().toList();
@@ -95,7 +94,8 @@ class ScenarioTest {
     Path trace = record(Scenario.BILLING, TOTALS, 160);
     var calls = Calls.recorded(trace, TOTALS::equals);
     var permission =
-        new Permission(TOTALS, pin(BillingRules.class, "cash"), pin(BillingRules.class, "bill"));
+        new Permission(
+            TOTALS, pin(BillingRules.class, "fix"), new Scope(List.of("outcome/return")));
     var balance = new Contract(TOTALS, pin(BillingRules.class, "balanced"));
     var contracts = new Contracts(List.of(balance), List.of(balance), Optional.of(permission));
     String round = "tender(order.payment(), line.netHellers())";
@@ -109,27 +109,31 @@ class ScenarioTest {
         allowed.report().facts().tests().stream()
             .anyMatch(
                 t ->
-                    t.role() == Policy.Role.REQUIRED
-                        && t.rejected() == 5
+                    t.role() == Policy.Role.PERMISSION
+                        && t.rejected() >= 5
                         && t.rejectedMutations() > 0));
 
     var wrong =
         overlay(TOTALS, round, "line.netHellers() + (order.payment()==Payment.CASH ? 1 : 0)");
     var comparison =
         new FixCheck(
-                List.of(OLD, CHECKS), wrong.newPath(), TIMEOUT, Optional.of(permission.mayChange()))
+                List.of(OLD, CHECKS),
+                wrong.newPath(),
+                TIMEOUT,
+                Optional.of(pin(BillingRules.class, "cash")))
             .check(trace, TOTALS::equals);
     assertTrue(comparison.report().totals().changed() > 0);
     assertEquals(0, comparison.report().exitCode());
     var blocked = wrong.check(calls, contracts).report();
-    stopped(blocked, REQUIRED_FAILED);
+    stopped(blocked, "UNEXPLAINED");
     var example = blocked.example().orElseThrow();
     assertEquals("outcome/return.netHellers", example.difference().orElseThrow().path());
     assertEquals(blocked.verdict().objections().get(0).call().orElseThrow(), example.id());
     assertInstanceOf(Observation.Observed.class, example.proposed());
 
     // A counterexample to treating one rejection as proof that a predicate is adequate.
-    var weak = new Permission(TOTALS, permission.mayChange(), pin(BillingRules.class, "returns"));
+    var weak =
+        new Permission(TOTALS, pin(BillingRules.class, "returns"), new Scope(List.of("outcome")));
     var missed =
         wrong
             .check(calls, new Contracts(List.of(balance), List.of(balance), Optional.of(weak)))
@@ -138,23 +142,27 @@ class ScenarioTest {
     assertEquals(blocked.totals(), missed.totals());
     var test =
         missed.facts().tests().stream()
-            .filter(t -> t.role() == Policy.Role.REQUIRED)
+            .filter(t -> t.role() == Policy.Role.PERMISSION)
             .findFirst()
             .orElseThrow();
     assertEquals(0, test.rejected());
     assertTrue(test.rejectedMutations() > 0);
 
     var noop = new Gate(List.of(OLD), List.of(OLD), List.of(CHECKS), TIMEOUT);
-    var unfixed = noop.check(calls, contracts).report();
+    var post = new Contract(TOTALS, pin(BillingRules.class, "bill"));
+    var unfixed =
+        noop.check(calls, new Contracts(List.of(balance), List.of(balance, post), Optional.empty()))
+            .report();
     assertEquals(0, unfixed.totals().changed());
-    stopped(unfixed, REQUIRED_FAILED);
+    stopped(unfixed, "BROKEN");
 
     var empty =
-        new Permission(TOTALS, pin(BillingRules.class, "any"), pin(BillingRules.class, "always"));
+        new Permission(
+            TOTALS, pin(BillingRules.class, "always"), new Scope(List.of("outcome/return")));
     var vacuous =
         wrong.check(calls, new Contracts(List.of(), List.of(), Optional.of(empty))).report();
-    stopped(vacuous, NO_REJECTION);
-    assertEquals(2, vacuous.verdict().objections().size());
+    stopped(vacuous, "TOOTHLESS");
+    assertEquals(1, vacuous.verdict().objections().size());
 
     var incompatible =
         overlay(
@@ -162,7 +170,9 @@ class ScenarioTest {
     var impossible = incompatible.check(calls, contracts).report();
     assertTrue(impossible.totals().unknown() > 0);
     assertTrue(impossible.structure().stream().anyMatch(s -> s.contains("rounding")));
-    assertEquals(NOT_COMPARABLE, impossible.verdict().objections().get(0).reason());
+    assertTrue(
+        impossible.verdict().objections().stream()
+            .anyMatch(o -> o.reason().equals("INCOMPARABLE")));
   }
 
   @Test
@@ -186,18 +196,25 @@ class ScenarioTest {
         List.of("band", "small"),
         accepted.facts().entered().stream().map(MethodRef::name).toList());
 
+    var indirect = new Contract(BAND, pin(ShopRules.class, "delegates"));
+    var meaning =
+        refactor
+            .check(calls, new Contracts(List.of(indirect), List.of(indirect), Optional.empty()))
+            .report();
+    stopped(meaning, "MAYBE_WEAKER");
+    assertTrue(meaning.facts().ratchet().get(0).detail().contains("reachable"));
     var mistake = overlay(BAND, original, "return quantity >= 10 ? 2 : 1;");
-    stopped(mistake.check(calls, stronger).report(), OUTSIDE, CONTRACT_FAILED);
+    stopped(mistake.check(calls, stronger).report(), "BROKEN", "UNEXPLAINED");
     var dead = overlay(BAND, original, original + " } private static int obsolete(){return -1;");
     var missed = dead.check(calls, stronger).report();
-    stopped(missed, UNEXERCISED);
+    stopped(missed, "UNEXERCISED");
     assertTrue(missed.verdict().objections().get(0).detail().contains("obsolete"));
 
     var weaker =
         refactor
             .check(calls, new Contracts(List.of(rule), List.of(range), Optional.empty()))
             .report();
-    stopped(weaker, WEAKER);
+    stopped(weaker, "WEAKER");
     assertTrue(weaker.witnesses().get(0).mutated());
     assertEquals(weaker.example().orElseThrow().id(), weaker.witnesses().get(0).id());
     var renamed = new Contract(BAND, pin(ShopRules.class, "same"));
@@ -205,6 +222,6 @@ class ScenarioTest {
         refactor
             .check(calls, new Contracts(List.of(rule), List.of(renamed), Optional.empty()))
             .report(),
-        UNPROVEN);
+        "MAYBE_WEAKER");
   }
 }

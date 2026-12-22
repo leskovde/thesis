@@ -5,7 +5,7 @@ val targets = project(":scenarios").extensions.getByType<SourceSetContainer>()["
 dependencies {
     "api"(project(":fixcheck"))
     "implementation"(libs.byte.buddy)
-    "testImplementation"(project(":trace-store"))
+    "implementation"(project(":trace-store"))
     "testImplementation"(project(":scenarios"))
     "testImplementation"(project(":agent"))
     "testImplementation"(targets.output)

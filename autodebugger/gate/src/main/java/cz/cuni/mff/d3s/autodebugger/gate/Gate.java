@@ -39,6 +39,8 @@ public record Gate(
 
   public record Report(
       Verdict verdict,
+      Binding binding,
+      History history,
       Optional<Example> example,
       Contracts contracts,
       Facts facts,
@@ -48,46 +50,70 @@ public record Gate(
 
   public record Result(Report report, Evidence evidence) {}
 
+  public record History(String head, List<String> known) {
+    public History {
+      known = List.copyOf(known);
+    }
+  }
+
   public Result check(Calls source, Contracts contracts) throws IOException {
+    return check(source, contracts, Optional.empty());
+  }
+
+  public Result check(Calls source, Contracts contracts, Optional<History> previous)
+      throws IOException {
+    var trace = source.trace();
+    String hash = trace.isPresent() ? Binding.file(trace.get()) : "";
     var recording = source.read();
+    var binding = Binding.of(this, contracts, trace.isPresent() ? hash : Binding.batch(recording));
+    var history = previous.orElseGet(() -> new History(binding.base(), List.of()));
     var delta = Bytecode.compare(oldPath, newPath);
     var paths = new ArrayList<>(oldPath);
     paths.addAll(predicatePath);
-    try (var predicates = new Replayer(paths, recording.crossings(), timeout)) {
-      var survey = new Survey(contracts, predicates);
+    var proposal = new ArrayList<>(newPath);
+    proposal.addAll(predicatePath);
+    try (var predicates = new Replayer(proposal, recording.crossings(), timeout);
+        var baseline = new Replayer(paths, recording.crossings(), timeout);
+        var code = new StableCode(paths, proposal, binding)) {
+      var survey = new Survey(contracts, predicates, baseline);
       var comparison =
           new FixCheck(oldPath, newPath, timeout, Optional.empty())
               .check(recording, Set.copyOf(delta.changed()), survey);
       var witnesses = new ArrayList<Witness>();
-      var ratchet =
-          contracts.before().stream()
-              .map(
-                  c ->
-                      Comparison.search(
-                          c, contracts.after(), recording.calls(), predicates, witnesses))
-              .toList();
+      List<Ratchet> ratchet = new ArrayList<>();
+      for (var c : contracts.before())
+        ratchet.add(
+            Comparison.search(
+                c, contracts.after(), recording.calls(), baseline, predicates, code, witnesses));
+      List<String> problems = new ArrayList<>(recording.problems());
+      if (!binding.equals(
+          Binding.of(
+              this,
+              contracts,
+              trace.isPresent() ? Binding.file(trace.get()) : binding.recording())))
+        problems.add("Inputs changed during evaluation");
       var facts =
           new Facts(
               survey.rows,
               recording.dropped(),
-              recording.problems(),
+              problems,
               survey.tests.stream().map(Challenges::summary).toList(),
               ratchet,
               delta.changed(),
               delta.changed().stream().filter(survey.entered::contains).toList());
-      var verdict = Policy.decide(facts);
+      var verdict = Policy.decide(facts, binding, history);
       var example =
           verdict.objections().stream()
-              .findFirst()
-              .flatMap(
-                  o ->
-                      o.call().isPresent()
-                          ? Optional.ofNullable(survey.examples.get(o.call().getAsLong()))
-                          : Optional.empty());
+              .flatMapToLong(o -> o.call().stream())
+              .mapToObj(survey.examples::get)
+              .filter(Objects::nonNull)
+              .findFirst();
       var totals = comparison.report().totals();
       var report =
           new Report(
               verdict,
+              binding,
+              history,
               example,
               contracts,
               facts,
@@ -109,7 +135,9 @@ public record Gate(
               proof.trials(),
               proof.claims(),
               "Only the comparable calls are claimed. The gate decision is not certified. "
-                  + report.totals()));
+                  + report.totals()
+                  + " "
+                  + binding));
     }
   }
 
@@ -121,24 +149,28 @@ public record Gate(
     private final Map<Long, Example> examples = new HashMap<>();
     private final Set<MethodRef> entered = new HashSet<>();
 
-    private record PermissionTests(MethodRef target, Challenges scope, Challenges required) {}
+    private record PermissionTests(MethodRef target, Challenges relation) {}
 
-    Survey(Contracts policy, Replayer predicates) {
+    Survey(Contracts policy, Replayer predicates, Replayer baseline) {
       permission =
           policy
               .permission()
               .map(
                   p -> {
-                    var scope =
-                        new Challenges(p.target(), p.mayChange(), Role.MAY_CHANGE, predicates);
-                    var required =
-                        new Challenges(p.target(), p.required(), Role.REQUIRED, predicates);
-                    tests.add(scope);
-                    tests.add(required);
-                    return new PermissionTests(p.target(), scope, required);
+                    var relation =
+                        new Challenges(
+                            p.target(), p.relation(), Optional.of(p.scope()), true, baseline);
+                    tests.add(relation);
+                    return new PermissionTests(p.target(), relation);
                   });
       for (var c : policy.after()) {
-        var test = new Challenges(c.target(), c.predicate(), Role.CONTRACT, predicates);
+        var test =
+            new Challenges(
+                c.target(),
+                c.predicate(),
+                Optional.empty(),
+                !policy.before().contains(c),
+                predicates);
         contracts.computeIfAbsent(c.target(), m -> new ArrayList<>()).add(test);
         tests.add(test);
       }
@@ -152,30 +184,25 @@ public record Gate(
           new Example(
               call.id(), call.method(), call.before(), old, next.observation(), row.difference()));
       entered.addAll(next.entered());
+      String key = Binding.key(call);
       if (row.status() == FixReport.Status.UNKNOWN || row.status() == FixReport.Status.UNFAITHFUL) {
-        rows.add(
-            new Row(
-                call.id(),
-                row.status(),
-                row.reason(),
-                Optional.empty(),
-                Optional.empty(),
-                List.of()));
+        rows.add(new Row(call.id(), key, row.status(), row.reason(), Optional.empty(), List.of()));
         return;
       }
       var seen = (Observation.Observed) next.observation();
       var updated = Mutations.with(call, seen.outcome(), seen.after());
-      var allowed = permission.filter(p -> p.target().equals(call.method()));
-      var scope = allowed.map(p -> p.scope().test(call, updated));
-      var required =
-          scope
-              .filter(s -> s.result().answer() == FixReport.Answer.HOLDS)
-              .map(s -> allowed.orElseThrow().required().test(call, updated));
+      var actual = (Observation.Observed) old;
+      var original = Mutations.with(call, actual.outcome(), actual.after());
+      var allowed =
+          permission
+              .filter(
+                  p -> row.status() == FixReport.Status.CHANGED && p.target().equals(call.method()))
+              .map(p -> p.relation().test(original, updated));
       var readings =
           contracts.getOrDefault(call.method(), List.of()).stream()
               .map(t -> t.test(call, updated))
               .toList();
-      rows.add(new Row(call.id(), row.status(), row.reason(), scope, required, readings));
+      rows.add(new Row(call.id(), key, row.status(), row.reason(), allowed, readings));
     }
   }
 }

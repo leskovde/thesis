@@ -1,10 +1,10 @@
 package cz.cuni.mff.d3s.autodebugger.gate;
 
-import static cz.cuni.mff.d3s.autodebugger.fixcheck.FixReport.Answer.*;
-import static cz.cuni.mff.d3s.autodebugger.fixcheck.FixReport.Status.*;
+import static cz.cuni.mff.d3s.autodebugger.gate.Decision.Answer.*;
 
 import cz.cuni.mff.d3s.autodebugger.fixcheck.Condition.Result;
-import cz.cuni.mff.d3s.autodebugger.fixcheck.FixReport.Status;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.FixReport;
+import cz.cuni.mff.d3s.autodebugger.gate.Decision.Answer;
 import cz.cuni.mff.d3s.autodebugger.replay.JavaProperty;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import java.util.*;
@@ -12,34 +12,54 @@ import java.util.*;
 public final class Policy {
   private Policy() {}
 
-  public enum Decision {
+  public enum Vote {
     ACCEPT,
     STOP
   }
 
   public enum Role {
-    MAY_CHANGE,
-    REQUIRED,
+    PERMISSION,
     CONTRACT
   }
 
-  public enum Strength {
-    RETAINED,
-    WEAKER,
-    UNKNOWN
-  }
+  public record Reading(JavaProperty predicate, Result result) {
+    Answer answer() {
+      return switch (result.answer()) {
+        case HOLDS -> YES;
+        case DOES_NOT_HOLD -> NO;
+        default -> UNKNOWN;
+      };
+    }
 
-  public record Reading(JavaProperty predicate, Result result) {}
+    String detail() {
+      return predicate.method() + " " + result.answer() + " " + result.reason();
+    }
+  }
 
   public record Row(
       long id,
-      Status status,
+      String key,
+      FixReport.Status status,
       String reason,
-      Optional<Reading> scope,
-      Optional<Reading> required,
+      Optional<Reading> permission,
       List<Reading> contracts) {
     public Row {
       contracts = List.copyOf(contracts);
+    }
+
+    Decision.Row model() {
+      var compared =
+          switch (status) {
+            case CHANGED -> Decision.Compared.DIFFERENT;
+            case UNCHANGED -> Decision.Compared.EQUAL;
+            default -> Decision.Compared.NOT_COMPARABLE;
+          };
+      return new Decision.Row(
+          key,
+          compared,
+          permission.map(Reading::answer).orElse(NO),
+          all(contracts.stream().map(Reading::answer).toList()),
+          false);
     }
   }
 
@@ -52,10 +72,24 @@ public final class Policy {
       int rejected,
       int mutations,
       int rejectedMutations,
-      int unanswered) {}
+      int outside,
+      int escaped,
+      int unanswered,
+      boolean added) {
+    Answer teeth() {
+      if (escaped > 0) return NO;
+      if (observed == 0) return UNKNOWN;
+      if (!added || rejectedMutations > 0 || (role == Role.CONTRACT && rejected > 0)) return YES;
+      return unanswered > 0 || mutations == 0 ? UNKNOWN : NO;
+    }
+  }
 
   public record Ratchet(
-      MethodRef target, JavaProperty removed, Strength strength, OptionalLong example) {}
+      MethodRef target,
+      JavaProperty previous,
+      Answer strength,
+      OptionalLong example,
+      String detail) {}
 
   public record Facts(
       List<Row> rows,
@@ -73,102 +107,108 @@ public final class Policy {
       changed = List.copyOf(changed);
       entered = List.copyOf(entered);
     }
+
+    Decision.Report model(Binding binding) {
+      return new Decision.Report(
+          binding.base(),
+          binding.to(),
+          all(ratchet.stream().map(Ratchet::strength).toList()),
+          false,
+          all(tests.stream().map(Tests::teeth).toList()),
+          rows.stream().map(Row::model).toList());
+    }
   }
 
-  public enum Reason {
-    NO_CALLS,
-    RECORDING,
-    DROPPED,
-    UNFAITHFUL_CALL,
-    NOT_COMPARABLE,
-    SILENT,
-    OUTSIDE,
-    REQUIRED_FAILED,
-    CONTRACT_FAILED,
-    WEAKER,
-    UNPROVEN,
-    UNTESTED,
-    NO_REJECTION,
-    UNEXERCISED
-  }
+  public record Objection(String reason, OptionalLong call, String detail) {}
 
-  public record Objection(Reason reason, OptionalLong call, String detail) {}
-
-  public record Verdict(Decision decision, List<Objection> objections) {
+  public record Verdict(Vote decision, List<Objection> objections) {
     public Verdict {
       objections = List.copyOf(objections);
     }
   }
 
-  /** No search, loading, replay or evaluation here. Preserve every objection in input order. */
-  public static Verdict decide(Facts facts) {
-    var stops = new ArrayList<Objection>();
-    for (Row row : facts.rows()) {
-      var id = OptionalLong.of(row.id());
-      if (row.status() == UNKNOWN || row.status() == UNFAITHFUL) {
-        stops.add(
-            new Objection(
-                row.status() == UNKNOWN ? Reason.NOT_COMPARABLE : Reason.UNFAITHFUL_CALL,
-                id,
-                row.reason()));
-        continue;
+  private static Answer all(List<Answer> answers) {
+    return answers.contains(NO) ? NO : answers.contains(UNKNOWN) ? UNKNOWN : YES;
+  }
+
+  public static Verdict decide(Facts facts, Binding binding, Gate.History history) {
+    List<Objection> stops = new ArrayList<>();
+    preconditions(facts, stops);
+    Map<String, Row> rows = new HashMap<>();
+    facts.rows().forEach(r -> rows.put(r.key(), r));
+    for (var stop : Decision.objections(history.head(), history.known(), facts.model(binding))) {
+      String why = stop.why().name();
+      switch (stop.why()) {
+        case NOT_ON_HEAD ->
+            stops.add(
+                new Objection(
+                    why, OptionalLong.empty(), binding.base() + " expected " + history.head()));
+        case MISSING_CALL ->
+            stops.add(new Objection(why, OptionalLong.empty(), stop.call().orElseThrow()));
+        case TOOTHLESS -> {
+          for (var t : facts.tests())
+            if (t.teeth() != YES)
+              stops.add(
+                  new Objection(
+                      why,
+                      t.example(),
+                      t.role()
+                          + " "
+                          + t.predicate().method()
+                          + " for "
+                          + t.target()
+                          + " "
+                          + t.teeth()));
+        }
+        case WEAKER, MAYBE_WEAKER -> {
+          for (var strength : List.of(NO, UNKNOWN))
+            for (var r : facts.ratchet())
+              if (r.strength() == strength)
+                stops.add(
+                    new Objection(
+                        strength == NO ? "WEAKER" : "MAYBE_WEAKER",
+                        r.example(),
+                        r.target() + " " + r.previous().method() + " " + r.detail()));
+        }
+        default -> {
+          var row = Objects.requireNonNull(rows.get(stop.call().orElseThrow()));
+          var id = OptionalLong.of(row.id());
+          for (var answer : List.of(NO, UNKNOWN))
+            for (var r : row.contracts())
+              if (r.answer() == answer)
+                stops.add(new Objection(answer == NO ? "BROKEN" : "UNJUDGED", id, r.detail()));
+          if (row.model().compared() == Decision.Compared.NOT_COMPARABLE)
+            stops.add(new Objection("INCOMPARABLE", id, row.status() + " " + row.reason()));
+          if (row.status() == FixReport.Status.CHANGED && row.model().permitted() != YES)
+            stops.add(
+                new Objection(
+                    "UNEXPLAINED",
+                    id,
+                    row.permission().map(Reading::detail).orElse("No permission")));
+        }
       }
-      var scope = row.scope().map(r -> r.result().answer()).orElse(DOES_NOT_HOLD);
-      if (scope == HOLDS) {
-        if (row.required().isEmpty())
-          stops.add(new Objection(Reason.SILENT, id, "Missing required answer"));
-        row.required().ifPresent(r -> require(stops, id, r, Reason.REQUIRED_FAILED));
-      } else if (scope == DOES_NOT_HOLD) {
-        if (row.status() == CHANGED)
-          stops.add(
-              new Objection(
-                  Reason.OUTSIDE,
-                  id,
-                  row.scope()
-                      .map(r -> r.predicate().method() + " did not allow this change")
-                      .orElse("No permission")));
-      } else stops.add(new Objection(Reason.SILENT, id, detail(row.scope().orElseThrow())));
-      for (var reading : row.contracts()) require(stops, id, reading, Reason.CONTRACT_FAILED);
     }
-    for (var r : facts.ratchet())
-      if (r.strength() != Strength.RETAINED)
-        stops.add(
-            new Objection(
-                r.strength() == Strength.WEAKER ? Reason.WEAKER : Reason.UNPROVEN,
-                r.example(),
-                r.target() + " lost " + r.removed().method()));
-    for (var t : facts.tests()) {
-      String predicate = t.role() + " " + t.predicate().method() + " for " + t.target();
-      if (t.observed() == 0) stops.add(new Objection(Reason.UNTESTED, t.example(), predicate));
-      else if (t.rejectedMutations() == 0 && (t.role() == Role.REQUIRED || t.rejected() == 0))
-        stops.add(new Objection(Reason.NO_REJECTION, t.example(), predicate));
-    }
+    return new Verdict(stops.isEmpty() ? Vote.ACCEPT : Vote.STOP, stops);
+  }
+
+  /** Additional operational checks. The laws in Bend do not cover these. */
+  private static void preconditions(Facts facts, List<Objection> stops) {
+    if (facts.rows().isEmpty())
+      stops.add(new Objection("NO_CALLS", OptionalLong.empty(), "No calls"));
+    if (facts.dropped() != 0)
+      stops.add(new Objection("DROPPED", OptionalLong.empty(), facts.dropped() + " dropped"));
+    for (var problem : facts.problems())
+      stops.add(new Objection("RECORDING", OptionalLong.empty(), problem));
     var entered = Set.copyOf(facts.entered());
     for (var method : facts.changed())
       if (!entered.contains(method))
-        stops.add(new Objection(Reason.UNEXERCISED, OptionalLong.empty(), method.toString()));
-    if (facts.rows().isEmpty())
-      stops.add(new Objection(Reason.NO_CALLS, OptionalLong.empty(), "No calls"));
-    if (facts.dropped() != 0)
-      stops.add(new Objection(Reason.DROPPED, OptionalLong.empty(), facts.dropped() + " dropped"));
-    for (var problem : facts.problems())
-      stops.add(new Objection(Reason.RECORDING, OptionalLong.empty(), problem));
-    return new Verdict(stops.isEmpty() ? Decision.ACCEPT : Decision.STOP, stops);
-  }
-
-  private static void require(
-      List<Objection> stops, OptionalLong id, Reading reading, Reason failure) {
-    var answer = reading.result().answer();
-    if (answer != HOLDS)
-      stops.add(
-          new Objection(answer == DOES_NOT_HOLD ? failure : Reason.SILENT, id, detail(reading)));
-  }
-
-  private static String detail(Reading reading) {
-    return reading.predicate().method()
-        + " "
-        + reading.result().answer()
-        + " "
-        + reading.result().reason();
+        stops.add(new Objection("UNEXERCISED", OptionalLong.empty(), method.toString()));
+    for (var test : facts.tests())
+      if (test.observed() == 0)
+        stops.add(
+            new Objection(
+                "UNJUDGED",
+                OptionalLong.empty(),
+                "No applicable calls for " + test.target() + " " + test.predicate().method()));
   }
 }

@@ -9,8 +9,18 @@ public final class BillingRules {
     return order.payment() == Payment.CASH;
   }
 
-  public static boolean any(Order order) {
-    return true;
+  public static boolean fix(
+      Object[] before,
+      Object old,
+      Throwable failure,
+      Object[] exit,
+      Object result,
+      Throwable thrown,
+      Object[] after) {
+    return cash((Order) before[1])
+        && failure == null
+        && old instanceof Totals
+        && bill(before, result, thrown, after);
   }
 
   public static boolean bill(Object[] before, Object result, Throwable thrown, Object[] after) {
@@ -28,11 +38,25 @@ public final class BillingRules {
     return t.equals(new Totals(net, tax, due - net - tax, due));
   }
 
-  public static boolean always(Object[] before, Object result, Throwable thrown, Object[] after) {
+  public static boolean always(
+      Object[] before,
+      Object old,
+      Throwable failure,
+      Object[] exit,
+      Object result,
+      Throwable thrown,
+      Object[] after) {
     return true;
   }
 
-  public static boolean returns(Object[] before, Object result, Throwable thrown, Object[] after) {
+  public static boolean returns(
+      Object[] before,
+      Object old,
+      Throwable failure,
+      Object[] exit,
+      Object result,
+      Throwable thrown,
+      Object[] after) {
     return thrown == null;
   }
 

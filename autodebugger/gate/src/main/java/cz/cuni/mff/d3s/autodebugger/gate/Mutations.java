@@ -9,10 +9,6 @@ import java.util.stream.Stream;
 final class Mutations {
   private Mutations() {}
 
-  static Stream<CallRecord> inputs(CallRecord c) {
-    return variants(c, c.before(), 12).map(s -> replace(c, s, c.outcome(), c.after()));
-  }
-
   static Stream<CallRecord> behaviours(CallRecord c) {
     Stream<CallRecord> outcomes = Stream.empty();
     if (c.outcome() instanceof Outcome.Returned r) {

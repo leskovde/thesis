@@ -17,9 +17,11 @@ public record Contracts(
     }
   }
 
-  public record Permission(MethodRef target, JavaProperty mayChange, JavaProperty required) {
+  public record Permission(MethodRef target, JavaProperty relation, Scope scope) {
     public Permission {
-      requireFull(required);
+      if (!relation.isRelation())
+        throw new IllegalArgumentException(
+            "Expected a seven-argument relation for " + relation.method());
     }
   }
 

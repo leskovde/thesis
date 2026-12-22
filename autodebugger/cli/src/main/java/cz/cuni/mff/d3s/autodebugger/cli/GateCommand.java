@@ -31,7 +31,7 @@ final class GateCommand implements Callable<Integer> {
 
   @Option(
       names = "--predicates",
-      description = "Trusted classes appended to the old path for predicates only")
+      description = "Trusted classes appended to both paths for predicates only")
   String predicates = "";
 
   @Option(
@@ -49,8 +49,19 @@ final class GateCommand implements Callable<Integer> {
       description = "New contract, Target#method=Rules#contract. Repeat as needed")
   List<String> after = new ArrayList<>();
 
-  @Option(names = "--permission", description = "Target#method=Rules#mayChange,Rules#required")
+  @Option(names = "--permission", description = "Target#method=Rules#relation")
   @Nullable String permission;
+
+  @Option(
+      names = "--allow",
+      description = "Repeat for each mutable path, such as outcome/return.total")
+  List<String> paths = new ArrayList<>();
+
+  @Option(names = "--known", description = "Head and call keys saved after the previous acceptance")
+  @Nullable Path known;
+
+  @Option(names = "--save-known", description = "Write new head and call keys on acceptance only")
+  @Nullable Path saveKnown;
 
   @Option(names = "--output", description = "New evidence file (default <trace>.gate.adce)")
   @Nullable Path output;
@@ -67,7 +78,10 @@ final class GateCommand implements Callable<Integer> {
     var extra = Main.Execution.files(predicates);
     var path = new ArrayList<>(old);
     path.addAll(extra);
+    var traceDigest = Binding.file(trace);
     var all = Recording.read(trace, m -> true);
+    if (!traceDigest.equals(Binding.file(trace)))
+      throw new IOException("Recording changed while reading");
     var targets = all.calls().stream().map(CallRecord::method).distinct().toList();
     var problems = new ArrayList<>(all.problems());
     for (String name : methods)
@@ -81,15 +95,41 @@ final class GateCommand implements Callable<Integer> {
             .toList();
     var recording = new Recording(selected, all.crossings(), all.dropped(), problems);
     var rules = new Rules(targets, path);
+    var nextPath = new ArrayList<>(next);
+    nextPath.addAll(extra);
+    var proposed = new Rules(targets, nextPath);
+    Optional<Gate.History> history = Optional.empty();
+    Path previous = known;
+    if (previous != null) {
+      var lines = Files.readAllLines(previous);
+      if (lines.isEmpty() || !lines.get(0).matches("[a-f0-9]{64}"))
+        throw new IllegalArgumentException("Expected version digest in --known");
+      history = Optional.of(new Gate.History(lines.get(0), lines.subList(1, lines.size())));
+    }
+    Path save = saveKnown;
+    if (save != null && (Files.exists(save) || save.equals(file)))
+      throw new FileAlreadyExistsException(save.toString());
     var policy =
         new Contracts(
-            rules.contracts(before), rules.contracts(after), rules.permission(permission));
-    var result = new Gate(old, next, extra, Duration.ofSeconds(30)).check(() -> recording, policy);
+            rules.contracts(before),
+            proposed.contracts(after),
+            rules.permission(permission, paths));
+    var result =
+        new Gate(old, next, extra, Duration.ofSeconds(30))
+            .check(Calls.from(trace, recording), policy, history);
+    if (!traceDigest.equals(result.report().binding().recording()))
+      throw new IOException("Recording changed while checking");
     EvidenceWriter.write(file, result.evidence());
     Gate.Report report = result.report();
+    if (save != null && report.verdict().decision() == Policy.Vote.ACCEPT) {
+      List<String> lines = new ArrayList<>();
+      lines.add(report.binding().to());
+      report.facts().rows().forEach(r -> lines.add(r.key()));
+      Files.write(save, lines, StandardOpenOption.CREATE_NEW);
+    }
     if (json) System.out.println(Json.encode(Map.of("file", file.toString(), "report", report)));
     else show(report, file);
-    return report.verdict().decision() == Policy.Decision.ACCEPT ? 0 : 4;
+    return report.verdict().decision() == Policy.Vote.ACCEPT ? 0 : 4;
   }
 
   private static boolean matches(MethodRef method, String name) {
@@ -130,19 +170,22 @@ final class GateCommand implements Callable<Integer> {
       return result;
     }
 
-    Optional<Contracts.Permission> permission(@Nullable String spec)
+    Optional<Contracts.Permission> permission(@Nullable String spec, List<String> allowed)
         throws IOException, ClassNotFoundException {
-      if (spec == null) return Optional.empty();
+      if (spec == null) {
+        if (!allowed.isEmpty()) throw new IllegalArgumentException("--allow needs --permission");
+        return Optional.empty();
+      }
       var target = resolve(spec);
-      var pair = spec.substring(spec.indexOf('=') + 1).split(",", -1);
-      if (pair.length != 2)
-        throw new IllegalArgumentException("Expected Target#method=Rules#mayChange,Rules#required");
-      return Optional.of(new Contracts.Permission(target, pin(pair[0]), pin(pair[1])));
+      return Optional.of(
+          new Contracts.Permission(
+              target, pin(spec.substring(spec.indexOf('=') + 1)), new Scope(allowed)));
     }
   }
 
   private static void show(Gate.Report report, Path file) {
     System.out.println(report.verdict().decision() + "  " + report.totals());
+    System.out.println(report.binding());
     for (var reason : report.verdict().objections()) {
       String id = reason.call().isPresent() ? "#" + reason.call().getAsLong() + "  " : "";
       System.out.println(id + reason.reason() + "  " + Main.safe(reason.detail()));

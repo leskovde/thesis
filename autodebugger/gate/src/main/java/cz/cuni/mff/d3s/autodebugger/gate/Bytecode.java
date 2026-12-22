@@ -75,10 +75,6 @@ final class Bytecode {
         }
       } else {
         try (var jar = jar(path)) {
-          var manifest = jar.getManifest();
-          if (manifest != null
-              && manifest.getMainAttributes().containsKey(Attributes.Name.CLASS_PATH))
-            throw new IOException("Indirect class path in " + path);
           jar.versionedStream().forEach(file -> add(found, path, file.getName()));
         }
       }
