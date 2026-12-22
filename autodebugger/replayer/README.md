@@ -132,6 +132,46 @@ has a gap there and the other an object of the same type, nobody can say whether
 NOT_COMPARABLE with the place. If the types differ, or one is null, it is a difference. The parts of
 an unread JDK object that the recorder did save must still equal those in the recording.
 
+### Resources that a crossing returned
+
+A connection, statement or result set cannot be saved, but all that a program learns from one is
+what its methods answer, and those are crossings in the record. So the replay gets a stand-in with
+all interfaces of the recorded class. Each call on it takes the next answer, if name, parameters,
+arguments and **the object that is asked** are those of the record.
+
+This needs the recorder to number resources, with the same number wherever the object occurs in one
+call record. Two open statements often get the same question (`setString(1, key)`), and nothing else
+tells which was asked. The number is read from the reason of the opaque object, `resource 3 outside
+the heap`. Without it the replay ends at the crossing, as for any other gap.
+
+Null checks, `==`, tests and casts to interfaces, and keeping the object in application fields or
+arrays work as recorded. Everything else ends the replay: `getClass`, tests and casts to classes,
+`hashCode`, `equals`, `toString`, methods without a recorded answer, and giving the object to JDK
+code, even to a list. So does another order than the recorded one: what a resource answers depends
+on what was done to it before, so `MATCH_RECORDED` does not apply to it. A resource that the state
+before holds stays a gap, also when a crossing returns it. A resource whose class is not on the class
+path, or that the program sees as a class (`Socket`, `FileChannel`), has no stand-in.
+
+### Boxed numbers and strings
+
+Java boxes small numbers to shared objects, so a number that a call boxes is often an object that
+the state already holds. The replayer restores the boxes that Java shares as those objects. A
+recording does not say that a box came from a constructor (or from Java serialisation), nor that a
+string is a literal, which is shared too. Therefore
+
+* a difference in nothing but the identity of boxes and strings is NOT_COMPARABLE, never DIVERGED,
+* with two boxes of one small number at most one is the shared one, so that only a result equal to
+  the recorded one counts, and
+* a program that compares boxes with `==` may take another branch if a box came from a constructor.
+
+### Interference by other threads
+
+DIVERGED says that the call alone does not lead from the recorded state before to the recorded state
+after. It does not say why. Another thread may have changed the state meanwhile, as in the shop
+scenario, where the shared cache grows during calls that found their price in it. The record cannot
+tell this from a wrong replay: that other calls overlap in time is a hint, not a proof, and that none
+do proves nothing, because calls can be dropped or not probed.
+
 ### What can still fool it
 
 * Initialisers that read what neither the catalogue nor the ambient settings cover: identity hash
@@ -140,6 +180,8 @@ an unread JDK object that the recorder did save must still equal those in the re
 * The level of a logger. Loggers are known by name only.
 * Mutable fields of an enum constant reached by `valueOf` or `values` of the JDK, without a static
   read or a snapshot that shows it.
+* JDK code that gets a resource from application code through a function (`map(x -> connection)`)
+  and then asks for its class.
 * `sun.misc.Unsafe`, and JDK code not listed above that reads private fields by itself.
 * An array with a gap given to a method that an application class inherits from the JDK, such as
   `writeObject` of its own `ObjectOutputStream`. Calls are recognised by the class they name.
@@ -159,8 +201,8 @@ in the recorder, so a replay cannot miss a change to it. JDK constants with stat
 gaps, also as in the recorder: every ForkJoinPool, `System.in`, a replaced `System.out` or
 `System.err`, and a file system of the application.
 
-`List.of(x)` and `Set.of(x)` mark their empty second slot with one particular object. Recordings
-show it as a plain `Object`, so a plain `Object` that is used nowhere else is taken for that mark. A
+`List.of(x)` and `Set.of(x)` mark their empty second slot with one particular object. Some
+recordings show it as a plain `Object`, so a plain `Object` that is used nowhere else is taken for that mark. A
 `List.of(x, new Object())` would be restored with one element.
 
 ## Crossing coverage
@@ -235,8 +277,8 @@ model and is a gap. Lambdas created within the replay can execute, but a state a
 outcome that holds one yields NOT_COMPARABLE.
 
 `Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
-without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in another order than the recorded one, or nobody can tell,
-only a result equal to the recorded one counts: anything else, and every result for a changed state,
+without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in
+another order than the recorded one, or nobody can tell, only a result equal to the recorded one counts: anything else, and every result for a changed state,
 is NOT_COMPARABLE. This needs the recorder to save `ImmutableCollections.SALT32L` and `REVERSE`. A
 collection that the method itself creates is not covered: a loop over it can still diverge.
 

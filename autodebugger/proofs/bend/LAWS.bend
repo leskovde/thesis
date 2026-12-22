@@ -5,6 +5,7 @@ import ./snapshot.bend as S
 import ./evidence.bend as E
 import ./experiments.bend as X
 import ./gaps.bend as U
+import ./gate.bend as T
 
 # The laws, in plain Bend. README.md explains each in words, with its
 # assumptions and limits. Read `{a == b : T}` as "a equals b", `for` as "for
@@ -452,3 +453,125 @@ law same_number_of_gaps:
   for +t: U.State
   for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
   {U.gaps(s) == U.gaps(t) : Nat}
+
+# The gate
+# --------
+# gate.bend holds the decision and says when a report is true. A history h is a
+# list of accepted changes that starts at version `head`; what is left of a
+# history after some changes is again a history, so `head` can be any version.
+# Every law here takes the reports as true: what provers, replays and judges
+# found is not checked by the gate.
+
+# If the last version allows what the first did not, a change in between let it
+# in, and a person approved that change as a weakening. "Allows" means that all
+# contracts of that version accept behaviour b from state s.
+law only_an_approval_weakens:
+  for -S: Data
+  for -B: Data
+  for -program: T.Programs(S, B)
+  for -allows: T.Contracts(S, B)
+  for -permits: T.Permissions(S, B)
+  for -state: Nat -> S
+  for +h: List<&2, T.Report>
+  for +head: Nat
+  for +known: List<&2, Nat>
+  for +s: S
+  for +b: B
+  for +says: List<&2, Bool>
+  for table: T.Table(S, B, allows, s, b, h, says)
+  for passed: T.Passed(h, head, known)
+  for reports_true: T.TrueReports(S, B, program, allows, permits, state, h)
+  for +refused_at_first: {allows(head, s, b) == False{} : Bool}
+  for +allowed_at_last: {allows(T.last(h, head), s, b) == True{} : Bool}
+  T.LetIn<S, B, allows, s, b, h>
+
+# With no approved weakening, all that the last version allows was allowed by
+# the first, in every state and not only in the recorded ones.
+law without_approval_never_weaker:
+  for -S: Data
+  for -B: Data
+  for -program: T.Programs(S, B)
+  for -allows: T.Contracts(S, B)
+  for -permits: T.Permissions(S, B)
+  for -state: Nat -> S
+  for +h: List<&2, T.Report>
+  for +head: Nat
+  for +known: List<&2, Nat>
+  for passed: T.Passed(h, head, known)
+  for reports_true: T.TrueReports(S, B, program, allows, permits, state, h)
+  for +none: {T.weakening_approved(h) == False{} : Bool}
+  T.NotWeaker(S, B, allows, head, T.last(h, head))
+
+# A call that change r was compared on behaves at the end as it did before r, or
+# the last change that may have altered it was permitted to alter it to just
+# this, or a person approved the call in that change. A call that was recorded
+# later has this only from the change on that was first compared on it.
+law no_silent_change:
+  for -S: Data
+  for -B: Data
+  for -program: T.Programs(S, B)
+  for -allows: T.Contracts(S, B)
+  for -permits: T.Permissions(S, B)
+  for -state: Nat -> S
+  for +r: T.Report
+  for +later: List<&2, T.Report>
+  for +head: Nat
+  for +known: List<&2, Nat>
+  for +c: Nat
+  for +compared: {G.has(T.calls_of(T.rows_of(r)), c) == True{} : Bool}
+  for passed: T.Passed(r <> later, head, known)
+  for reports_true: T.TrueReports(S, B, program, allows, permits, state, r <> later)
+  T.Origin<S, B, program, permits, state, r <> later, head, T.last(r <> later, head), c>
+
+# After an accepted change its contracts hold for every call it was compared on,
+# or a person approved the call although the contracts could not be judged.
+law contracts_hold_on_compared_calls:
+  for -S: Data
+  for -B: Data
+  for -program: T.Programs(S, B)
+  for -allows: T.Contracts(S, B)
+  for -permits: T.Permissions(S, B)
+  for -state: Nat -> S
+  for +head: Nat
+  for +known: List<&2, Nat>
+  for +r: T.Report
+  for +c: Nat
+  for +compared: {G.has(T.calls_of(T.rows_of(r)), c) == True{} : Bool}
+  for +accepted: {T.decide(head, known, r) == T.Accept{} : T.Decision}
+  for report_true: T.TrueReport(S, B, program, allows, permits, state, r)
+  T.Held<S, B, program, allows, state, r, c>
+
+# Without an approval the new behaviour b of a compared call satisfies the
+# contracts that were in force before the change, whatever its permission says.
+# So a change of what the old contracts settle always needs a person.
+law a_permission_cannot_overrule_a_contract:
+  for -S: Data
+  for -B: Data
+  for -program: T.Programs(S, B)
+  for -allows: T.Contracts(S, B)
+  for -permits: T.Permissions(S, B)
+  for -state: Nat -> S
+  for +head: Nat
+  for +known: List<&2, Nat>
+  for +r: T.Report
+  for +c: Nat
+  for +s: S
+  for +b: B
+  for +starts_in: {state(c) == s : S}
+  for +behaves: {program(T.to_of(r), s) == b : B}
+  for +compared: {G.has(T.calls_of(T.rows_of(r)), c) == True{} : Bool}
+  for +accepted: {T.decide(head, known, r) == T.Accept{} : T.Decision}
+  for report_true: T.TrueReport(S, B, program, allows, permits, state, r)
+  for +no_weakening: {T.weakening_approved_in(r) == False{} : Bool}
+  for +not_approved: {T.person_approved(T.rows_of(r), c) == False{} : Bool}
+  {allows(head, s, b) == True{} : Bool}
+
+# Trivial, by looking at each case of `decide`: with an unproven ratchet, a call
+# that is not comparable or a missing judgement, nothing is accepted without a
+# person.
+law unknown_needs_a_person:
+  for +head: Nat
+  for +known: List<&2, Nat>
+  for +r: T.Report
+  for +accepted: {T.decide(head, known, r) == T.Accept{} : T.Decision}
+  {T.open_question(r) == False{} : Bool}

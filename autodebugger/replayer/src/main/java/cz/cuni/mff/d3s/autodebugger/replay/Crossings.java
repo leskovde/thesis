@@ -168,16 +168,18 @@ public final class Crossings {
       Queue<Numbered> answers =
           policy == CrossingPolicy.STRICT ? remaining : matches.get(Key.of(method, before));
       Numbered numbered = answers == null ? null : answers.poll();
-      if (numbered == null || !numbered.interaction().method().equals(method))
+      if (numbered == null
+          || !restore.resources.isSame(
+              numbered.interaction().method(), method, gaps.resource(args[0])))
         throw new IllegalArgumentException("Unrecorded crossing " + method);
       Interaction next = numbered.interaction();
-      requireKnown(next, "interactions[" + numbered.index() + "]/");
+      String where = "interactions[" + numbered.index() + "]/";
+      requireKnown(next, where);
       if (!Canonical.equivalent(next.arguments(), before))
         throw new IllegalArgumentException("Changed crossing arguments " + method);
       if (!CanonicalForm.equivalent(next.arguments(), next.after()))
         applyChanges(capture, before, CanonicalForm.of(next.after()), types, args);
-      Object[] result =
-          restore.outcome(next.outcome(), "interactions[" + numbered.index() + "]/outcome");
+      Object[] result = result(next.outcome(), where + "outcome");
       if (next.outcome() instanceof Outcome.Returned returned) {
         if (type.returnType() == void.class && result.length == 0) return null;
         if (result.length != 1
@@ -192,20 +194,56 @@ public final class Crossings {
       if (!thrown.getClass().getName().equals(((Outcome.Threw) next.outcome()).type()))
         throw new IllegalArgumentException("Wrong crossing exception");
     } catch (Throwable problem) {
-      failure = "Blocked " + method + ": " + problem;
+      // Closing resources on the way out fails too, and says less.
+      if (failure == null) failure = "Blocked " + method + ": " + problem;
       throw problem;
     }
     throw thrown;
   }
 
-  // Two unsaved objects of one type look alike, so nobody can say that the arguments match.
+  /** Restores what the crossing answered. */
+  private Object[] result(Outcome outcome, String where) throws ReflectiveOperationException {
+    Snapshot graph = Compare.state(outcome);
+    if (returnsResource(outcome, graph)) {
+      Gap gap = new Gap.Unread(where + "/result");
+      HeapNode node = graph.nodes().get(((Value.Ref) graph.roots().get(0)).node());
+      Object standIn = restore.resources.returned(node, gap, this);
+      if (standIn == null) throw gaps.touch(gap, "Needed a gap in the recording:");
+      return new Object[] {standIn};
+    }
+    return restore.outcome(outcome, where);
+  }
+
+  private static boolean returnsResource(Outcome outcome, Snapshot graph) {
+    return outcome instanceof Outcome.Returned
+        && graph.roots().size() == 1
+        && graph.roots().get(0) instanceof Value.Ref ref
+        && Resources.identity(graph.nodes().get(ref.node())).isPresent();
+  }
+
+  // Two unsaved objects of one type look alike, so nobody can say that the arguments match, unless
+  // the recorder numbered them. The answers of a resource depend on what was done to it before, so
+  // they are good only in the recorded order.
   private void requireKnown(Interaction crossing, String where) {
+    Snapshot result = Compare.state(crossing.outcome());
     var gap =
         new Places(crossing.arguments(), where + "before")
-            .firstOpaque()
-            .or(() -> new Places(crossing.outcome(), where + "outcome").firstOpaque())
-            .or(() -> new Places(crossing.after(), where + "after").firstOpaque());
+            .firstOpaque(i -> isUnknown(crossing.arguments(), i))
+            .or(
+                () ->
+                    new Places(crossing.outcome(), where + "outcome")
+                        .firstOpaque(
+                            i ->
+                                isUnknown(result, i) || !result.roots().contains(new Value.Ref(i))))
+            .or(
+                () ->
+                    new Places(crossing.after(), where + "after")
+                        .firstOpaque(i -> isUnknown(crossing.after(), i)));
     if (gap.isPresent()) throw gaps.touch(gap.get(), "Needed a gap in the recording:");
+  }
+
+  private boolean isUnknown(Snapshot graph, int node) {
+    return policy != CrossingPolicy.STRICT || Resources.identity(graph.nodes().get(node)).isEmpty();
   }
 
   // Captured identities and canonical nodes share BFS indices. Never replace caller objects

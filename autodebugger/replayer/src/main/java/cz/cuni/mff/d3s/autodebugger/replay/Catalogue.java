@@ -71,6 +71,24 @@ final class Catalogue {
         });
   }
 
+  private static final Map<String, Boolean> INTERFACES =
+      new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** Whether this class of the JDK (an internal name) is an interface. */
+  static boolean isInterface(String type) {
+    return INTERFACES.computeIfAbsent(
+        type,
+        name -> {
+          try {
+            return Class.forName(
+                    name.replace('/', '.'), false, ClassLoader.getPlatformClassLoader())
+                .isInterface();
+          } catch (ClassNotFoundException application) {
+            return true;
+          }
+        });
+  }
+
   static boolean direct(MethodRef ref) {
     return EXACT.contains(ref)
         || (ref.isConstructor() && CONSTRUCTORS.contains(ref.className()))

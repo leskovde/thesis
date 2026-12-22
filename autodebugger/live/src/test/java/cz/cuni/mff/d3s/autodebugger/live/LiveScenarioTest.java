@@ -153,8 +153,7 @@ class LiveScenarioTest {
             quotes.contains(
                 new Verdict.Reproduced(new Untouched(1, List.of("before/this.engine")))));
         // The customers are in a Map.of, whose order of iteration no recording shows. It only
-        // counts
-        // where the other thread already made a difference.
+        // counts where another thread already made a difference.
         onlyMissing(
             quotes.stream().filter(quote -> !isReordered(quote, "before/this.customers")).toList(),
             "before/this.engine");
@@ -165,15 +164,13 @@ class LiveScenarioTest {
       }
       case LIBRARY -> {
         allReproduced(verdicts, "assess");
-        // Both open a connection, and nobody can save one.
+        // Both open a connection. The replayer can stand in for one that the recorder numbered.
         onlyMissing(verdicts.getOrDefault("lend", List.of()), "interactions[0]/outcome/result");
         onlyMissing(verdicts.getOrDefault("giveBack", List.of()), "interactions[0]/outcome/result");
       }
       case WAREHOUSE -> {
-        // Orders for one shelf overlap, so some states after show the work of others.
-        List<Verdict> reservations = verdicts.getOrDefault("reserve", List.of());
-        assertTrue(reservations.contains(new Verdict.Reproduced()));
-        onlyMissing(reservations);
+        // One picker works on each shelf, so no other thread interferes.
+        allReproduced(verdicts, "reserve");
         // Every reservation is logged, to a file.
         onlyMissing(
             verdicts.getOrDefault("prepare", List.of()), "before/this.stock.val$journal.calls");
@@ -187,13 +184,13 @@ class LiveScenarioTest {
     all.forEach(verdict -> assertEquals(new Verdict.Reproduced(), verdict, method));
   }
 
-  /** Replays may fail for no other reason than these places. */
   private static boolean isReordered(Verdict verdict, String place) {
     return verdict instanceof Verdict.NotComparable failure
         && failure.reason().startsWith("Every JVM iterates")
         && failure.reason().endsWith(" " + place);
   }
 
+  /** Replays may fail for no other reason than these places. */
   private static void onlyMissing(List<Verdict> verdicts, String... places) {
     assertFalse(verdicts.isEmpty());
     for (Verdict verdict : verdicts)

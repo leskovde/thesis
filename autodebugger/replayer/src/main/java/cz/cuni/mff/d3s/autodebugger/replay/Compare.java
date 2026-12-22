@@ -22,17 +22,27 @@ final class Compare {
         && expected.outcome() instanceof Outcome.Threw e
         && !a.type().equals(e.type())) return new Verdict.Diverged("outcome/type");
     String path = actual instanceof Outcome.Threw ? "outcome/throw" : "outcome/return";
-    if (!Canonical.equivalent(state(expected.outcome()), state(actual)))
+    Snapshot result = state(expected.outcome());
+    Snapshot seen = state(actual);
+    boolean sameResult = Canonical.equivalent(result, seen);
+    if (sameResult && Canonical.equivalent(expected.after(), after))
+      return new Verdict.Reproduced(observed.gaps());
+    // First look for a difference that is more than the identity of a boxed number or a string.
+    Snapshot values = Boxes.merged(result);
+    if (!Canonical.equivalent(values, Boxes.merged(seen)))
       return verdict(
-          difference(path, state(expected.outcome()), state(actual)),
-          node ->
-              new Places(expected.outcome(), Canonical.of(state(expected.outcome())), "outcome")
-                  .of(node));
-    if (!Canonical.equivalent(expected.after(), after))
+          difference(path, values, Boxes.merged(seen)),
+          node -> new Places(expected.outcome(), Canonical.of(values), "outcome").of(node));
+    Snapshot state = Boxes.merged(expected.after());
+    if (!Canonical.equivalent(state, Boxes.merged(after)))
       return verdict(
-          difference("after", expected.after(), after),
-          node -> new Places(Canonical.of(expected.after()), "after").of(node));
-    return new Verdict.Reproduced(observed.gaps());
+          difference("after", state, Boxes.merged(after)),
+          node -> new Places(Canonical.of(state), "after").of(node));
+    Difference identity =
+        sameResult ? difference("after", expected.after(), after) : difference(path, result, seen);
+    return new Verdict.NotComparable(
+        "Equal but for the identity of a boxed number or a string, which recordings do not explain: "
+            + identity.path());
   }
 
   /**

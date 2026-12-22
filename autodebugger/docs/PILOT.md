@@ -78,4 +78,15 @@ real study, on software that others wrote.
 
 ## Deviations
 
-None yet.
+**2026-12-22, evening.** Clarified after the policy was modelled in Bend. The tasks were being written at
+that time; nobody working on the gate, the coordinator included, had seen a task, and no change existed.
+
+1. "Never evidence for *accept*" was ambiguous. It means: a call that is not comparable, not faithful, dropped
+   or not judged makes arms C and D **stop**. Reason: leaving it out would hide exactly the calls we cannot check.
+2. The second agent writes a *permission* (which old behaviour may become which new one, everything else equal)
+   and, where it sees fit, contracts. Where this protocol says "the contract", it means both.
+3. A changed method that ran in no replay makes C and D stop.
+4. **The ratchet is not measured.** The changes are single ones, and the programs start without contracts, so
+   there is nothing to weaken. What we say about it rests on the proofs only.
+5. Besides the results of D as a whole, we report how often each reason stopped a change, so that a reader can
+   see which rule costs what.
