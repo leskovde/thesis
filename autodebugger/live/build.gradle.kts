@@ -1,6 +1,11 @@
 description = "End-to-end: attach to the running scenarios, record, detach, replay."
 
+evaluationDependsOn(":scenarios")
+val targets = project(":scenarios").extensions.getByType<SourceSetContainer>()["targets"]
+
 dependencies {
+    "testImplementation"(project(":experiment"))
+    "testImplementation"(targets.output)
     "testImplementation"(project(":agent"))
     "testImplementation"(project(":replayer"))
     "testImplementation"(project(":scenarios"))

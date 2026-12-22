@@ -63,6 +63,7 @@ change  = l(call) blob(Snapshot joint) list(edit)
 edit    = b(0) list(i owner) i(slot) list(value old) list(value new) | b(1) list(i owner) text text
 value   = b(0) | b(1) text(primitive type) l(bits) | b(2) i(node)
 rule    = b(0) returns | b(1) blob(Outcome) same as | b(2) expression, an int
+        | b(3) text(reference) | b(4) text(class) text(method) text(descriptor) text(SHA-256)
 expression = b(0) i | b(1) i(root) text(class) text(field) | b(2) sum | b(3) quotient | b(4) if zero
 ```
 
@@ -121,3 +122,16 @@ External judgements cannot be accepted as testimony. The checker reruns the prim
 trial, compares its behaviour and judges the fresh observation again. An unavailable
 judgement supplies no witness. JUDGE remains an assumption of the proof. In particular
 the reader is responsible for the identity and suitability of supplied class paths.
+
+Tag 4 names a Java property by binary class name, method, JVM descriptor and
+lowercase SHA-256 of the declaring class file before instrumentation. The checker
+supplies a locally trusted method and class path. No code, paths or instructions
+to download anything are in the rule. The digest does not cover dependencies.
+The report prints the method and digest. A missing or mismatched binding, property
+exception, blocked effect, unexpected crossing or timeout yields NOT_COMPARABLE.
+
+The model assumes a consistent class for each input and ending. A Java
+property can also inspect the state after the call, and a reference uses the
+call's crossing tape. Applying the theorem requires those judgements to be
+consistent for equal inputs and endings in the evidence. Rerunning the workers
+does not prove this or establish that a property captures the user's intent.

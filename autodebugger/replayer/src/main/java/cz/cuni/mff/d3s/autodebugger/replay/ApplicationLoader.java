@@ -29,10 +29,17 @@ final class ApplicationLoader extends URLClassLoader {
   @Override
   protected Class<?> findClass(String name) throws ClassNotFoundException {
     if (name.equals(Crossings.class.getName())) return Crossings.class;
+    return define(name, null);
+  }
+
+  Class<?> define(String name, @Nullable JavaProperty property) throws ClassNotFoundException {
     URL resource = findResource(name.replace('.', '/') + ".class");
     if (resource == null) throw new ClassNotFoundException(name);
     try (InputStream input = resource.openStream()) {
-      byte[] bytes = rewrite(input.readAllBytes());
+      byte[] raw = input.readAllBytes();
+      if (property != null && !property.sha256().equals(JavaProperty.digest(raw)))
+        throw new IllegalArgumentException("Property class digest mismatch");
+      byte[] bytes = rewrite(raw);
       return defineClass(name, bytes, 0, bytes.length);
     } catch (IOException e) {
       throw new ClassNotFoundException(name, e);

@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.evidence;
 
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
+import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.PrimitiveType;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
@@ -22,6 +23,18 @@ public sealed interface Rule {
     }
 
     Verdict evaluate(Rerun runtime, CallRecord call, Snapshot before, Trial.Observed actual);
+  }
+
+  record Property(MethodRef method, String sha256) implements External {
+    public Property {
+      if (!sha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Expected SHA-256");
+    }
+
+    @Override
+    public Verdict evaluate(
+        Rerun runtime, CallRecord call, Snapshot before, Trial.Observed actual) {
+      return runtime.property(this, call, before, actual);
+    }
   }
 
   record Agrees(String reference) implements External {

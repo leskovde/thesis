@@ -1,0 +1,87 @@
+package cz.cuni.mff.d3s.autodebugger.replay;
+
+import cz.cuni.mff.d3s.autodebugger.trace.*;
+import java.io.*;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.*;
+import java.security.*;
+import java.util.*;
+
+/** A locally trusted entry point. The child checks the bytes it actually defines. */
+public record JavaProperty(MethodRef method, String sha256) {
+  public static JavaProperty of(Method method) throws IOException {
+    Class<?> owner = method.getDeclaringClass();
+    String descriptor =
+        MethodType.methodType(method.getReturnType(), method.getParameterTypes())
+            .descriptorString();
+    String resource = "/" + owner.getName().replace('.', '/') + ".class";
+    try (InputStream input = owner.getResourceAsStream(resource)) {
+      if (input == null) throw new IOException("Missing " + resource);
+      return new JavaProperty(
+          new MethodRef(owner.getName(), method.getName(), descriptor),
+          digest(input.readAllBytes()));
+    }
+  }
+
+  static String digest(byte[] raw) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw));
+    } catch (NoSuchAlgorithmException missing) {
+      throw new AssertionError(missing);
+    }
+  }
+
+  private static final MethodType FULL =
+      MethodType.methodType(
+          boolean.class, Object[].class, Object.class, Throwable.class, Object[].class);
+
+  Observation invoke(CallRecord call, ApplicationLoader loader)
+      throws ReflectiveOperationException {
+    Class<?> owner = loader.define(method.className(), this);
+    MethodType type = MethodType.fromMethodDescriptorString(method.descriptor(), loader);
+    Method target = owner.getDeclaredMethod(method.name(), type.parameterArray());
+    if (!Modifier.isStatic(target.getModifiers())
+        || type.returnType() != boolean.class
+        || target.getReturnType() != boolean.class)
+      throw new IllegalArgumentException("Expected a static boolean property");
+    target.setAccessible(true);
+    Restore restore = loader.restore;
+    Object[] before = values(restore, call.before());
+    Object[] result = values(restore, Compare.state(call.outcome()));
+    Object[] args;
+    if (type.equals(FULL)) {
+      boolean threw = call.outcome() instanceof Outcome.Threw;
+      args =
+          new Object[] {
+            before,
+            threw || result.length == 0 ? null : result[0],
+            threw ? result[0] : null,
+            values(restore, call.after())
+          };
+    } else {
+      if (call.outcome() instanceof Outcome.Threw)
+        throw new IllegalArgumentException("Typed property requires normal return");
+      args = Arrays.copyOfRange(before, 1, call.before().roots().size() + result.length);
+      if (result.length != 0) args[args.length - 1] = result[0];
+    }
+    Crossings crossings = loader.crossings();
+    crossings.begin();
+    boolean holds = (boolean) target.invoke(null, args);
+    crossings.end();
+    crossings.verify();
+    Value answer = new Value.Primitive(PrimitiveType.BOOLEAN, holds ? 1 : 0);
+    return new Observation.Observed(
+        new Outcome.Returned(new Snapshot(List.of(), List.of(answer))),
+        call.after(),
+        CrossingPolicy.STRICT);
+  }
+
+  // Keep the two graphs independent, even when both mention a static field.
+  private static Object[] values(Restore restore, Snapshot state)
+      throws ReflectiveOperationException {
+    restore.validate(state);
+    List<Value> roots = new ArrayList<>(state.roots());
+    for (var field : state.statics()) roots.add(field.value());
+    return restore.roots(new Snapshot(state.nodes(), roots));
+  }
+}

@@ -157,6 +157,12 @@ public final class EvidenceWriter {
     } else if (rule instanceof Rule.Agrees agrees) {
       out.writeByte(3);
       text(agrees.reference());
+    } else if (rule instanceof Rule.Property property) {
+      out.writeByte(4);
+      text(property.method().className());
+      text(property.method().name());
+      text(property.method().descriptor());
+      text(property.sha256());
     }
   }
 

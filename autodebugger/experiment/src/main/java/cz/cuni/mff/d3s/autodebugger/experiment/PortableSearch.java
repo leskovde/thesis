@@ -57,6 +57,9 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       Limits limits) {
     if (replay.policy() != cz.cuni.mff.d3s.autodebugger.replay.CrossingPolicy.STRICT)
       throw new IllegalArgumentException("external rules require strict replay");
+    if (runtime.propertyWorker().isPresent()
+        && runtime.propertyWorker().get().worker() == replay.worker())
+      throw new IllegalArgumentException("use a separate property worker");
     if (rule instanceof Rule.Agrees agrees
         && (version.equals(agrees.reference())
             || runtime.workers().get(agrees.reference()) == replay.worker()))
