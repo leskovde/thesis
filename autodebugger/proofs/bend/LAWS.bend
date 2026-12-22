@@ -3,6 +3,7 @@ import ./graph.bend as G
 import ./program.bend as P
 import ./snapshot.bend as S
 import ./evidence.bend as E
+import ./gaps.bend as U
 
 # The laws, in plain Bend. README.md explains each in words, with its
 # assumptions and limits. Read `{a == b : T}` as "a equals b", `for` as "for
@@ -253,3 +254,84 @@ law rerun_trials_happened:
   for +versions: E.Versions()
   for +confirmed: {E.rerun(trials, fuel, versions) == True{} : Bool}
   E.Happened(trials, versions)
+
+# Gaps
+# ----
+
+# States that differ only in gaps: if the replay from one touches no gap, the
+# replay from the other touches none, ends alike and changes the same.
+law untouched_gaps_do_not_matter:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +t: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  for +untouched: {U.touched(U.out(U.replay(fuel, code, p, env, s))) == False{} : Bool}
+  exs also: {U.touched(U.out(U.replay(fuel, code, p, env, t))) == False{} : Bool}
+  U.SameRun(s, U.replay(fuel, code, p, env, s), t, U.replay(fuel, code, p, env, t))
+
+# The use of it: s is the recorded state, t the full one. The real program, which
+# no watch stops, did what a replay shows that touched no gap.
+law untouched_replay_shows_the_real_run:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +t: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  for +untouched: {U.touched(U.out(U.replay(fuel, code, p, env, s))) == False{} : Bool}
+  U.SameRun(s, U.replay(fuel, code, p, env, s), t, U.real(fuel, code, p, env, t))
+
+# Without assuming that no gap is touched: both replays end alike, so if one
+# stops at a gap, the other stops at the same one.
+law same_gap_touched:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +t: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  {U.out(U.replay(fuel, code, p, env, s)) == U.out(U.replay(fuel, code, p, env, t)) : U.Out}
+
+# A slot that is a gap after a replay was one before, with the same content.
+law gaps_stay:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  for +node: Nat
+  for +slot: Nat
+  for +v: U.Value
+  for +gap: {U.slot_in(U.after(U.replay(fuel, code, p, env, s)), node, slot) == U.Slot{True{}, v} : U.Slot}
+  {U.slot_in(s, node, slot) == U.Slot{True{}, v} : U.Slot}
+
+# What only gaps lead to does not change.
+law hidden_objects_stay:
+  for +fuel: Nat
+  for +code: U.Code
+  for +p: U.Program()
+  for +env: U.Vals()
+  for +s: U.State
+  for +recorded: {U.all_near(env) == True{} : Bool}
+  for +marked: {U.marked(s) == True{} : Bool}
+  {U.hidden(U.after(U.replay(fuel, code, p, env, s))) == U.hidden(s) : U.Heap()}
+
+# States that differ only in gaps have equally many.
+law same_number_of_gaps:
+  for +s: U.State
+  for +t: U.State
+  for +differ_only_in_gaps: {U.known(s) == U.known(t) : U.State}
+  {U.gaps(s) == U.gaps(t) : Nat}

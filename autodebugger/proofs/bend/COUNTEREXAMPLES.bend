@@ -3,6 +3,7 @@ import ./graph.bend as G
 import ./snapshot.bend as S
 import ./program.bend as P
 import ./evidence.bend as E
+import ./gaps.bend as U
 
 # What the laws rule out. Each proof here is a computed example: a broken
 # variant or a missing assumption, and an input on which the law then fails. The
@@ -409,4 +410,184 @@ def forgery_accepted() -> Yes(E.check(E.Reproduces{1n, called(0n, 0n, 1n)}, forg
   {==}
 
 def forgery_found_by_rerun() -> No(E.rerun(forged(), 20n, versions())):
+  {==}
+
+# Gaps
+# ----
+
+# Object 0 holds the static fields and the arguments. Local 0 refers to it.
+def holder() -> U.Vals():
+  [U.Ref{0n}]
+
+def known_slot(v: U.Value) -> U.Slot:
+  U.Slot{False{}, v}
+
+def gap(v: U.Value) -> U.Slot:
+  U.Slot{True{}, v}
+
+def app(ss: List<&2, U.Slot>) -> U.Object:
+  U.Object{False{}, 1n, ss}
+
+def jdk(ss: List<&2, U.Slot>) -> U.Object:
+  U.Object{True{}, 1n, ss}
+
+def one_slot(s: U.Slot) -> U.State:
+  U.State{[app([s])], []}
+
+# if (holder.f != null && holder.f != 0) 1 else 2
+def reads() -> U.Code:
+  U.Let{U.Do{U.Get{0n, 0n}}, U.If{0n, U.Do{U.Number{1n}}, U.Do{U.Number{2n}}}}
+
+def replayed(code: U.Code, s: U.State) -> U.Out:
+  U.out(U.replay(20n, code, [], holder(), s))
+
+def happened(code: U.Code, s: U.State) -> U.Out:
+  U.out(U.real(20n, code, [], holder(), s))
+
+def Same(+s: U.State, +t: U.State) -> Data:
+  {U.known(s) == U.known(t) : U.State}
+
+def Ends(+o: U.Out, +n: Nat) -> Data:
+  {o == U.Returned{U.Prim{n}} : U.Out}
+
+# 1. A gap that is read without notice. The states differ only in the gap, and
+# the unwatched runs differ. The watched ones stop, both at slot 0 of object 0.
+def unnoticed_same() -> Same(one_slot(gap(U.Prim{0n})), one_slot(gap(U.Prim{7n}))):
+  {==}
+
+def unnoticed_marked() -> Yes(U.marked(one_slot(gap(U.Prim{0n})))):
+  {==}
+
+def unnoticed_one() -> Ends(happened(reads(), one_slot(gap(U.Prim{0n}))), 2n):
+  {==}
+
+def unnoticed_other() -> Ends(happened(reads(), one_slot(gap(U.Prim{7n}))), 1n):
+  {==}
+
+def noticed() -> {replayed(reads(), one_slot(gap(U.Prim{0n}))) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# The same with nothing but a null check: null here, an object there.
+def null_check_one() -> Ends(happened(reads(), one_slot(gap(U.Null{}))), 2n):
+  {==}
+
+def null_check_other() -> Ends(happened(reads(), U.State{[app([gap(U.Far{0n})])], [app([])]}), 1n):
+  {==}
+
+def null_check_noticed() -> {replayed(reads(), one_slot(gap(U.Null{}))) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# And with nothing but ==: is the content of the gap the holder itself?
+def compares() -> U.Code:
+  U.Let{U.Do{U.Get{0n, 0n}}, U.Do{U.Same{0n, 1n}}}
+
+def identity_one() -> Ends(happened(compares(), one_slot(gap(U.Null{}))), 0n):
+  {==}
+
+def identity_other() -> Ends(happened(compares(), one_slot(gap(U.Ref{0n}))), 1n):
+  {==}
+
+def identity_noticed() -> {replayed(compares(), one_slot(gap(U.Null{}))) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# 2. A static field that is missing but not marked. The replay sees its initial
+# value 0 and touches nothing, although the real run saw 7. The states have no
+# gaps, and what is known of them differs.
+def missing_static_replayed() -> Ends(replayed(reads(), one_slot(known_slot(U.Prim{0n}))), 2n):
+  {==}
+
+def missing_static_real() -> Ends(happened(reads(), one_slot(known_slot(U.Prim{7n}))), 1n):
+  {==}
+
+def missing_static_uncounted() -> {U.gaps(one_slot(known_slot(U.Prim{0n}))) == 0n : Nat}:
+  {==}
+
+# 3. A JDK object (object 1) with a gap, that is not treated as a gap itself.
+# holder.list.get(0): the JDK code reads the gap, and nobody notices.
+def jdk_state(v: U.Value) -> U.State:
+  U.State{[app([known_slot(U.Ref{1n})]), jdk([gap(v)])], []}
+
+def reads_through() -> U.Code:
+  U.Let{U.Do{U.Get{0n, 0n}}, U.Let{U.Do{U.Get{0n, 0n}}, U.If{0n, U.Do{U.Number{1n}}, U.Do{U.Number{2n}}}}}
+
+def jdk_same() -> Same(jdk_state(U.Prim{0n}), jdk_state(U.Prim{7n})):
+  {==}
+
+def jdk_replayed() -> Ends(replayed(reads_through(), jdk_state(U.Prim{0n})), 2n):
+  {==}
+
+def jdk_real() -> Ends(happened(reads_through(), jdk_state(U.Prim{7n})), 1n):
+  {==}
+
+# Only the condition `marked` excludes it.
+def jdk_unmarked() -> No(U.marked(jdk_state(U.Prim{0n}))):
+  {==}
+
+# If the slot that leads to the JDK object is the gap, the replay stops there.
+def jdk_as_gap() -> U.State:
+  U.State{[app([gap(U.Far{0n})])], [jdk([known_slot(U.Prim{7n})])]}
+
+def jdk_as_gap_marked() -> Yes(U.marked(jdk_as_gap())):
+  {==}
+
+def jdk_as_gap_noticed() -> {replayed(reads_through(), jdk_as_gap()) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# 4. An object that was not recorded, behind a slot that is not marked.
+def opaque(n: Nat) -> U.State:
+  U.State{[app([known_slot(U.Far{0n})])], [app([known_slot(U.Prim{n})])]}
+
+def opaque_same() -> Same(opaque(0n), opaque(7n)):
+  {==}
+
+def opaque_replayed() -> Ends(replayed(reads_through(), opaque(0n)), 2n):
+  {==}
+
+def opaque_real() -> Ends(happened(reads_through(), opaque(7n)), 1n):
+  {==}
+
+def opaque_unmarked() -> No(U.marked(opaque(0n))):
+  {==}
+
+# A handler does not hide a touched gap.
+def touch_not_caught() -> {replayed(U.Try{reads(), U.Do{U.Number{3n}}}, one_slot(gap(U.Prim{0n}))) == U.Touched{0n, 0n} : U.Out}:
+  {==}
+
+# The laws are not empty. This run starts with two gaps (slots 1 and 2 of the
+# holder). It writes through one alias and reads through the other, calls,
+# branches on what it read, overwrites a gap and then reads that slot:
+#   a = holder.f; b = a; a.g = 5; if (b.g) call m0(holder) else throw 0
+#   m0(h): h.log = 9; return h.log
+def busy() -> U.Code:
+  U.Let{U.Do{U.Get{0n, 0n}},
+    U.Let{U.Do{U.Local{0n}},
+      U.Let{U.Do{U.Number{5n}},
+        U.Let{U.Do{U.Put{2n, 0n, 0n}},
+          U.Let{U.Do{U.Get{2n, 0n}},
+            U.If{0n, U.Call{0n, [5n]}, U.Do{U.Throw{0n}}}}}}}}
+
+def logs() -> U.Program():
+  [U.Let{U.Do{U.Number{9n}}, U.Let{U.Do{U.Put{1n, 1n, 0n}}, U.Do{U.Get{2n, 1n}}}}]
+
+def busy_state(a: U.Value, b: U.Value) -> U.State:
+  U.State{[app([known_slot(U.Ref{1n}), gap(a), gap(b)]), app([known_slot(U.Prim{3n})])], [app([])]}
+
+def busy_same() -> Same(busy_state(U.Null{}, U.Null{}), busy_state(U.Far{0n}, U.Prim{4n})):
+  {==}
+
+def busy_marked() -> Yes(U.marked(busy_state(U.Null{}, U.Null{}))):
+  {==}
+
+def busy_gaps() -> {U.gaps(busy_state(U.Null{}, U.Null{})) == 2n : Nat}:
+  {==}
+
+def busy_replayed() -> Ends(U.out(U.replay(20n, busy(), logs(), holder(), busy_state(U.Null{}, U.Null{}))), 9n):
+  {==}
+
+def busy_real() -> Ends(U.out(U.real(20n, busy(), logs(), holder(), busy_state(U.Far{0n}, U.Prim{4n}))), 9n):
+  {==}
+
+def busy_changes() -> {U.changes(busy_state(U.Far{0n}, U.Prim{4n}),
+      U.after(U.real(20n, busy(), logs(), holder(), busy_state(U.Far{0n}, U.Prim{4n}))))
+    == [U.Kept{}, U.Filled{U.Prim{9n}}, U.Kept{}, U.Changed{U.Prim{3n}, U.Prim{5n}}] : List<&2, U.Change>}:
   {==}
