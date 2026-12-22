@@ -64,6 +64,8 @@ class CheckerConformanceTest {
     // evidence about states with gaps, so there is nothing to compare a declaration of them with.
     List<Class<?>> kinds = new ArrayList<>(List.of(Claim.class.getPermittedSubclasses()));
     assertTrue(kinds.remove(Claim.WithGaps.class));
+    // The model has no conditions yet, so the rule for refuting one has no proof.
+    assertTrue(kinds.remove(Claim.Refutes.class));
     for (Class<?> kind : kinds)
       for (String answer : List.of(" accepted", " rejected"))
         assertTrue(

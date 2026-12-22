@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.evidence;
 
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
+import java.util.Optional;
 
 /** Runs a recorded call again. The checker trusts what it returns. */
 @FunctionalInterface
@@ -10,6 +11,14 @@ public interface Rerun {
   default Verdict property(
       Rule.Property property, CallRecord call, Snapshot before, Trial.Observed actual) {
     return Verdict.NOT_COMPARABLE;
+  }
+
+  /**
+   * The value of a condition on this state. Only a condition that the reader supplied and that
+   * equals this one may be run. Empty if there is none, or if it has no value here.
+   */
+  default Optional<Boolean> condition(Claim.Condition condition, CallRecord call, Snapshot before) {
+    return Optional.empty();
   }
 
   /**

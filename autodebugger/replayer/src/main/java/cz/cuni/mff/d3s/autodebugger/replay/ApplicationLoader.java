@@ -12,6 +12,8 @@ final class ApplicationLoader extends URLClassLoader {
   private final Set<MethodRef> boundary;
   private final Crossings crossings;
   final Restore restore;
+  private Map<String, byte[]> hosted = Map.of();
+  private @Nullable MethodRef forbidden;
 
   ApplicationLoader(
       URL[] urls, Set<MethodRef> boundary, List<Interaction> interactions, CrossingPolicy policy)
@@ -26,10 +28,24 @@ final class ApplicationLoader extends URLClassLoader {
     return crossings;
   }
 
+  /**
+   * Adds the classes of a condition, and makes any call of the investigated method a failure that
+   * no handler can hide. Asking the program would only repeat what it does.
+   */
+  void host(JavaCondition condition, MethodRef investigated) {
+    hosted = condition.classes();
+    forbidden = investigated;
+  }
+
   @Override
   protected Class<?> findClass(String name) throws ClassNotFoundException {
     if (name.equals(Crossings.class.getName())) return Crossings.class;
-    return define(name, null);
+    byte[] own = hosted.get(name);
+    if (own == null) return define(name, null);
+    if (findResource(name.replace('.', '/') + ".class") != null)
+      throw crossings.blocked("The condition replaces the application class " + name);
+    byte[] bytes = rewrite(own);
+    return defineClass(name, bytes, 0, bytes.length);
   }
 
   Class<?> define(String name, @Nullable JavaProperty property) throws ClassNotFoundException {
@@ -62,12 +78,31 @@ final class ApplicationLoader extends URLClassLoader {
           @Override
           public MethodVisitor visitMethod(
               int access,
-              String name,
-              String desc,
+              String method,
+              String type,
               @Nullable String signature,
               String @Nullable [] exceptions) {
             return new MethodVisitor(
-                Opcodes.ASM9, super.visitMethod(access, name, desc, signature, exceptions)) {
+                Opcodes.ASM9, super.visitMethod(access, method, type, signature, exceptions)) {
+              @Override
+              public void visitCode() {
+                super.visitCode();
+                var self = new MethodRef(reader.getClassName().replace('/', '.'), method, type);
+                if (self.equals(forbidden))
+                  reject("The condition calls the investigated method " + self);
+              }
+
+              private void reject(String reason) {
+                super.visitLdcInsn(Type.getObjectType(reader.getClassName()));
+                super.visitLdcInsn(reason);
+                super.visitMethodInsn(
+                    Opcodes.INVOKESTATIC,
+                    Type.getInternalName(Crossings.class),
+                    "reject",
+                    "(Ljava/lang/Class;Ljava/lang/String;)V",
+                    false);
+              }
+
               @Override
               public void visitMethodInsn(
                   int opcode, String owner, String name, String desc, boolean itf) {
@@ -90,14 +125,7 @@ final class ApplicationLoader extends URLClassLoader {
                 if (ref.isConstructor()) {
                   // The uninitialized receiver must never be passed to a helper. Throw before
                   // invokespecial, leaving the original instruction for the verifier.
-                  super.visitLdcInsn(Type.getObjectType(reader.getClassName()));
-                  super.visitLdcInsn("Unsupported crossing constructor " + ref);
-                  super.visitMethodInsn(
-                      Opcodes.INVOKESTATIC,
-                      Type.getInternalName(Crossings.class),
-                      "reject",
-                      "(Ljava/lang/Class;Ljava/lang/String;)V",
-                      false);
+                  reject("Unsupported crossing constructor " + ref);
                   super.visitMethodInsn(opcode, owner, name, desc, itf);
                   return;
                 }

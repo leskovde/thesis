@@ -25,6 +25,8 @@ public record Report(boolean rerun, String judgement, List<String> problems, Lis
     WITH_GAPS,
     /** Follows only if replays may skip or reorder crossings. No proof covers this. */
     RELAXED_ONLY,
+    /** Everything it needs was run again and agrees, but the rule is not in the proven model. */
+    WITHOUT_PROOF,
     REJECTED
   }
 
@@ -33,6 +35,14 @@ public record Report(boolean rerun, String judgement, List<String> problems, Lis
   /** False also when nothing was claimed: an empty file proves nothing. */
   public boolean allAccepted() {
     return !rulings.isEmpty() && rulings.stream().allMatch(r -> r.status() == Status.ACCEPTED);
+  }
+
+  /** Weaker: every claim was confirmed by running it again, maybe by a rule without a proof. */
+  public boolean allConfirmed() {
+    return rerun
+        && !rulings.isEmpty()
+        && rulings.stream()
+            .allMatch(r -> r.status() == Status.ACCEPTED || r.status() == Status.WITHOUT_PROOF);
   }
 
   @Override
@@ -55,6 +65,7 @@ public record Report(boolean rerun, String judgement, List<String> problems, Lis
           case ACCEPTED -> "ACCEPTED";
           case WITH_GAPS -> "ACCEPTED WITH UNTOUCHED GAPS";
           case RELAXED_ONLY -> "ACCEPTED ONLY UNDER RELAXED CROSSINGS, WITHOUT PROOF";
+          case WITHOUT_PROOF -> "CONFIRMED BY RUNNING IT AGAIN, BY A RULE WITHOUT PROOF";
           case REJECTED -> "REJECTED";
         };
     if (!rerun && ruling.status() != Status.REJECTED) status += " IF THE TESTIMONY IS TRUE";

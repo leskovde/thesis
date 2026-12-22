@@ -35,6 +35,21 @@ final class Description {
           + c.gaps()
           + (c.gaps() == 1 ? " gap" : " gaps")
           + " and none had more";
+    if (claim instanceof Claim.Refutes c)
+      return "in version "
+          + c.version()
+          + ", "
+          + (c.change().edits().isEmpty()
+              ? "call " + c.change().call() + " as it was recorded"
+              : "a created input, which may be impossible in the real program, made by "
+                  + of(c.change())
+                  + ",")
+          + (c.holds() ? " is a hit although" : " is a miss although")
+          + " the condition "
+          + c.condition().method()
+          + " (class SHA-256 "
+          + c.condition().sha256()
+          + (c.holds() ? ") holds: it is too wide" : ") does not hold: it is too narrow");
     Claim.ChangesExactly c = (Claim.ChangesExactly) claim;
     return "from version "
         + c.from()

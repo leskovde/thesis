@@ -39,7 +39,7 @@ final class Compare {
   private record Pair(Path path, Value left, Value right) {}
 
   // Walk in canonical discovery order. A reference number mismatch includes changes in aliasing.
-  private static String difference(String prefix, Snapshot expected, Snapshot observed) {
+  static String difference(String prefix, Snapshot expected, Snapshot observed) {
     Snapshot left = CanonicalForm.of(expected);
     Snapshot right = CanonicalForm.of(observed);
     if (left.roots().size() != right.roots().size()) return prefix + "/roots";

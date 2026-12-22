@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /** Decides which claims follow. It judges every trial itself, and runs it again if it can. */
@@ -59,9 +60,10 @@ public final class Checker {
       seen.ifPresent(trials::add);
     }
     findContradictions(trials);
+    boolean refutes = evidence.claims().stream().anyMatch(Claim.Refutes.class::isInstance);
     return new Report(
         rerun.isPresent(),
-        evidence.rule() instanceof Rule.External ? evidence.rule().toString() : "",
+        evidence.rule() instanceof Rule.External || refutes ? evidence.rule().toString() : "",
         problems,
         evidence.claims().stream().map(claim -> rule(claim, trials)).toList());
   }
@@ -69,6 +71,7 @@ public final class Checker {
   private Ruling rule(Claim claim, List<Seen> trials) {
     if (!problems.isEmpty())
       return new Ruling(claim, Status.REJECTED, "; the trials are not credible");
+    if (claim instanceof Claim.Refutes refutes) return refutation(refutes, trials);
     try {
       new Rules(evidence.calls(), trials.stream().filter(Seen::strict).toList()).check(claim);
       return new Ruling(
@@ -81,6 +84,22 @@ public final class Checker {
         return new Ruling(claim, Status.REJECTED, "; " + relaxed.getMessage());
       }
     }
+  }
+
+  private Ruling refutation(Claim.Refutes claim, List<Seen> trials) {
+    try {
+      new Rules(evidence.calls(), trials).check(claim);
+    } catch (Unsupported reason) {
+      return new Ruling(claim, Status.REJECTED, "; " + reason.getMessage());
+    }
+    CallRecord call = Objects.requireNonNull(calls.get(claim.change().call()));
+    Optional<Boolean> value =
+        rerun.flatMap(r -> r.condition(claim.condition(), call, Rules.state(claim.change())));
+    if (value.isEmpty())
+      return new Ruling(claim, Status.REJECTED, "; this condition gave no value here when asked");
+    if (value.get() != claim.holds())
+      return new Ruling(claim, Status.REJECTED, "; the condition is " + value.get() + " here");
+    return new Ruling(claim, Status.WITHOUT_PROOF, "");
   }
 
   /** Judges a trial and runs it again. One that shows nothing complete supports nothing. */

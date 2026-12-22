@@ -55,18 +55,33 @@ public final class Replayer implements AutoCloseable {
   }
 
   public Observation property(CallRecord execution, JavaProperty property) {
-    return execute(execution, null, CrossingPolicy.STRICT, Objects.requireNonNull(property));
+    return execute(execution, null, CrossingPolicy.STRICT, Objects.requireNonNull(property), null);
+  }
+
+  /**
+   * Whether an untrusted condition holds before this call. The answer is a returned boolean, or an
+   * exception if the condition threw one. If the program itself runs from this state, anything not
+   * comparable means that the condition broke a rule.
+   */
+  public Observation condition(Neighbour neighbour, JavaCondition condition) {
+    return execute(
+        neighbour.original(),
+        neighbour.before(),
+        CrossingPolicy.STRICT,
+        null,
+        Objects.requireNonNull(condition));
   }
 
   private Observation execute(CallRecord call, @Nullable Snapshot changed, CrossingPolicy policy) {
-    return execute(call, changed, policy, null);
+    return execute(call, changed, policy, null, null);
   }
 
   private synchronized Observation execute(
       CallRecord call,
       @Nullable Snapshot changed,
       CrossingPolicy policy,
-      @Nullable JavaProperty property) {
+      @Nullable JavaProperty property,
+      @Nullable JavaCondition condition) {
     if (closed) throw new IllegalStateException("Closed replayer");
     if (!call.isComplete()) return new Observation.NotComparable("Incomplete recording", policy);
     if (changed != null && !changed.isComplete())
@@ -78,7 +93,8 @@ public final class Replayer implements AutoCloseable {
       if (first) process = start();
       Process worker = Objects.requireNonNull(process);
       Future<Observation> response =
-          io.submit(() -> exchange(worker, first, payload, replacement, policy, property));
+          io.submit(
+              () -> exchange(worker, first, payload, replacement, policy, property, condition));
       return response.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException e) {
       stop();
@@ -140,7 +156,8 @@ public final class Replayer implements AutoCloseable {
       byte[] payload,
       byte @Nullable [] replacement,
       CrossingPolicy policy,
-      @Nullable JavaProperty property)
+      @Nullable JavaProperty property,
+      @Nullable JavaCondition condition)
       throws IOException {
     DataOutputStream out = new DataOutputStream(worker.getOutputStream());
     if (first) {
@@ -162,6 +179,8 @@ public final class Replayer implements AutoCloseable {
       out.writeUTF(property.method().descriptor());
       out.writeUTF(property.sha256());
     }
+    out.writeBoolean(condition != null);
+    if (condition != null) condition.write(out);
     out.flush();
     return Protocol.receive(new DataInputStream(worker.getInputStream()), policy);
   }

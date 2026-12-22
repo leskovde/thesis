@@ -38,8 +38,10 @@ public final class Worker {
               ? new JavaProperty(
                   new MethodRef(in.readUTF(), in.readUTF(), in.readUTF()), in.readUTF())
               : null;
+      JavaCondition condition = in.readBoolean() ? JavaCondition.read(in) : null;
       FutureTask<Observation> task =
-          new FutureTask<>(() -> observe(urls, boundary, call, before, policy, property));
+          new FutureTask<>(
+              () -> observe(urls, boundary, call, before, policy, property, condition));
       new Thread(null, task, "replay", 0, false).start();
       Protocol.reply(out, guard.check(task.get()));
       out.flush();
@@ -52,7 +54,8 @@ public final class Worker {
       CallRecord call,
       Snapshot before,
       CrossingPolicy policy,
-      @Nullable JavaProperty property) {
+      @Nullable JavaProperty property,
+      @Nullable JavaCondition condition) {
     Properties properties = System.getProperties();
     Locale locale = Locale.getDefault();
     TimeZone zone = TimeZone.getDefault();
@@ -73,9 +76,16 @@ public final class Worker {
         return new Observation.NotComparable("Target is itself a crossing", policy);
       try (ApplicationLoader loader =
           new ApplicationLoader(
-              urls, methods, property == null ? call.interactions() : List.of(), policy)) {
+              urls,
+              methods,
+              property == null && condition == null ? call.interactions() : List.of(),
+              policy)) {
         Thread.currentThread().setContextClassLoader(loader);
         if (property != null) return property.invoke(call, loader);
+        if (condition != null) {
+          loader.host(condition, call.method());
+          return condition.ask(call, before, loader);
+        }
         return Invocation.run(call, before, loader, policy);
       }
     } catch (Throwable failure) {
