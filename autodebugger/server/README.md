@@ -18,12 +18,18 @@ query string. POST requests have empty bodies.
 | GET | api/call | id |
 | GET | api/compare | id, other |
 | POST | api/replay | id |
-| POST | api/explain | id, optional like |
+| POST | api/explain | id, optional like and separate=true |
 | GET | api/live | None |
 | GET | api/methods | pid, optional text |
 | POST | api/record | pid, patterns (one or more) |
 | POST | api/add, api/remove | patterns |
 | POST | api/finish | None |
+
+By default `explain` seeks one contrast. Pass `separate=true` to keep searching after a flip.
+The `contrasts` array lists each change with its zero-based `trialIndex`, group of edits,
+minimality flag and checker ruling. The existing `bestIndex`, `changes`, `status` and `strength`
+describe the selected contrast. For separate searches, `stop`, `donors` and `testimony` describe
+the limits reached by the search. No checker ruling certifies the absence of other changes.
 
 ## Live recording
 

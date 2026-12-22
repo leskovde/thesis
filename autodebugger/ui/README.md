@@ -17,6 +17,11 @@ cli/build/install/autodebugger/bin/autodebugger ui --recordings ~/recordings   #
 
 `--classpath` turns on replay and explanation. Both run recorded code, so use them only with code you trust.
 
+On a call, select **Find separate contrasts** before **Explain** to search beyond the first
+change. The option starts unchecked. Read each trial as a group of edits that worked together.
+The list shows each independent ruling and the search limit. Even an accepted change can be
+a coincidence.
+
 ## Rules
 
 - Recorded strings enter the page only as text nodes (`tree.js`). Never use `innerHTML`.

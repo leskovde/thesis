@@ -161,12 +161,12 @@ None pointed to the premature rounding of fractional amounts. Seed 1 is developm
 
 So "accepted" means *true*, not *helpful*, and the paper must measure the two separately.
 
-Second study, on fresh seeds with a protocol committed beforehand: listing *all separate* contrasts does
-not help. "Cash" and a fractional amount were both named for 1 of 40 invoices against the fixed version
-and 4 of 40 with the property, while 38 of 40 lists with the property contained an accepted contrast
-that misleads. Most are coincidences: another price makes the wrong rounding land on the right crown.
-Single flips of one call cannot separate a cause from a lucky value. Conditions tested on many calls,
-the next section, are the attempt to do that.
+In the second study, all 80 searches reached their budget of 48 trials. Among the accepted
+one-minimal contrasts, both cash payment and a fractional line amount were named for 1 of 40
+invoices against the fixed version and 4 of 40 with the property. For 38 of 40 invoices, the
+property also accepted at least one misleading one-minimal change. A different price can make
+the wrong rounding land on the right crown. A single flip cannot distinguish a cause from a
+lucky value. The next section proposes testing conditions on many calls.
 
 *Prior work.* Causal Testing (Johnson, Brun and Meliou, ICSE 2020) already returns a small set of
 minimally different executions without the fault, for unit tests in Java, and reports a study with 37

@@ -32,10 +32,11 @@ contrast identifies the branch but does not explain the rounding error. A
 change between two fractional amounts might cure the symptom by cancellation.
 Score it as other, even if the flip is accepted. Report all such cases.
 
-## Results
+## Seed 1 results
 
-Run from the Auto-Debugger root with JDK 21. The regular check exercises one
-invoice. This command runs the complete study.
+The single-contrast study used the implementation at `9dda01ed`. The current
+regular check exercises one development invoice. The command below now selects
+the separate-contrast study described later, using seeds 2 and 3.
 
 ```sh
 ./gradlew :live:test -PbillingStudy=true --tests '*BillingStudyTest' --max-workers=2 --console=plain
@@ -123,35 +124,63 @@ components still does not establish a faulty line of code.
 
 ## Separate contrasts, results
 
-Run once on 2026-12-22 from commit 37625345, after a one-invoice check on seed 1. The coordinating
-agent ran it unchanged because the author's session had ended. Raw rows:
-[invoices](results/invoices.tsv), [contrasts](results/contrasts.tsv).
+The held-out run used commit `37625345` once on 2026-12-22. The
+[invoice rows](results/invoices.tsv) pair the same 40 invoices across the two
+judgements. The [contrast rows](results/contrasts.tsv) give every baseline
+and flip, including the complete misleading cases. Match on seed, judgement
+and invoice number. Trial numbers start at 1.
 
-| Seed | Judgement | Invoices | Payment | Amount | Both | With a misleading member | Minimal contrasts | Search trials |
+Only accepted one-minimal changes count towards the four invoice categories.
+An invoice can have both a useful member and a misleading one. The final two
+columns count changes, not invoices.
+
+| Seed | Judgement | Invoices | Payment | Amount | Both | Any OTHER | Accepted flips | Of which one-minimal |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 2 | Fixed overlay | 20 | 20 | 1 | 1 | 5 | 26 | 960 |
-| 3 | Fixed overlay | 20 | 20 | 0 | 0 | 2 | 22 | 960 |
-| 2 | Java property | 20 | 20 | 1 | 1 | 18 | 99 | 960 |
-| 3 | Java property | 20 | 20 | 3 | 3 | 20 | 86 | 960 |
+| 2 | Fixed overlay | 20 | 20 | 1 | 1 | 5 | 26 | 26 |
+| 3 | Fixed overlay | 20 | 20 | 0 | 0 | 2 | 22 | 22 |
+| 2 | Java property | 20 | 20 | 1 | 1 | 18 | 113 | 99 |
+| 3 | Java property | 20 | 20 | 3 | 3 | 20 | 103 | 86 |
 
-The checker accepted every contrast after its own rerun (264 flips, 233 of them minimal). Every search
-used all 48 trials, so none looked at everything its donors offered. The plain baseline, the nearest
-passing donor with 14 (seed 2) or 16 (seed 3) edits in the median, flipped the outcome for every invoice
-and always scored as misleading.
+All 80 searches reached the 48-trial limit (960 trials per row, 3,840 total).
+The search gave no completeness certificate. The checker accepted all 264
+flip claims on rerun. Of these, 233 established one-minimality. The other
+31 were property flips scored OTHER, with minimality unconfirmed. Including
+them would raise the property count with any OTHER from 38 to 40 invoices.
 
-**Listing more contrasts did not find the rounding error either.** Payment and amount were both named
-for 1 of 40 invoices against the fixed version and for 4 of 40 with the property. The price was noise:
-with the property, 38 of 40 invoices had at least one accepted contrast that misleads.
+The two-trial baseline used the unchanged call and the nearest passing
+donor's full difference. It flipped all 80 times but always scored OTHER.
+Its median size was 13.5 edits for seed 2 (range 4–20) and 16 for seed 3
+(range 4–26) under either judgement.
 
-Why the misleading ones are accepted:
+**The search isolated payment reliably but rarely identified a fractional
+line amount.** Both components appeared for 1 of 40 invoices against the
+fixed version and 4 of 40 with the property. Neither result identifies where
+the program rounds too early. These counts describe the selected donors and
+budget. The baseline and the search used different numbers of trials.
 
-- *Coincidence* (172 with the property, 2 against the fixed version). Another price, quantity or VAT
-  rate changes the total, and the wrong rounding happens to give the right crowns. Such an edit is as
-  true and as minimal as a real cause. Only more than one input can tell them apart.
-- *Impossible states* (5 against the fixed version). An edit changed `size` or an element of an
-  `ArrayList` but not both. Both versions then threw a `NullPointerException`, which counted as
-  agreement. This is a defect of the search: edits must keep JDK containers valid, and an outcome that
-  both versions reach by crashing on an invented input should not count as right.
+### Why the checker accepted misleading changes
 
-The second is worth fixing. The first is a limit of the method: single flips of one call cannot
-separate a cause from a lucky value.
+The following breakdown uses only the 148 accepted one-minimal OTHER rows.
+The counts come from the saved edit paths, outcomes and invoice arithmetic.
+
+* **Fixed overlay, two cancellations.** The line rounding errors sum to zero
+  on the changed orders. For instance, on seed 3, INV-376, the two errors
+  were −28 and +28 hellers. All four totals matched despite the fractional
+  amounts. Seed 2, INV-75, also matched in full.
+* **Fixed overlay, five matching crashes.** Three edits increased the list
+  size and two replaced the second element with null. Each left a null
+  within the visible lines. Java permits null in an ArrayList, but the
+  billing parser does not produce such orders. Both versions threw a
+  NullPointerException. Agreement in that version of the study counted this
+  as a hit even though neither version produced a bill.
+* **Java property, 131 numerical changes and ten shorter lists.** The
+  numerical changes edited prices, quantities or VAT rates. The other ten
+  changed only the list size, hiding trailing lines. Recomputing the exact
+  per-rate totals from the saved changed orders shows that 138 of these
+  141 changes got the charge right while at least one other total was wrong.
+  Three matched in full. One of those (seed 2, INV-395, trial 12) removed
+  the fractional line from view altogether. It still scored OTHER under the
+  protocol because no quantity or unit price was corrected.
+
+A measured flip establishes what happened on that changed input. It cannot
+distinguish a cause from a coincidental match on its own.
