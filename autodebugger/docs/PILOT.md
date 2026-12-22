@@ -90,3 +90,10 @@ that time; nobody working on the gate, the coordinator included, had seen a task
    there is nothing to weaken. What we say about it rests on the proofs only.
 5. Besides the results of D as a whole, we report how often each reason stopped a change, so that a reader can
    see which rule costs what.
+6. **The pilot programs do not contain our logging wrappers.** In `scenarios`, wrappers that log the true results
+   sit between a service and its collaborators and hold an open file. A replay that reaches one is not
+   comparable: 44 of 64 replayed calls of the shop's `quote` and all 63 of the warehouse's `prepare`. They are
+   measuring equipment and not part of the programs, so the task writer was told to leave them out. **This
+   helps arm D**, and the limit behind it is real: a program whose services hold open files or sockets of
+   their own, and use them in the call, cannot be judged by the gate today. The full study has to report how
+   common that is.
