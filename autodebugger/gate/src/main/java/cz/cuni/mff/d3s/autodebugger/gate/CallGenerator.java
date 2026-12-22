@@ -82,7 +82,8 @@ public final class CallGenerator {
     for (var p : oldPath) urls.add(p.toUri().toURL());
     try (var path =
             new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
-        var old = new Replayer(oldPath, source.crossings(), timeout)) {
+        var old =
+            new Replayer(oldPath, source.crossings(), timeout, Set.of(), source.immutableOrder())) {
       for (var entry : budgets.entrySet()) {
         var method = entry.getKey();
         var summary =
@@ -100,7 +101,7 @@ public final class CallGenerator {
     if (!original.equals(Binding.path(oldPath)))
       problems.add("Old classes changed during generation");
     return new Batch(
-        new Recording(generated, source.crossings(), 0, problems),
+        new Recording(generated, source.crossings(), 0, problems, source.immutableOrder()),
         new Summary(
             seed, exampleLimit, includeThrows, List.copyOf(stats), System.nanoTime() - start));
   }

@@ -79,10 +79,14 @@ public record Gate(
     paths.addAll(predicatePath);
     var proposal = new ArrayList<>(newPath);
     proposal.addAll(predicatePath);
-    try (var predicates = new Replayer(proposal, recording.crossings(), timeout);
-        var baseline = new Replayer(paths, recording.crossings(), timeout);
+    try (var predicates =
+            new Replayer(
+                proposal, recording.crossings(), timeout, Set.of(), recording.immutableOrder());
+        var baseline =
+            new Replayer(
+                paths, recording.crossings(), timeout, Set.of(), recording.immutableOrder());
         var code = new StableCode(paths, proposal, binding)) {
-      var survey = new Survey(contracts, predicates, baseline);
+      var survey = new Survey(contracts, predicates, baseline, recording.immutableOrder());
       long start = System.nanoTime();
       var comparison =
           new FixCheck(oldPath, newPath, timeout, Optional.empty())
@@ -183,7 +187,14 @@ public record Gate(
       testing += System.nanoTime() - start;
     }
 
-    Survey(Contracts policy, Replayer predicates, Replayer baseline) {
+    private final Optional<TraceEvent.ImmutableOrder> order;
+
+    Survey(
+        Contracts policy,
+        Replayer predicates,
+        Replayer baseline,
+        Optional<TraceEvent.ImmutableOrder> order) {
+      this.order = order;
       for (var p : policy.permissions()) {
         var relation =
             new Challenges(p.target(), p.relation(), Optional.of(p.scope()), true, baseline);
@@ -211,7 +222,7 @@ public record Gate(
           new Example(
               call.id(), call.method(), call.before(), old, next.observation(), row.difference()));
       entered.addAll(next.entered());
-      String key = Binding.key(call);
+      String key = Binding.key(call, order);
       if (row.status() == FixReport.Status.UNKNOWN || row.status() == FixReport.Status.UNFAITHFUL) {
         rows.add(new Row(call.id(), key, row.status(), row.reason(), Optional.empty(), List.of()));
         return;

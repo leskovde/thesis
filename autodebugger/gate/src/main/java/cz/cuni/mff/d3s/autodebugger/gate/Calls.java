@@ -48,7 +48,8 @@ public interface Calls {
             all.calls().stream().filter(c -> selected.test(c.method())).toList(),
             all.crossings(),
             all.dropped(),
-            all.problems());
+            all.problems(),
+            all.immutableOrder());
       }
     };
   }

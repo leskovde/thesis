@@ -161,7 +161,7 @@ the trace codec. These are content identities, not signatures.
 on the remaining lines. Supply that trusted file with `--known FILE` on the next change.
 Without it the current base is assumed to be the head and no previous calls are required.
 A version binds the program and contracts, including the predicate class path when contracts
-exist. A call key includes the ID, method, canonical input, ambient and recorded interactions.
+exist. A call key includes the ID, method, canonical input, ambient, recorded interactions and the session’s immutable collection order when known.
 A reused ID for a different input cannot replace the original call. A new recording still needs
 to be faithful on its own baseline. A changed ID or a rebuilt JAR can cause a conservative stop.
 
@@ -194,6 +194,14 @@ no offending execution to display.
   resources and behaviour outside the replay boundary can escape detection.
 * `Calls` supplies one batch and its losses. A generator can supply the same records with
   observed original results. The gate retains the batch and observations in memory.
+
+## Immutable collection order
+
+The gate passes the order saved in a version 4 trace to both application workers, the
+contract and permission workers, and the generator. See the [worker checks](../replayer/README.md#state-and-comparison).
+A new recording with a different order can therefore fail a history check. The evidence
+format contains calls without the session header. A standalone rerun of evidence can disagree
+on an order-dependent program even when both class paths are unchanged.
 
 ## Limits of the evidence
 

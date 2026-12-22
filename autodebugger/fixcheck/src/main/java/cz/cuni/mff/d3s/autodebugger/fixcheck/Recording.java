@@ -7,7 +7,16 @@ import java.util.*;
 import java.util.function.Predicate;
 
 public record Recording(
-    List<CallRecord> calls, Set<MethodRef> crossings, long dropped, List<String> problems) {
+    List<CallRecord> calls,
+    Set<MethodRef> crossings,
+    long dropped,
+    List<String> problems,
+    Optional<TraceEvent.ImmutableOrder> immutableOrder) {
+  public Recording(
+      List<CallRecord> calls, Set<MethodRef> crossings, long dropped, List<String> problems) {
+    this(calls, crossings, dropped, problems, Optional.empty());
+  }
+
   public Recording {
     calls = List.copyOf(calls);
     var all = new HashSet<>(crossings);
@@ -25,12 +34,14 @@ public record Recording(
     List<String> problems = new ArrayList<>();
     long allCalls = 0, allDropped = 0, dropped = 0;
     boolean started = false, ended = false;
+    Optional<TraceEvent.ImmutableOrder> order = Optional.empty();
     try (var events = TraceFile.open(file).events()) {
       var cursor = events.iterator();
       while (cursor.hasNext()) {
         var event = cursor.next();
         if (ended) throw new IllegalArgumentException("Events after end of session");
-        if (event instanceof TraceEvent.SessionStarted) {
+        if (event instanceof TraceEvent.SessionStarted session) {
+          order = session.immutableOrder();
           if (started || allCalls > 0)
             throw new IllegalArgumentException("Unexpected session start");
           started = true;
@@ -59,6 +70,6 @@ public record Recording(
     }
     if (!started || !ended) problems.add("Incomplete recording session");
     if (calls.isEmpty()) problems.add("No matching recorded calls");
-    return new Recording(calls, crossings, dropped, problems);
+    return new Recording(calls, crossings, dropped, problems, order);
   }
 }

@@ -147,7 +147,8 @@ final class GateCommand implements Callable<Integer> {
                     methods.isEmpty()
                         || methods.stream().anyMatch(name -> matches(c.method(), name)))
             .toList();
-    var recording = new Recording(selected, all.crossings(), all.dropped(), problems);
+    var recording =
+        new Recording(selected, all.crossings(), all.dropped(), problems, all.immutableOrder());
     var rules = new Rules(targets, path);
     var nextPath = new ArrayList<>(next);
     nextPath.addAll(extra);

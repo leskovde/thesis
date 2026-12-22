@@ -108,6 +108,7 @@ public record Binding(
 
   static String batch(Recording recording) throws IOException {
     var hash = new Hash();
+    recording.immutableOrder().ifPresent(o -> hash.text(o.toString()));
     for (var c : recording.calls()) hash.bytes(EventCodec.encode(new TraceEvent.CallRecorded(c)));
     hash.text(Long.toString(recording.dropped()));
     recording.crossings().stream().map(MethodRef::toString).sorted().forEach(hash::text);
@@ -115,8 +116,9 @@ public record Binding(
     return hash.finish();
   }
 
-  static String key(CallRecord c) {
+  static String key(CallRecord c, Optional<TraceEvent.ImmutableOrder> order) {
     var hash = new Hash();
+    order.ifPresent(o -> hash.text(o.toString()));
     // A re-recording can have a different result. Reusing an ID for a different input
     // must not satisfy the requirement to compare a previous call again.
     var input =
