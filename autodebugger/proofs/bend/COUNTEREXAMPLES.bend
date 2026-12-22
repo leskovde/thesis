@@ -4,6 +4,8 @@ import ./snapshot.bend as S
 import ./program.bend as P
 import ./evidence.bend as E
 import ./gaps.bend as U
+import ./experiments.bend as X
+import ./lemmas.bend as L
 
 # What the laws rule out. Each proof here is a computed example: a broken
 # variant or a missing assumption, and an input on which the law then fails. The
@@ -432,10 +434,14 @@ def equal_two() -> P.Code:
 def not_zero() -> P.Code:
   P.Let{P.Do{P.Get{0n, 0n}}, P.If{0n, zero(), one()}}
 
-def failing() -> E.Versions():
-  [[all_three(), equal_two(), not_zero()]]
+# x && y ? 0 : 1
+def first_two() -> P.Code:
+  P.Let{P.Do{P.Get{0n, 0n}}, P.If{0n, P.Let{P.Do{P.Get{1n, 1n}}, P.If{0n, zero(), one()}}, one()}}
 
-# The call with x = y = z = 1, which fails in all three methods.
+def failing() -> E.Versions():
+  [[all_three(), equal_two(), not_zero(), first_two()]]
+
+# The call with x = y = z = 1, which fails in all four methods.
 def ones(+m: Nat) -> P.Record:
   recorded(E.version(failing(), 0n), m, [G.Ref{0n}], [G.Node{1n, [G.Prim{1n}, G.Prim{1n}, G.Prim{1n}]}], nowhere())
 
@@ -476,6 +482,133 @@ def zero_avoids_it() -> {after(2n, [set(0n, 0n)]) == E.Hit{} : E.Class}:
   {==}
 
 def two_does_not() -> {after(2n, [set(0n, 2n)]) == E.Miss{} : E.Class}:
+  {==}
+
+# What one call cannot tell
+# -------------------------
+# An order pays cash (x), has a fraction of a unit (y) and is express (z). Method
+# 2 bills every cash order wrong, method 3 only those with a fraction. The
+# recorded order has all three. Its neighbours that were tried differ in x and z.
+def bills_agree(+es: List<&2, E.Edit>) -> Bool:
+  E.same_class(after(2n, es), after(3n, es))
+
+def recorded_order_agrees() -> Yes(bills_agree(Nil{})):
+  {==}
+
+def not_cash_agrees() -> Yes(bills_agree([set(0n, 0n)])):
+  {==}
+
+def not_express_agrees() -> Yes(bills_agree([set(2n, 0n)])):
+  {==}
+
+def neither_agrees() -> Yes(bills_agree([set(0n, 0n), set(2n, 0n)])):
+  {==}
+
+# A cash order without a fraction, which nobody tried, tells them apart.
+def cash_is_wrong() -> {after(2n, [set(1n, 0n)]) == E.Miss{} : E.Class}:
+  {==}
+
+def cash_and_fraction_is_right() -> {after(3n, [set(1n, 0n)]) == E.Hit{} : E.Class}:
+  {==}
+
+# The two sets of wrong orders, and an experimenter that tries this order. It
+# outputs something else for each: the law about equal sets is not empty.
+type Order is Data:
+  Order{cash: Bool, cents: Nat}
+
+def cash(o: Order) -> Bool:
+  match o:
+    case Order{c, n}:
+      c
+
+def cash_and_fraction(o: Order) -> Bool:
+  match o:
+    case Order{c, n}:
+      G.both(c, Bool.not(G.eq(n, 0n)))
+
+def tries_whole_cash() -> X.Experimenter<Order, Nat>:
+  X.Try{Order{True{}, 0n}, X.Stop{1n}, X.Stop{2n}}
+
+def tells_cash() -> X.Outputs(Order, Nat, tries_whole_cash(), cash, 2n):
+  (True{}, ({==}, {==}))
+
+def tells_cash_and_fraction() -> X.Outputs(Order, Nat, tries_whole_cash(), cash_and_fraction, 1n):
+  (False{}, ({==}, {==}))
+
+# Conditions and fixes
+# --------------------
+# Cash is to be rounded down, and everything else billed to the cent. The program
+# never rounds. A bill is its number of cents here.
+def due(o: Order) -> Nat:
+  match o:
+    case Order{False{}, n}:
+      n
+    case Order{True{}, n}:
+      0n
+
+def bill(o: Order) -> Nat:
+  match o:
+    case Order{c, n}:
+      n
+
+def is_right(+o: Order, n: Nat) -> Bool:
+  G.eq(n, due(o))
+
+# cash_and_fraction is the exact condition ...
+def condition_is_exact(o: Order) -> {cash_and_fraction(o) == Bool.not(is_right(o, bill(o))) : Bool}:
+  match o:
+    case Order{False{}, +n}:
+      %Equal.sym(Bool, G.eq(n, n), True{}, L.eq_refl(n)) : {False{} == Bool.not(_) : Bool}
+      {==}
+    case Order{True{}, n}:
+      {==}
+
+# ... and this fix changes nothing outside it, but rounds up to one cent.
+def round_up(o: Order) -> Nat:
+  match o:
+    case Order{False{}, n}:
+      n
+    case Order{True{}, 0n}:
+      0n
+    case Order{True{}, 1n+n}:
+      1n
+
+def changes_only_there(o: Order, e: {cash_and_fraction(o) == False{} : Bool}) -> {round_up(o) == bill(o) : Nat}:
+  match o:
+    case Order{False{}, n}:
+      {==}
+    case Order{True{}, 0n}:
+      {==}
+    case Order{True{}, 1n+n}:
+      L.clash({1n == 1n+n : Nat}, Equal.sym(Bool, True{}, False{}, e))
+
+def still_wrong_inside() -> No(is_right(Order{True{}, 5n}, round_up(Order{True{}, 5n}))):
+  {==}
+
+# A misunderstanding: "fractions are never billed". The condition and the fix that
+# follow from it agree on every order: the fix changes a bill exactly where the
+# condition says that it was wrong. The order that was complained about is even
+# repaired. Both are wrong.
+def fraction(o: Order) -> Bool:
+  match o:
+    case Order{c, n}:
+      Bool.not(G.eq(n, 0n))
+
+def never_bill(o: Order) -> Nat:
+  0n
+
+def they_agree(o: Order) -> {fraction(o) == Bool.not(G.eq(bill(o), never_bill(o))) : Bool}:
+  match o:
+    case Order{c, n}:
+      {==}
+
+def complaint_repaired() -> Yes(is_right(Order{True{}, 5n}, never_bill(Order{True{}, 5n}))):
+  {==}
+
+def condition_blames_right_order() -> Yes(G.both(fraction(Order{False{}, 5n}), is_right(Order{False{}, 5n}, bill(Order{False{}, 5n})))):
+  {==}
+
+def fix_breaks_right_order() -> No(is_right(Order{False{}, 5n}, never_bill(Order{False{}, 5n}))):
   {==}
 
 # Evidence with gaps

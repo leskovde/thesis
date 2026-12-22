@@ -20,6 +20,7 @@ import ./gapping.bend as W
 import ./stripping.bend as K
 import ./joining.bend as J
 import ./contrasting.bend as X
+import ./limiting.bend as F
 
 # The proof of every law. The work is in the imported files.
 
@@ -136,6 +137,12 @@ def Laws.accepted_claims_hold_for_the_program(claim, gaps, trials, judge, fuel, 
 def Laws.every_contrast_is_excluded(changes, i, in_range, gaps, trials, judge, shows, versions, happened, classified, v, k, accepted,
     condition, sufficient):
   X.every_contrast(changes, i, gaps, trials, judge, shows, versions, happened, classified, v, k, accepted, in_range, condition, sufficient)
+
+def Laws.same_wrong_states_same_output(S, O, e, wrong1, wrong2, a, b, first, second, same):
+  F.same_output(S, O, wrong1, wrong2, a, b, F.compared(S, O, e, wrong1, wrong2, a, b, first, second), same)
+
+def Laws.right_calls_stay_right(S, R, old, new, right, condition, exact, only_there, s, was_right):
+  F.stays_right(S, R, s, old, new, right, condition(s), condition, {==}, exact(s), only_there(s), was_right)
 
 def Laws.untouched_gaps_do_not_matter(fuel, code, p, env, s, t, recorded, marked, only, untouched):
   +r = U.replay(fuel, code, p, env, s)

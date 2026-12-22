@@ -3,6 +3,7 @@ import ./graph.bend as G
 import ./program.bend as P
 import ./snapshot.bend as S
 import ./evidence.bend as E
+import ./experiments.bend as X
 import ./gaps.bend as U
 
 # The laws, in plain Bend. README.md explains each in words, with its
@@ -331,6 +332,42 @@ law every_contrast_is_excluded:
   for condition: G.Graph -> Bool
   for sufficient: E.Suffices(judge, shows, E.version(versions, v), k, condition)
   {condition(E.state(E.nth(changes, i, k))) == False{} : Bool}
+
+# Conditions and fixes
+# --------------------
+# experiments.bend defines experimenters.
+
+# The limit: if two programs are wrong in the same states, every experimenter
+# that only sees right or wrong outputs the same for both.
+law same_wrong_states_same_output:
+  for -S: Data
+  for -O: Data
+  for +e: X.Experimenter<S, O>
+  for -wrong1: S -> Bool
+  for -wrong2: S -> Bool
+  for +a: O
+  for +b: O
+  for +first: X.Outputs(S, O, e, wrong1, a)
+  for +second: X.Outputs(S, O, e, wrong2, b)
+  for same: @+s: S -> {wrong1(s) == wrong2(s) : Bool}
+  {a == b : O}
+
+# Let `old` be the program, `new` the fixed one, and `right` say which results
+# are right. If the condition is exact, and the fix changes results only where
+# the condition holds, then what was right stays right. (Short, because it
+# follows almost directly from what "exact" and "only" mean.)
+law right_calls_stay_right:
+  for -S: Data
+  for -R: Data
+  for -old: S -> R
+  for -new: S -> R
+  for -right: S -> R -> Bool
+  for condition: S -> Bool
+  for exact: @+s: S -> {condition(s) == Bool.not(right(s, old(s))) : Bool}
+  for only_there: @+s: S -> @outside: {condition(s) == False{} : Bool} -> {new(s) == old(s) : R}
+  for +s: S
+  for +was_right: {right(s, old(s)) == True{} : Bool}
+  {right(s, new(s)) == True{} : Bool}
 
 # Gaps as slots
 # -------------

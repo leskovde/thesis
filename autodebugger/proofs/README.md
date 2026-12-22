@@ -12,8 +12,8 @@ and skips these steps. A skipped run proves nothing.
 
 | File in `bend/` | Contents |
 |---|---|
-| `LAWS.bend` | the 30 laws, to be read first |
-| `graph`, `snapshot`, `program`, `watching`, `evidence`, `gaps` | the model: definitions that the laws speak about |
+| `LAWS.bend` | the 32 laws, to be read first |
+| `graph`, `snapshot`, `program`, `watching`, `evidence`, `experiments`, `gaps` | the model: definitions that the laws speak about |
 | `COUNTEREXAMPLES.bend` | what goes wrong without each condition, and true claims that are accepted |
 | `PROOF.bend` and the other files | proofs; if Bend accepts them, only a reader curious about the argument needs them |
 
@@ -258,9 +258,36 @@ The `evidence` module implements these rules. Where Java has more than the model
 | edits that no Java object could take | not modelled; the Java checker refuses them |
 | JUDGE, RERUN and reading files | assumptions of the law, not proven for the Java code |
 
+## Conditions and fixes
+
+An *experimenter* tries states and sees for each whether the program is right or wrong there. What it
+tries next may depend on all answers so far. In the end it outputs something: a condition, a fix, a report.
+
+| Law | In words | Assumes |
+|---|---|---|
+| `same_wrong_states_same_output` | If two programs are wrong in the same states, every experimenter outputs the same for both. So its output depends on nothing but the set of wrong states. | it sees only right or wrong, always stops, and is deterministic (for a random one, fix its random numbers) |
+| `right_calls_stay_right` | If a condition is exact, and a fix changes results only where the condition holds, then every call that was right stays right. | – |
+
+**How much is in them.** The first is a short induction over the experimenter; its content is that being
+adaptive does not help. **The second is trivial**: a call that was right lies outside an exact condition, and
+nothing changes there. It uses only half of "exact", that the condition holds for no right call. It is here
+for what it does not say. Computed or proven in `COUNTEREXAMPLES.bend`, on orders that pay cash or not:
+
+| Not implied | Counterexample |
+|---|---|
+| The experiments around one call determine the wrong states | One program bills every cash order wrong, the other only cash orders with a fraction. Around one express cash order with a fraction, every combination of the edits "not cash" and "not express" gives the same answers. A cash order without a fraction tells them apart. |
+| An exact condition and a fix that changes nothing outside it make a right program | Cash is to be rounded down. The condition "cash with a fraction" is exact, and the fix rounds up. |
+| A condition and a fix that agree are right | From "fractions are never billed" follow a condition and a fix. For every order, the fix changes the bill exactly if the condition holds, and the order complained about is repaired. The condition blames right orders, and the fix breaks them. |
+
+Limits: an experimenter that also sees *what* a program did, such as the bill or the state after, can
+learn more, and the first law does not speak about it. The third answer of the tool, *not comparable*, is not
+modelled. The first counterexample depends on the edits: adding "no fraction" to them would tell these two
+programs apart. The laws are about functions on states, and nothing connects them to a Java patch. The
+statistical bound for calls drawn at random is not proven here.
+
 ## Do the laws have teeth?
 
-`COUNTEREXAMPLES.bend` has 95 computed examples. They prove, among others:
+`COUNTEREXAMPLES.bend` has 110 computed or proven examples. They prove, among others:
 
 | Broken variant or missing assumption | What then fails |
 |---|---|
@@ -280,6 +307,9 @@ Ten faults were put by hand into the definitions behind the laws on evidence wit
 or a crossing that is not watched, a stop that a handler catches, gaps without any watch, a stopped replay
 that counts, dangling references, flips of another call, states that fit without the same snapshot, and
 snapshots that keep what they should drop. Each broke a proof, and seven also a computed example.
+
+For the two laws on conditions and fixes, dropping any one of these broke the proof: that the answers are
+true, that the wrong states are the same, that the condition is exact, that the fix changes nothing else.
 
 `rejected/` holds a false law, a law without a proof and an unsafe proof. The build fails if Bend
 accepts any of them, or if a source uses `@unsafe`, a hole, or an import from outside this folder.
