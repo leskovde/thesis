@@ -133,7 +133,7 @@ that time; nobody working on the gate, the coordinator included, had seen a task
 13. **Frozen again, 2026-12-23.** The new list has the SHA-256
     `0c2d44ec01f39f0def5a97a88cc18c1a386b0c6e21ad86504ef4a5cf13497771`: 28 right and 83 wrong reference
     solutions, 137 runs as expected according to the task writer. One of its own reference solutions had been
-    wrong. A third model (Claude Fable 5.2) looks at the findings that the task writer rejected and at the
+    wrong. A third model (Claude Opus 5.5) looks at the findings that the task writer rejected and at the
     changed checks. The first change is made only after that; if this look changes the set, the new hash is
     added here. A second script reports whether a change did everything else that its text asks for. That does
     not decide between right and wrong, and is reported next to the results.
