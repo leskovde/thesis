@@ -5,6 +5,7 @@ application {
 }
 dependencies {
     implementation(project(":server"))
+    implementation(project(":condition"))
     implementation(libs.picocli)
     testImplementation(project(":trace-store"))
     testImplementation(testFixtures(project(":contrast")))

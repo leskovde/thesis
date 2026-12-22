@@ -184,6 +184,14 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
     return new Change(source.id(), plan.joint(), edits);
   }
 
+  /** All edits that lead from a recorded call to a state. */
+  public static Change change(CallRecord source, Snapshot target) {
+    Difference plan = Difference.between(source.before(), target);
+    List<Edit> edits = new ArrayList<>();
+    for (int i : plan.indices()) edits.add(explicit(plan.edits().get(i), plan.place(i)));
+    return new Change(source.id(), plan.joint(), edits);
+  }
+
   private static Edit explicit(
       cz.cuni.mff.d3s.autodebugger.contrast.Edit edit, Difference.Place place) {
     if (edit instanceof cz.cuni.mff.d3s.autodebugger.contrast.Edit.Text text)

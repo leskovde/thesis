@@ -30,7 +30,7 @@ class InstalledTest {
     return expect(0, args);
   }
 
-  private static String expect(int exit, String... args) throws Exception {
+  static String expect(int exit, String... args) throws Exception {
     Process process = launch(args);
     try {
       String text =

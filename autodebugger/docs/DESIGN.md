@@ -58,6 +58,7 @@ Arrows point to dependencies. Everything depends on `trace-model`; it depends on
 | `testgen` | Turns a reproduced call into a small standalone JUnit test |
 | `fixcheck` | Replays recorded calls on two program versions and reports behaviour changes |
 | `investigator` | Tools for an investigating agent, and the rule that conclusions need accepted evidence |
+| `condition` | Tries to refute a condition on recorded calls and neighbours; scores it on held-out calls |
 | `evidence` | The evidence format and the independent checker |
 | `cli`, `server`, `ui` | Thin layers over the above; no domain logic |
 | `scenarios` | Realistic target applications and end-to-end tests |

@@ -1,9 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.cli;
 
 import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
-import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
-import cz.cuni.mff.d3s.autodebugger.evidence.Report;
 import cz.cuni.mff.d3s.autodebugger.experiment.*;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
@@ -23,7 +21,8 @@ import picocli.CommandLine.*;
     name = "autodebugger",
     mixinStandardHelpOptions = true,
     version = "Auto-Debugger • trace v2",
-    description = "Inspect a Java recording, replay calls and search for contrasts.")
+    description = "Inspect a Java recording, replay calls and search for contrasts.",
+    subcommands = Refute.class)
 public final class Main {
   public static void main(String[] args) {
     var cli = new CommandLine(new Main()).setExpandAtFiles(false);
@@ -35,7 +34,7 @@ public final class Main {
     System.exit(cli.execute(args));
   }
 
-  private static String safe(@Nullable Object value) {
+  static String safe(@Nullable Object value) {
     return String.valueOf(value).replaceAll("[\\p{Cc}]", "?");
   }
 
@@ -78,6 +77,10 @@ public final class Main {
     }
 
     private List<Path> files() throws IOException {
+      return files(path);
+    }
+
+    static List<Path> files(String path) throws IOException {
       var files = new ArrayList<Path>();
       if (!path.isEmpty())
         for (String file : path.split(File.pathSeparator, -1)) {
@@ -87,23 +90,24 @@ public final class Main {
       return files;
     }
 
-    Report recheck(Evidence evidence) throws IOException {
-      return Experiments.check(evidence, new Replayer(files(), methods(), Duration.ofSeconds(10)));
+    Replayer worker(List<Path> path, Set<MethodRef> observed) {
+      var boundary = new HashSet<>(observed);
+      boundary.addAll(methods());
+      return new Replayer(path, boundary, Duration.ofSeconds(10));
     }
 
     private Set<MethodRef> methods() {
       var methods = new HashSet<MethodRef>();
-      for (String method : crossings) {
-        int split = method.indexOf('#'), start = method.indexOf('(');
-        if (split <= 0 || start <= split + 1)
-          throw new IllegalArgumentException("Use Class#method(descriptor)");
-        methods.add(
-            new MethodRef(
-                method.substring(0, split),
-                method.substring(split + 1, start),
-                method.substring(start)));
-      }
+      for (String method : crossings) methods.add(method(method));
       return methods;
+    }
+
+    static MethodRef method(String name) {
+      int split = name.indexOf('#'), start = name.indexOf('(');
+      if (split <= 0 || start <= split + 1)
+        throw new IllegalArgumentException("Use Class#method(descriptor)");
+      return new MethodRef(
+          name.substring(0, split), name.substring(split + 1, start), name.substring(start));
     }
   }
 
@@ -245,11 +249,21 @@ public final class Main {
       mixinStandardHelpOptions = true,
       description =
           "Check an evidence file with the independent checker. With --classpath, every trial is run again.")
-  int check(@Parameters(index = "0") Path file, @Mixin Execution options) throws IOException {
+  int check(
+      @Parameters(index = "0") Path file,
+      @Mixin Execution options,
+      @Mixin Judging judging,
+      @Option(names = "--condition", description = "Your own copy of a refuted condition")
+          @Nullable Path condition)
+      throws IOException {
     var evidence = EvidenceReader.read(file);
-    var report = options.path.isEmpty() ? Checker.check(evidence) : options.recheck(evidence);
+    var report = Checker.check(evidence);
+    if (!options.path.isEmpty())
+      try (var workers = new Workers(options, judging, evidence, condition)) {
+        report = Checker.check(evidence, workers.runtime());
+      }
     report.toString().lines().forEach(line -> System.out.println(safe(line)));
-    return report.allAccepted() ? 0 : 4;
+    return report.allAccepted() || report.allConfirmed() ? 0 : 4;
   }
 
   @Command(

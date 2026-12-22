@@ -4,6 +4,8 @@ import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.*;
+import java.net.*;
+import java.nio.file.Path;
 import java.security.*;
 import java.util.*;
 
@@ -20,6 +22,18 @@ public record JavaProperty(MethodRef method, String sha256) {
       return new JavaProperty(
           new MethodRef(owner.getName(), method.getName(), descriptor),
           digest(input.readAllBytes()));
+    }
+  }
+
+  /** Pins the class as it is on this path now, without loading it. */
+  public static JavaProperty of(MethodRef method, List<Path> classPath) throws IOException {
+    URL[] urls = new URL[classPath.size()];
+    for (int i = 0; i < urls.length; i++) urls[i] = classPath.get(i).toUri().toURL();
+    String resource = method.className().replace('.', '/') + ".class";
+    try (URLClassLoader loader = new URLClassLoader(urls, null);
+        InputStream input = loader.getResourceAsStream(resource)) {
+      if (input == null) throw new IOException("Missing " + resource);
+      return new JavaProperty(method, digest(input.readAllBytes()));
     }
   }
 
