@@ -202,12 +202,10 @@ answer may be no.
 A condition does not name the faulty line, and it explains one method's input, not where a bad state
 came from. Those need origin tracing and a fix.
 
-*Prior work, from abstracts only; read before claiming.* **Close:** Semantic Debugging / Avicenna
-(ESEC/FSE 2023) learns failure conditions as predicates over grammar-based inputs and refines them
-with generated inputs; Alhazen (FSE 2020) does so with decision trees. AutoSD (Kang et al., EMSE
-2024) lets a language model state hypotheses and test them with a debugger, with the model as the
-judge of each result. What may differ: predicates over object graphs of calls recorded in a running
-program, a refutation that the model does not judge, and evidence that is checked independently.
+*Prior work* is in `RELATED_WORK.md`, "Explanations and failure conditions". In short: refuting
+conditions with generated inputs is known for grammar-based inputs (Alhazen, Avicenna), and scoring a
+condition as a predictor is too. FORECAST (Nov 2026) shows that a computed diagnosis helps repair
+agents a lot, and names experiments that alter the program state as what it lacks.
 
 ## Principles
 
