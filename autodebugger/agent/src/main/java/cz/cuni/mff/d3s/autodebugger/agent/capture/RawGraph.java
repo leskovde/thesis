@@ -85,7 +85,14 @@ public final class RawGraph {
         Value value = slot.isReference() ? reference((int) bits) : Bits.value(slot.kind(), bits);
         fields.add(new HeapNode.Field(slot.owner().getName(), slot.name(), value));
       }
-      return new HeapNode.Instance(shape.name, fields);
+      HeapNode.Lambda lambda = shape.lambda;
+      return lambda == null
+          ? new HeapNode.Instance(shape.name, fields)
+          : new HeapNode.Lambda(
+              lambda.createdIn(),
+              lambda.interfaces(),
+              lambda.implementation(),
+              fields.stream().map(HeapNode.Field::value).toList());
     }
   }
 
