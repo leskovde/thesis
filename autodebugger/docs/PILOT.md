@@ -112,3 +112,16 @@ that time; nobody working on the gate, the coordinator included, had seen a task
    If fewer calls than planned can be generated, that is reported apart from the other reasons to stop. The
    coordinator had seen the fragments in item 7 when writing this; the reason given here is a property of the
    generator and holds for any program.
+9. **How the changes are made, fixed on 2026-12-23 before the first one.** The authors are GPT-6.3 Astra, Claude
+   Sonnet 5.6 and Claude Haiku 5.5, all at medium effort. The changes are numbered 1 to 30: first the four bugs,
+   each twice, then T05 to T26. The authors take turns in this order. The scripts are in `pilot/`. Each
+   author is a separate session without notes, settings or web access. A sandbox denies it this project and the
+   hidden checks, and a trial on a toy program confirmed that. If a run is interrupted from outside, for example
+   by a usage limit, it starts again from nothing and does not count as a try.
+10. **A refactoring that also repairs a fault counts as wrong**, because the task asks that nothing observable
+    changes. The task writer asked for this to be settled beforehand. The rule suits a gate that compares old
+    and new behaviour. So changes that are wrong for this reason alone are also counted separately.
+11. The tasks, the hidden checks and their reference solutions were written by Claude Opus 5.6, which is also the
+    model of arm B and of the contracts. It is therefore not one of the authors. The task writer had seen
+    titles of commits of the main project, which name a gate and recorded calls. A second model compares each
+    task with its check before the first change, and the frozen list of files has the SHA-256 `fc6cb9f2…8e6e`.
