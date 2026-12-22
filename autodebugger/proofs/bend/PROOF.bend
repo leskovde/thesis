@@ -6,6 +6,8 @@ import ./covering.bend as V
 import ./matching.bend as M
 import ./observing.bend as O
 import ./program.bend as P
+import ./snapshot.bend as S
+import ./snapshots.bend as Q
 import ./recording.bend as R
 import ./counting.bend as N
 import ./replaying.bend as Y
@@ -31,6 +33,20 @@ def Laws.same_form_same_contents(path, g, h, wg, wh, same):
 
 def Laws.same_form_same_sharing(p, q, g, h, wg, wh, same):
   O.meet_same(p, q, M.pairs(G.order(g), G.order(h)), g, h, H.form_shape(g, h, wg, wh, same))
+
+def Laws.same_snapshot_shape_same_form(m, s, t, entries, matched):
+  Q.same_form(s, t, entries, C.same_shape(m, S.entries(s), S.entries(t), matched))
+
+def Laws.same_snapshot_form_same_entries(s, t, same):
+  Q.form_entries(s, t, same)
+
+def Laws.same_snapshot_form_same_shape(s, t, ws, wt, same):
+  Laws.same_form_same_shape(S.entries(s), S.entries(t), ws, wt, Q.form_graph(s, t, same))
+
+def Laws.canonical_snapshot_idempotent(s, w):
+  Q.same_form(S.canonical(s), s, Q.same_entries_renamed(s, G.order(S.entries(s))),
+    (%Q.canonical_entries(s) : {G.canonical(_) == G.canonical(S.entries(s)) : G.Graph}
+    Laws.canonical_idempotent(S.entries(s), w)))
 
 def Laws.transparent(fuel, code, p, env, h, w, probes, policy):
   R.transparent(fuel, code, p, env, h, w, probes, P.Recorder{Nil{}, Nil{}, policy})

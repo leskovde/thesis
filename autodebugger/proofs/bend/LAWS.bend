@@ -1,6 +1,7 @@
 import Base
 import ./graph.bend as G
 import ./program.bend as P
+import ./snapshot.bend as S
 
 # The laws, in plain Bend. README.md explains each in words, with its
 # assumptions and limits. Read `{a == b : T}` as "a equals b", `for` as "for
@@ -62,6 +63,37 @@ law same_form_same_sharing:
   for +wh: {G.well_formed(h) == True{} : Bool}
   for +same: {G.canonical(g) == G.canonical(h) : G.Graph}
   {G.meet(p, q, g) == G.meet(p, q, h) : Bool}
+
+# The same for whole snapshots, which also have static fields by name
+# -------------------------------------------------------------------
+
+law same_snapshot_shape_same_form:
+  for +m: List<&2, G.Link>
+  for +s: S.Snapshot
+  for +t: S.Snapshot
+  for +entries: S.SameEntries(s, t)
+  for +matched: {G.isomorphic(m, S.entries(s), S.entries(t)) == True{} : Bool}
+  {S.canonical(s) == S.canonical(t) : S.Snapshot}
+
+law same_snapshot_form_same_entries:
+  for +s: S.Snapshot
+  for +t: S.Snapshot
+  for +same: {S.canonical(s) == S.canonical(t) : S.Snapshot}
+  S.SameEntries(s, t)
+
+law same_snapshot_form_same_shape:
+  for +s: S.Snapshot
+  for +t: S.Snapshot
+  for +ws: {S.well_formed(s) == True{} : Bool}
+  for +wt: {S.well_formed(t) == True{} : Bool}
+  for +same: {S.canonical(s) == S.canonical(t) : S.Snapshot}
+  exs m: List<&2, G.Link>
+  {G.isomorphic(m, S.entries(s), S.entries(t)) == True{} : Bool}
+
+law canonical_snapshot_idempotent:
+  for +s: S.Snapshot
+  for +w: {S.well_formed(s) == True{} : Bool}
+  {S.canonical(S.canonical(s)) == S.canonical(s) : S.Snapshot}
 
 # Recording
 # ---------
