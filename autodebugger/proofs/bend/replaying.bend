@@ -9,38 +9,16 @@ import ./rerunning.bend as T
 import ./staying.bend as S
 import ./moving.bend as W
 import ./shapes.bend as H
+import ./stripping.bend as K
 
 # A complete record reproduces, and a reproduced record was true.
-
-# Nothing lost
-# ------------
-
-def unstrip(ns: P.Heap(), e: L.Is(P.lossless(P.strip(ns)))) -> {P.strip(ns) == ns : P.Heap()}:
-  match ns:
-    case Nil{}:
-      {==}
-    case Con{G.Node{0n, vs}, t}:
-      L.clash({G.Node{0n, Nil{}} <> P.strip(t) == G.Node{0n, vs} <> t : P.Heap()}, e)
-    case Con{G.Node{1n+l, vs}, +t}:
-      L.cons(G.Node, G.Node{1n+l, vs}, P.strip(t), t, unstrip(t, e))
-
-def unstrip_graph(g: G.Graph, e: L.Is(P.lossless_graph(P.strip_graph(g)))) -> {P.strip_graph(g) == g : G.Graph}:
-  match g:
-    case G.Graph{+ns, +rs}:
-      Equal.cong(P.Heap(), G.Graph, x => G.Graph{x, rs}, P.strip(ns), ns, unstrip(ns, e))
-
-# A snapshot without losses is the canonical form of the real state.
-def capture_true(+h: P.Heap(), +vs: P.Vals(), e: L.Is(P.lossless_graph(P.capture(h, vs))))
-  -> {P.capture(h, vs) == G.canonical(G.Graph{h, vs}) : G.Graph}:
-  unstrip_graph(G.canonical(G.Graph{h, vs}), e)
 
 # Records of matched runs
 # -----------------------
 
 def capture_same(+m: List<&2, G.Link>, +h: P.Heap(), +k: P.Heap(), +vs: P.Vals(), +ws: P.Vals(), +e: L.Is(W.near(m, h, k)),
     r: L.Is(G.same_values(m, vs, ws))) -> {P.capture(h, vs) == P.capture(k, ws) : G.Graph}:
-  Equal.cong(G.Graph, G.Graph, P.strip_graph, G.canonical(G.Graph{h, vs}), G.canonical(G.Graph{k, ws}),
-    W.near_form(m, h, k, vs, ws, e, r))
+  W.near_form(m, P.strip(h), P.strip(k), vs, ws, K.strip_near(m, h, k, e), r)
 
 def ending_same(o: P.Out, u: P.Out, +m: List<&2, G.Link>, +h: P.Heap(), +k: P.Heap(), +e: L.Is(W.near(m, h, k)),
     f: L.Is(W.same_out(m, o, u))) -> {P.ending(o, h) == P.ending(u, k) : P.Ending}:
@@ -144,7 +122,7 @@ def replay_true.parts(+f: Nat, +p: P.Program(), +c: Nat, +args: P.Vals(), +h: P.
     +w: L.Is(G.well_formed(G.Graph{h, args})), +n: L.Is(P.lossless_graph(P.capture(h, args))),
     +t: {P.run(f, P.body(p, c), p, args, h, P.Tape{P.crossings(r)}) == T.retape(r, Nil{}) : P.Res})
   -> {P.replay(f, p, P.Record{c, P.capture(h, args), P.crossings(r), e, a}) == P.record(c, args, h, r) : P.Record}:
-  %Equal.sym(G.Graph, P.capture(h, args), G.canonical(G.Graph{h, args}), capture_true(h, args, n))
+  %Equal.sym(G.Graph, P.capture(h, args), G.canonical(G.Graph{h, args}), K.capture_true(h, args, w, n))
     : {P.replay(f, p, P.Record{c, _, P.crossings(r), e, a}) == P.record(c, args, h, r) : P.Record}
   %replay_moved(f, p, c, args, h, P.crossings(r), w) : {_ == P.record(c, args, h, r) : P.Record}
   %Equal.sym(P.Res, P.run(f, P.body(p, c), p, args, h, P.Tape{P.crossings(r)}), T.retape(r, Nil{}), t)
@@ -534,8 +512,8 @@ def shapes(+h: P.Heap(), +vs: P.Vals(), +k: P.Heap(), +ws: P.Vals(), +wh: L.Is(G
   +n2 = {(%Equal.sym(G.Graph, P.capture(k, ws), P.capture(h, vs), q) : L.Is(P.lossless_graph(_)); n)
     : L.Is(P.lossless_graph(P.capture(k, ws)))}
   H.same_shape(G.Graph{h, vs}, G.Graph{k, ws}, wh, wk,
-    (%capture_true(h, vs, n) : {_ == G.canonical(G.Graph{k, ws}) : G.Graph}
-    %capture_true(k, ws, n2) : {P.capture(h, vs) == _ : G.Graph}
+    (%K.capture_true(h, vs, wh, n) : {_ == G.canonical(G.Graph{k, ws}) : G.Graph}
+    %K.capture_true(k, ws, wk, n2) : {P.capture(h, vs) == _ : G.Graph}
     Equal.sym(G.Graph, P.capture(k, ws), P.capture(h, vs), q)))
 
 type Same<-r: P.Res, -args: List<&2, G.Value>, -q: P.Res, -brgs: List<&2, G.Value>> is Data:
@@ -592,11 +570,11 @@ def same_runs(+c: Nat, +args: P.Vals(), +h: P.Heap(), r: P.Res, +brgs: P.Vals(),
           na, L.both_r(ends, afters, e1)),
         outcomes(o, u, h2, k2, s, t, xs, ys, v1, b1, v2, b2, ne, L.both_l(ends, afters, e1))}
 
-def start_true(+c: Nat, +args: P.Vals(), +h: P.Heap(), r: P.Res, e: L.Is(P.complete(P.record(c, args, h, r))))
+def start_true(+c: Nat, +args: P.Vals(), +h: P.Heap(), r: P.Res, +w: L.Is(G.well_formed(G.Graph{h, args})), e: L.Is(P.complete(P.record(c, args, h, r))))
   -> {P.start(P.record(c, args, h, r)) == G.canonical(G.Graph{h, args}) : G.Graph}:
   match r:
     case P.Res{+o, +h2, s, xs}:
-      capture_true(h, args, L.both_l(P.lossless_graph(P.capture(h, args)),
+      K.capture_true(h, args, w, L.both_l(P.lossless_graph(P.capture(h, args)),
         G.both(P.lossless_end(P.ending(o, h2)), P.lossless_graph(P.capture(h2, args))), e))
 
 def replay_parts(k: P.Record, +f: Nat, +p: P.Program(), +c: Nat, e: {P.method_of(k) == c : Nat})
@@ -633,7 +611,7 @@ def reproduced_true(+g: Nat, +f: Nat, +p: P.Program(), +c: Nat, +args: P.Vals(),
   +k = P.record(c, args, h, r)
   +j = judged(P.complete(k), P.cut_short(P.replay(g, p, k)), P.same_record(P.replay(g, p, k), k), e)
   +full = L.both_l(P.complete(k), P.same_record(P.replay(g, p, k), k), j)
-  +ws = {(%Equal.sym(G.Graph, P.start(k), G.canonical(G.Graph{h, args}), start_true(c, args, h, r, full)) : L.Is(G.well_formed(_))
+  +ws = {(%Equal.sym(G.Graph, P.start(k), G.canonical(G.Graph{h, args}), start_true(c, args, h, r, w, full)) : L.Is(G.well_formed(_))
     H.canonical_wf(G.Graph{h, args}, w)) : L.Is(G.well_formed(P.start(k)))}
   same_runs(c, args, h, r, G.roots(P.start(k)), G.nodes(P.start(k)), P.rerun(g, p, k), S.wf_env(args, h, w),
     start_roots(P.start(k), ws), S.sane(f, P.body(p, c), p, args, h, s, w), rerun_sane(k, g, p, ws),

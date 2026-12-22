@@ -16,6 +16,7 @@ import ./evidence.bend as E
 import ./evidencing.bend as D
 import ./gaps.bend as U
 import ./gapping.bend as W
+import ./stripping.bend as K
 
 # The proof of every law. The work is in the imported files.
 
@@ -76,7 +77,7 @@ def Laws.complete_or_declared(fuel, code, p, env, h, w, probes, policy, m, is_pr
 
 def Laws.lossless_snapshot_is_true(h, vs, wf, nothing_lost):
   (M.own(G.order(G.Graph{h, vs}), G.order(G.Graph{h, vs})),
-    (%Equal.sym(G.Graph, P.capture(h, vs), G.canonical(G.Graph{h, vs}), Y.capture_true(h, vs, nothing_lost))
+    (%Equal.sym(G.Graph, P.capture(h, vs), G.canonical(G.Graph{h, vs}), K.capture_true(h, vs, wf, nothing_lost))
       : {G.isomorphic(M.own(G.order(G.Graph{h, vs}), G.order(G.Graph{h, vs})), G.Graph{h, vs}, _) == True{} : Bool}
     M.own_iso(G.order(G.Graph{h, vs}), G.Graph{h, vs}, V.order_covers(G.Graph{h, vs}, wf))))
 
