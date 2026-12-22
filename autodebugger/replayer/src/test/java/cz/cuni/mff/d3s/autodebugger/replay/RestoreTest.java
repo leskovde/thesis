@@ -37,7 +37,14 @@ class RestoreTest {
     Snapshot before =
         ReflectiveCapture.snapshot(types, new Object[] {pair, key, new ArrayList<>()});
     ClassLoader loader = getClass().getClassLoader();
-    Object[] roots = new Restore(loader, new Gaps(loader)).before(before, List.of(), types);
+    var none =
+        new Lambdas(
+            new Programs(new java.net.URL[0], new java.net.URL[0]),
+            method -> false,
+            "",
+            false,
+            List.of());
+    Object[] roots = new Restore(loader, new Gaps(loader, none)).before(before, List.of(), types);
     Pair copy = (Pair) roots[0];
     assertNotSame(key, copy.key());
     assertSame(copy.key(), roots[1]);

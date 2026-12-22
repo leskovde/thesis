@@ -12,6 +12,9 @@ a set of application-specific bytecode call-site MethodRefs as the middle argume
 of the three-argument constructor. The worker also adds methods mentioned in each
 record. Use one worker for a batch. Requests are serial.
 
+A fourth argument is the class path that the **recorded** program ran with. It is needed for calls
+that use a recorded lambda, see [Lambdas](#lambdas). Pass it for other versions of the program, too.
+
 ## Observations and experiments
 
 ```java
@@ -84,8 +87,8 @@ them.
 Losses that lead to an opaque object do not refuse a record. All others do: recorder errors, missing
 crossings, unreadable settings, and objects saved incompletely, such as an enum with mutable fields.
 
-**An unsaved object** gets a stand-in: an unconstructed instance of its class or, for a lambda,
-whose class exists only in the recorded JVM, a proxy for the interfaces of the places that hold it.
+**An unsaved object** gets a stand-in: an unconstructed instance of its class or, for a lambda that
+the recorder could not describe, a proxy for the interfaces of the places that hold it.
 Identity and aliasing work, and the JIT compiler sees no value of an impossible type. These count as
 reads:
 
@@ -152,6 +155,45 @@ on what was done to it before, so `MATCH_RECORDED` does not apply to it. A resou
 before holds stays a gap, also when a crossing returns it. A resource whose class is not on the class
 path, or that the program sees as a class (`Socket`, `FileChannel`), has no stand-in.
 
+### Lambdas
+
+A `Lambda` node names the method behind a lambda or method reference, and holds what it captured. The
+worker replays a call twice if it must. The first time, every recorded lambda is a gap, and nothing
+that only lambdas lead to is restored. A call that reads none is finished then, whatever the version
+of the program and whatever is inside. Only if it reads one, it starts again with lambdas that are
+made by `LambdaMetafactory`.
+
+**Captured values** are restored like fields, so cycles and shared objects work. A gap among them
+goes to the method behind the lambda as an argument, whose first use ends the replay. If that method
+belongs to the JDK, or an overriding one might, nobody would notice, so the lambda itself is a gap. So
+is a lambda whose method is a crossing, such as `System::nanoTime`.
+
+**Identity.** A place in the code that captures nothing yields the same object every time. If exactly
+one place in the class can have made the recorded lambda, it yields the restored one during the
+replay, and `==` works. If there are several (`Shop::half` written twice), or the class belongs to the
+JDK (`Function.identity()`), nobody knows which made it. Then reaching one of these places, or getting
+a lambda of the same JDK class from the JDK, ends the replay.
+
+**Another version of the program.** Compilers number what has no name: `lambda$total$2` can be other
+code after someone added a lambda above it. The worker compares the bytecode of the method in the
+recorded program with that in the replayed one, and takes a method of the same class with the same
+code, whatever its number. "The same" leaves out debug information and
+
+* **includes** other numbered methods and classes that the code mentions, such as a lambda inside
+  it or `Shop$1`, by their code, and so on
+* **excludes** methods with a name in the source. They are what a new version is about, so they run as
+  they are now, also behind a reference such as `Shop::half`.
+
+If there is none, the lambda is a gap, with that reason. So it is if nobody passed the recorded class
+path. A lambda that the replayed code itself leaves in the result or the state after is compared by
+the number that the recorded program gave the same code; if that is not exactly one, there is no
+verdict. Numbered methods of the JDK need the same `java.version`.
+
+**What an unread lambda leads to** cannot be changed by the call. If the recording shows another
+content there afterwards, another thread changed it. Such a call is REPRODUCED, and lists the lambda
+among the places that were not compared, as if it had not been saved. A lambda with other code in its
+place is a difference.
+
 ### Boxed numbers and strings
 
 Java boxes small numbers to shared objects, so a number that a call boxes is often an object that
@@ -182,6 +224,10 @@ do proves nothing, because calls can be dropped or not probed.
   read or a snapshot that shows it.
 * JDK code that gets a resource from application code through a function (`map(x -> connection)`)
   and then asks for its class.
+* Anonymous classes of another version. An object of `Shop$1` is restored as an instance of whatever
+  has that name and the same fields now. Only what lambdas mention is compared.
+* JDK code that compares a lambda of its own with a restored one, without the program seeing either.
+* A compiler other than `javac` that numbers methods without a `$` in the name.
 * `sun.misc.Unsafe`, and JDK code not listed above that reads private fields by itself.
 * An array with a gap given to a method that an application class inherits from the JDK, such as
   `writeObject` of its own `ObjectOutputStream`. Calls are recognised by the class they name.
@@ -260,7 +306,7 @@ Recordings in the tests is only an invocation harness.
 
 The child opens these java.base packages to unnamed modules via --add-opens
 
-    jdk.internal.misc java.lang java.util java.util.concurrent java.util.concurrent.atomic java.math
+    jdk.internal.misc java.lang java.lang.invoke java.util java.util.concurrent java.util.concurrent.atomic java.math
     java.time java.time.zone java.text java.io java.net java.nio java.nio.file
 
 Memory uses jdk.internal.misc.Unsafe reflectively for constructor-free allocation
@@ -272,9 +318,8 @@ fields are wired after allocation, then JDK hash maps and sets take their conten
 ones, whose table size is chosen so that they iterate in the recorded order. The rebuilt before-state must compare equal before execution. Differences
 in hash iteration order can prevent comparison. The model omits container options
 such as access order, declared reference field types and identity across separate
-snapshots. A hidden lambda in a field has no portable class name or factory in the
-model and is a gap. Lambdas created within the replay can execute, but a state after or an
-outcome that holds one yields NOT_COMPARABLE.
+snapshots. Lambdas created within the replay by JDK code, such as `Comparator.comparing(f)`, can
+execute, but a state after or an outcome that holds one yields NOT_COMPARABLE.
 
 `Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
 without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in

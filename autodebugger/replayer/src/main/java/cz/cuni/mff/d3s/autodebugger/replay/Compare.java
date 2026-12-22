@@ -27,19 +27,38 @@ final class Compare {
     boolean sameResult = Canonical.equivalent(result, seen);
     if (sameResult && Canonical.equivalent(expected.after(), after))
       return new Verdict.Reproduced(observed.gaps());
+    // The call cannot have changed what only an unread lambda leads to. Another thread can.
+    UnreadLambdas unread = observed.unread();
+    var results = UnreadLambdas.without(result, seen, unread.outcome());
+    var states = UnreadLambdas.without(expected.after(), after, unread.after());
+    result = results.expected();
+    seen = results.actual();
+    sameResult = Canonical.equivalent(result, seen);
+    if (sameResult && Canonical.equivalent(states.expected(), states.actual()))
+      return new Verdict.Reproduced(observed.gaps().and(unread.lambdas()));
+    return difference(expected.outcome(), path, results, states);
+  }
+
+  private static Verdict difference(
+      Outcome outcome, String path, UnreadLambdas.Pair results, UnreadLambdas.Pair states) {
+    Snapshot result = results.expected();
+    Snapshot seen = results.actual();
+    Snapshot after = states.actual();
     // First look for a difference that is more than the identity of a boxed number or a string.
     Snapshot values = Boxes.merged(result);
     if (!Canonical.equivalent(values, Boxes.merged(seen)))
       return verdict(
           difference(path, values, Boxes.merged(seen)),
-          node -> new Places(expected.outcome(), Canonical.of(values), "outcome").of(node));
-    Snapshot state = Boxes.merged(expected.after());
+          node -> new Places(outcome, Canonical.of(values), "outcome").of(node));
+    Snapshot state = Boxes.merged(states.expected());
     if (!Canonical.equivalent(state, Boxes.merged(after)))
       return verdict(
           difference("after", state, Boxes.merged(after)),
           node -> new Places(Canonical.of(state), "after").of(node));
     Difference identity =
-        sameResult ? difference("after", expected.after(), after) : difference(path, result, seen);
+        Canonical.equivalent(result, seen)
+            ? difference("after", states.expected(), after)
+            : difference(path, result, seen);
     return new Verdict.NotComparable(
         "Equal but for the identity of a boxed number or a string, which recordings do not explain: "
             + identity.path());
@@ -69,6 +88,12 @@ final class Compare {
   }
 
   private record Pair(Path path, Value left, Value right) {}
+
+  /** False for two lambdas with different code. */
+  private static boolean sameLambda(HeapNode a, HeapNode b) {
+    return !(a instanceof HeapNode.Lambda x && b instanceof HeapNode.Lambda y)
+        || (x.interfaces().equals(y.interfaces()) && x.implementation().equals(y.implementation()));
+  }
 
   // Walk in canonical discovery order. A reference number mismatch includes changes in aliasing.
   static Difference difference(String prefix, Snapshot expected, Snapshot observed) {
@@ -101,18 +126,20 @@ final class Compare {
       seen.set(ref.node());
       HeapNode a = left.nodes().get(ref.node());
       HeapNode b = right.nodes().get(ref.node());
-      if (a instanceof HeapNode.Opaque != b instanceof HeapNode.Opaque && a.type().equals(b.type()))
+      if (a instanceof HeapNode.Opaque != b instanceof HeapNode.Opaque
+          && Canonical.type(a).equals(Canonical.type(b)))
         return new Difference(p.path.render(), ref.node());
       if (a.getClass() != b.getClass()
           || !a.type().equals(b.type())
-          || (!a.equals(b) && Snapshot.references(a).isEmpty()))
-        return new Difference(p.path.render(), -1);
+          || (!a.equals(b) && Snapshot.references(a).isEmpty())
+          || !sameLambda(a, b)) return new Difference(p.path.render(), -1);
       List<Value> av = Snapshot.references(a);
       List<Value> bv = Snapshot.references(b);
       if (av.size() != bv.size()) return new Difference(p.path.render() + ".length", -1);
       for (int i = 0; i < av.size(); i++) {
         String edge = "[" + i + "]";
         if (a instanceof HeapNode.Instance instance) edge = "." + instance.fields().get(i).name();
+        if (a instanceof HeapNode.Lambda) edge = ".arg$" + (i + 1);
         if (a instanceof HeapNode.Hashed)
           edge = "[" + (i / 2) + "]" + (i % 2 == 0 ? ".key" : ".value");
         queue.add(new Pair(new Path(p.path, edge), av.get(i), bv.get(i)));

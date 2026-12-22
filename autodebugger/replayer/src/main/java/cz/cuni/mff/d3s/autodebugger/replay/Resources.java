@@ -47,7 +47,8 @@ final class Resources {
     String identity = identity(node).orElse(null);
     if (identity == null) return null;
     Object known = byIdentity.get(identity);
-    if (known != null) return known;
+    // One that only an unread object leads to has no stand-in that could be returned.
+    if (known != null) return known.getClass() == Object.class ? null : known;
     try {
       Class<?> type = restore.type(node.type());
       Object made =

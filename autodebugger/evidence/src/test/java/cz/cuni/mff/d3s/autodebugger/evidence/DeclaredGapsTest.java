@@ -152,6 +152,28 @@ class DeclaredGapsTest {
   }
 
   @Test
+  void anEditInsideALambdaIsRefused() {
+    HeapNode shelf = state(0, 0).nodes().get(0);
+    HeapNode lambda =
+        new HeapNode.Lambda(
+            "shop.Shelf",
+            List.of("shop.Rule"),
+            new MethodRef("shop.Shelf", "lambda$new$0", "(I)I"),
+            number(0));
+    Snapshot base = new Snapshot(List.of(shelf, lambda), List.of(root(0).get(0), root(1).get(0)));
+    Change size =
+        new Change(1, base, List.of(new Edit.Splice(List.of(0), 1, number(0), number(2))));
+    Change inside =
+        new Change(1, base, List.of(new Edit.Splice(List.of(1), 0, number(0), number(2))));
+    CallRecord call = call(base, List.of());
+    List<Trial> trials = List.of(trial(base), trial(new State(base).after(size.edits())));
+    assertEquals(Status.ACCEPTED, status(call, trials, new Claim.Flips(0, size)));
+    trials = List.of(trial(base), trial(new State(base).after(inside.edits())));
+    Report report = check(call, trials, new Claim.Flips(0, inside));
+    assertTrue(report.toString().contains("changes what a lambda captured"), report::toString);
+  }
+
+  @Test
   void gapsThatAreNotThereCannotBeDeclared() {
     CallRecord whole = call(state(0, 0), List.of());
     List<Trial> trials = List.of(trial(state(0, 0)));

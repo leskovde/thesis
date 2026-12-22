@@ -7,7 +7,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * CanonicalForm without what says nothing about the program: why the recorder left an object out
  * (this can change during a call), the order in which Map.of and Set.of iterate (every JVM picks
- * its own), and whether the mark of an {@link EmptySlot} has a name (this depends on the recorder).
+ * its own), the names of classes that only one JVM has, and whether the mark of an {@link
+ * EmptySlot} has a name (this depends on the recorder).
  */
 final class Canonical {
   private Canonical() {}
@@ -24,7 +25,13 @@ final class Canonical {
       HeapNode node = nodes.get(i);
       if (node instanceof HeapNode.Opaque)
         nodes.set(i, new HeapNode.Opaque(node.type(), Resources.identity(node).orElse("")));
-      else if (EmptySlot.isNamed(node)) nodes.set(i, new HeapNode.Instance(node.type(), List.of()));
+      else if (isNamedLambda(node)) {
+        var constant = (HeapNode.StaticConstant) node;
+        nodes.set(
+            i,
+            new HeapNode.StaticConstant(type(node), constant.declaringClass(), constant.field()));
+      } else if (EmptySlot.isNamed(node))
+        nodes.set(i, new HeapNode.Instance(node.type(), List.of()));
       else if (node instanceof HeapNode.Hashed hashed && varies(node))
         nodes.set(i, new HeapNode.Hashed(node.type(), sorted(hashed.entries(), nodes)));
     }
@@ -61,12 +68,30 @@ final class Canonical {
         entries.add(new HeapNode.Entry(held.get(i), held.get(i + 1)));
       return new HeapNode.Hashed(node.type(), entries);
     }
+    if (node instanceof HeapNode.Lambda lambda)
+      return new HeapNode.Lambda(
+          lambda.createdIn(), lambda.interfaces(), lambda.implementation(), held);
     return node instanceof HeapNode.Array ? new HeapNode.Array(node.type(), held) : node;
+  }
+
+  /** The type without what only the JVM that made a lambda knows. */
+  static String type(HeapNode node) {
+    return type(node.type());
+  }
+
+  static String type(String name) {
+    int mark = name.indexOf("$$Lambda");
+    return mark < 0 ? name : name.substring(0, mark) + "$$Lambda";
+  }
+
+  private static boolean isNamedLambda(HeapNode node) {
+    return node instanceof HeapNode.StaticConstant && !type(node).equals(node.type());
   }
 
   private static boolean varies(HeapNode node) {
     return node instanceof HeapNode.Opaque
         || EmptySlot.isNamed(node)
+        || isNamedLambda(node)
         || (node instanceof HeapNode.Hashed && immutable(node.type()));
   }
 

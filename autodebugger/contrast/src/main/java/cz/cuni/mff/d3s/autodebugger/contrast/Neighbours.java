@@ -45,7 +45,8 @@ public final class Neighbours {
       for (int i = 0; i < plan.edits().size(); i++) {
         Edit edit = plan.edits().get(i);
         // Changing recording coverage is not a state intervention.
-        if (edit instanceof Edit.StaticField) continue;
+        if (edit instanceof Edit.StaticField || plan.editsLambda(plan.sites().get(i).owner()))
+          continue;
         Observed observation = new Observed(call, i, edit);
         // Equal reference numbers in different plans can name different imports.
         if (importsNode(edit, base.nodes().size())) seen.add(observation);
@@ -98,6 +99,7 @@ public final class Neighbours {
   private static List<Mutation> invent(Snapshot base) {
     List<Mutation> choices = new ArrayList<>();
     for (int owner = Graph.STATICS; owner < base.nodes().size(); owner++) {
+      if (owner >= 0 && base.nodes().get(owner) instanceof HeapNode.Lambda) continue;
       List<Value> slots = Graph.slots(base, owner);
       for (int i = 0; i < slots.size(); i++) {
         Value old = slots.get(i);

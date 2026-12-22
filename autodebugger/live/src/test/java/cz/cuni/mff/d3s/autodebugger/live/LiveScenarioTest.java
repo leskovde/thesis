@@ -13,7 +13,6 @@ import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import cz.cuni.mff.d3s.autodebugger.experiment.IsolatedRerun;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
-import cz.cuni.mff.d3s.autodebugger.replay.Untouched;
 import cz.cuni.mff.d3s.autodebugger.replay.Verdict;
 import cz.cuni.mff.d3s.autodebugger.scenarios.GroundTruthCall;
 import cz.cuni.mff.d3s.autodebugger.scenarios.Jdk;
@@ -31,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.io.TempDir;
@@ -109,7 +109,7 @@ class LiveScenarioTest {
     Map<MethodRef, List<CallRecord>> byMethod =
         calls.stream().collect(Collectors.groupingBy(CallRecord::method));
     Map<String, List<Verdict>> verdicts = new HashMap<>();
-    try (var worker = new Replayer(run.classPath, Duration.ofSeconds(10))) {
+    try (var worker = worker(run.classPath, run.classPath)) {
       if (scenario == Scenario.SHOP) comparePrices(worker, calls);
       byMethod.forEach(
           (method, some) -> {
@@ -150,13 +150,17 @@ class LiveScenarioTest {
         // and so does whether another thread adds a price meanwhile.
         List<Verdict> quotes = verdicts.getOrDefault("quote", List.of());
         assertTrue(
-            quotes.contains(
-                new Verdict.Reproduced(new Untouched(1, List.of("before/this.engine")))));
+            quotes.stream()
+                .anyMatch(
+                    quote ->
+                        quote instanceof Verdict.Reproduced same
+                            && same.gaps().places().contains("before/this.engine")));
         // The customers are in a Map.of, whose order of iteration no recording shows. It only
         // counts where another thread already made a difference.
         onlyMissing(
             quotes.stream().filter(quote -> !isReordered(quote, "before/this.customers")).toList(),
-            "before/this.engine");
+            // The engine is a lambda of the simulation, which logs each call to a file.
+            "before/this.engine.arg$1.calls");
       }
       case BILLING -> {
         allReproduced(verdicts, "totals");
@@ -176,6 +180,10 @@ class LiveScenarioTest {
             verdicts.getOrDefault("prepare", List.of()), "before/this.stock.val$journal.calls");
       }
     }
+  }
+
+  private static Replayer worker(List<Path> classPath, List<Path> recorded) {
+    return new Replayer(classPath, Set.of(), Duration.ofSeconds(15), recorded);
   }
 
   private static void allReproduced(Map<String, List<Verdict>> verdicts, String method) {
@@ -205,7 +213,9 @@ class LiveScenarioTest {
     var rule = new Rule.Agrees("fixed");
     Map<String, Integer> counts = new TreeMap<>();
     try (var fixed =
-        new Replayer(Launch.of(Scenario.SHOP, Variant.FIXED).classPath(), Duration.ofSeconds(15))) {
+        worker(
+            Launch.of(Scenario.SHOP, Variant.FIXED).classPath(),
+            Launch.of(Scenario.SHOP, Variant.BUGGY).classPath())) {
       var runtime = new IsolatedRerun(Map.of("buggy", buggy, "fixed", fixed));
       for (CallRecord call :
           calls.stream()

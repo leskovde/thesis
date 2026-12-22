@@ -24,9 +24,9 @@ public record FixCheck(
     var recording = Recording.read(trace, selected);
     var rows = new ArrayList<Row>();
     var proof = new Testimony();
-    try (var old = new Replayer(oldPath, recording.crossings(), timeout);
-        var next = new Replayer(newPath, recording.crossings(), timeout);
-        var predicates = new Replayer(oldPath, recording.crossings(), timeout)) {
+    try (var old = new Replayer(oldPath, recording.crossings(), timeout, oldPath);
+        var next = new Replayer(newPath, recording.crossings(), timeout, oldPath);
+        var predicates = new Replayer(oldPath, recording.crossings(), timeout, oldPath)) {
       for (CallRecord call : recording.calls()) {
         var before = old.observe(call);
         var after = next.observe(call);

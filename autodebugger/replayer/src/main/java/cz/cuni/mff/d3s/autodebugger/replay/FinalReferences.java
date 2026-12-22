@@ -13,11 +13,13 @@ final class FinalReferences {
   private final List<HeapNode> nodes;
   private final Object[] objects;
   private final GapSpread spread;
+  private final Lambdas lambdas;
   private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
   private final Queue<Integer> pending = new ArrayDeque<>();
   private final BitSet bound = new BitSet();
 
-  FinalReferences(List<HeapNode> nodes, Object[] objects, GapSpread spread) {
+  FinalReferences(List<HeapNode> nodes, Object[] objects, GapSpread spread, Lambdas lambdas) {
+    this.lambdas = lambdas;
     this.nodes = nodes;
     this.spread = spread;
     this.objects = objects;
@@ -41,12 +43,14 @@ final class FinalReferences {
       Object object = objects[id];
       if (spread.isGap(id)
           || object.getClass().getClassLoader() != loader
-          || !(nodes.get(id) instanceof HeapNode.Instance instance)) continue;
+          || !(nodes.get(id) instanceof HeapNode.Instance
+              || nodes.get(id) instanceof HeapNode.Lambda)) continue;
+      List<Value> values = Snapshot.references(nodes.get(id));
       List<Field> fields = layouts.fields(object.getClass());
       for (int i = 0; i < fields.size(); i++) {
         Field field = fields.get(i);
         if (Modifier.isFinal(field.getModifiers()) && !field.getType().isPrimitive())
-          bind(field, object, instance.fields().get(i).value());
+          bind(field, object, values.get(i));
       }
     }
     return bound;
@@ -71,7 +75,13 @@ final class FinalReferences {
     pending.add(id);
   }
 
-  private static boolean fits(Object actual, HeapNode node) {
+  private boolean fits(Object actual, HeapNode node) {
+    if (node instanceof HeapNode.Lambda lambda) {
+      HeapNode.Lambda found = lambdas.describe(actual);
+      return found != null
+          && Canonical.holding(found, lambda.captured()).equals(lambda)
+          && actual.getClass().getDeclaredFields().length == lambda.captured().size();
+    }
     return actual.getClass().getName().equals(node.type())
         && (!(node instanceof HeapNode.Array array)
             || array.elements().size() == Array.getLength(actual));

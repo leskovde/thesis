@@ -42,6 +42,11 @@ final class EffectGuard extends SecurityManager {
     throw new SecurityException(message);
   }
 
+  /** The replay that was denied something will be done again. */
+  void forget() {
+    denied = null;
+  }
+
   Observation check(Observation observation) {
     String message = denied;
     denied = null;

@@ -94,7 +94,8 @@ public final class Main {
     }
 
     Report recheck(Evidence evidence) throws IOException {
-      return Experiments.check(evidence, new Replayer(files(), methods(), Duration.ofSeconds(10)));
+      return Experiments.check(
+          evidence, new Replayer(files(), methods(), Duration.ofSeconds(10), files()));
     }
 
     private Set<MethodRef> methods() {
@@ -378,8 +379,11 @@ public final class Main {
             "Use --old and --new together, without --classpath or --crossing");
       Set<MethodRef> observed = new HashSet<>();
       for (var call : evidence.calls()) call.interactions().forEach(i -> observed.add(i.method()));
-      try (var old = new Replayer(Execution.files(oldPath), observed, Duration.ofSeconds(15));
-          var next = new Replayer(Execution.files(newPath), observed, Duration.ofSeconds(15))) {
+      // The calls were recorded in the old version.
+      var recorded = Execution.files(oldPath);
+      var limit = Duration.ofSeconds(15);
+      try (var old = new Replayer(recorded, observed, limit, recorded);
+          var next = new Replayer(Execution.files(newPath), observed, limit, recorded)) {
         report = Checker.check(evidence, new IsolatedRerun(Map.of("old", old, "new", next)));
       }
     } else report = options.path.isEmpty() ? Checker.check(evidence) : options.recheck(evidence);

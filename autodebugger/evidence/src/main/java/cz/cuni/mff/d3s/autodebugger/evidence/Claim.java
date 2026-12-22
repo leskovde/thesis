@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.evidence;
 
+import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.util.List;
 
 /** What evidence can support. Versions are indices into {@link Evidence#versions()}. */
@@ -31,6 +32,11 @@ public sealed interface Claim {
    * @param gaps the most that one state had
    */
   record WithGaps(int gaps, Claim claim) implements Claim {
+    /** How many gaps the checker counts in a state. */
+    public static int in(Snapshot state) {
+      return Gaps.count(state);
+    }
+
     public WithGaps {
       if (gaps < 1 || claim instanceof WithGaps)
         throw new IllegalArgumentException("gaps are declared once, and only if there are any");

@@ -70,7 +70,9 @@ final class Invocation {
     Snapshot after = end.capture(types, roots, statics);
     if (end.unsupported() >= 0)
       return unsupported(new Places(after, "after").of(end.unsupported()), policy);
-    var seen = new Observation.Observed(actual, after, policy, restore.untouched());
+    var seen =
+        new Observation.Observed(
+            actual, after, policy, restore.untouched(), restore.unread(ending, end));
     // The doubt may be about the result, unless the result is the recorded one.
     if (restore.doubt().isPresent()
         && !(before.equals(call.before())

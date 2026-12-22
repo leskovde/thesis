@@ -186,6 +186,7 @@ public final class ContrastSearch {
     for (Donors.Ranked donor : nearest) {
       if (trials.size() >= limits.replays()) break;
       Difference plan = Difference.between(source.before(), donor.call().before());
+      if (plan.editsLambda()) continue;
       int first = trials.size();
       Minimizer minimizer =
           new Minimizer(

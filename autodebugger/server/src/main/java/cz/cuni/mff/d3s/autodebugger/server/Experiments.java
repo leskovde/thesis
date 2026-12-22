@@ -20,7 +20,7 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
           "Restart with --classpath to enable replay of trusted code");
     Set<MethodRef> boundary = new HashSet<>(session.crossings());
     boundary.addAll(catalogue);
-    return new Replayer(classpath, boundary, Duration.ofSeconds(10));
+    return new Replayer(classpath, boundary, Duration.ofSeconds(10), classpath);
   }
 
   private static final String PROGRAM = "the given class path";

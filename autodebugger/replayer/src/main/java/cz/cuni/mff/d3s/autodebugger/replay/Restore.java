@@ -10,6 +10,8 @@ final class Restore {
   private final Gaps gaps;
   private Untouched missing = Untouched.NONE;
   private Untouched untouched = Untouched.NONE;
+  private Untouched missingLambdas = Untouched.NONE;
+  private Untouched untouchedLambdas = Untouched.NONE;
   private @Nullable String doubt;
   private final Memory memory;
   final Resources resources;
@@ -35,6 +37,15 @@ final class Restore {
     return untouched;
   }
 
+  Lambdas lambdas() {
+    return gaps.lambdas;
+  }
+
+  /** Which recorded lambdas the replay left alone. */
+  UnreadLambdas unread(ReflectiveCapture outcome, ReflectiveCapture after) {
+    return new UnreadLambdas(outcome.unreadLambdas(), after.unreadLambdas(), untouchedLambdas);
+  }
+
   /** Why the restored state may behave otherwise than the recorded one, if it may. */
   Optional<String> doubt() {
     return Optional.ofNullable(doubt);
@@ -56,8 +67,12 @@ final class Restore {
   }
 
   void validate(Snapshot graph) throws ReflectiveOperationException {
-    for (HeapNode node : graph.nodes()) {
-      if (node instanceof HeapNode.Opaque) continue;
+    // What only lambdas lead to does not matter until one is made again.
+    BitSet needed = lambdas().isPostponed() ? besideLambdas(graph) : new BitSet();
+    if (!lambdas().isPostponed()) needed.set(0, graph.nodes().size());
+    for (int i = needed.nextSetBit(0); i >= 0; i = needed.nextSetBit(i + 1)) {
+      HeapNode node = graph.nodes().get(i);
+      if (node instanceof HeapNode.Opaque || node instanceof HeapNode.Lambda) continue;
       try {
         if (node instanceof HeapNode.Instance instance) layout(instance);
         else if (node instanceof HeapNode.StaticConstant constant) constant(constant);
@@ -67,6 +82,19 @@ final class Restore {
         // Restored as a gap, and compared without looking inside.
       }
     }
+  }
+
+  private static BitSet besideLambdas(Snapshot graph) {
+    BitSet found = new BitSet();
+    Deque<Value> pending = new ArrayDeque<>(graph.roots());
+    graph.statics().forEach(field -> pending.add(field.value()));
+    while (!pending.isEmpty()) {
+      if (!(pending.remove() instanceof Value.Ref ref) || found.get(ref.node())) continue;
+      found.set(ref.node());
+      HeapNode node = graph.nodes().get(ref.node());
+      if (!(node instanceof HeapNode.Lambda)) pending.addAll(Snapshot.references(node));
+    }
+    return found;
   }
 
   List<Field> layout(HeapNode.Instance instance) throws ReflectiveOperationException {
@@ -105,6 +133,7 @@ final class Restore {
     Snapshot graph = CanonicalForm.of(snapshot);
     Object[] roots = roots(graph, new Places(graph, "before"), statics, types);
     untouched = missing;
+    untouchedLambdas = missingLambdas;
     gaps.statics.recorded(statics);
     return roots;
   }
@@ -137,7 +166,8 @@ final class Restore {
     GapSpread spread = new GapSpread(nodes, this, layouts);
     Object[] objects = new Object[nodes.size()];
     BitSet bound =
-        new FinalReferences(nodes, objects, spread).bind(statics, graph.statics(), loader, layouts);
+        new FinalReferences(nodes, objects, spread, lambdas())
+            .bind(statics, graph.statics(), loader, layouts);
     int emptySlot = EmptySlot.find(graph);
     if (emptySlot >= 0) {
       objects[emptySlot] = EmptySlot.value();
@@ -155,22 +185,44 @@ final class Restore {
     StandIns standIns = standIns(graph, statics, types, spread);
     List<String> shown = new ArrayList<>();
     int unknown = 0;
+    List<String> lambdas = new ArrayList<>();
+    int unmade = 0;
+    // The program cannot come to the others without reading a gap.
+    BitSet near = spread.near(graph);
+    BitSet beyond = new BitSet();
+    Gap far = new Gap.Unread(places.of(-1));
     // Many objects can lead to one gap, and paths through long lists are long.
     Map<Integer, Gap> named = new HashMap<>();
     Map<Integer, Gap> gapAt = new LinkedHashMap<>();
     for (int i = 0; i < nodes.size(); i++) {
-      if (spread.source(i) == i && unknown++ < Untouched.SHOWN) shown.add(places.of(i));
+      if (spread.source(i) == i && nodes.get(i) instanceof HeapNode.Lambda) {
+        if (near.get(i) && unmade++ < Untouched.SHOWN) lambdas.add(places.of(i));
+      } else if (spread.source(i) == i && unknown++ < Untouched.SHOWN) shown.add(places.of(i));
+      if (!near.get(i)) {
+        if (!bound.get(i) && !isShared(i, nodes, objects)) {
+          // Only its identity counts, and that nobody changes it.
+          objects[i] = new Object();
+          beyond.set(i);
+          gapAt.put(i, far);
+        }
+        continue;
+      }
       int source = spread.source(i) >= 0 ? spread.source(i) : spread.component(i);
       Gap gap =
           source < 0 ? null : named.computeIfAbsent(source, k -> new Gap.Unread(places.of(k)));
       if (gap != null) gapAt.put(i, gap);
       if (gap != null && spread.isGap(i)) {
+        explain(nodes, spread.source(i), gap);
         if (!bound.get(i)) objects[i] = standIns.make(i, gap);
-      } else if (!bound.get(i)) objects[i] = allocate(nodes.get(i));
+      } else if (!bound.get(i) && !(nodes.get(i) instanceof HeapNode.Lambda))
+        objects[i] = allocate(nodes.get(i));
     }
+    for (int i = near.nextSetBit(0); i >= 0; i = near.nextSetBit(i + 1))
+      if (nodes.get(i) instanceof HeapNode.Lambda && !spread.isGap(i))
+        make(i, nodes, objects, places, new HashSet<>());
     for (int i = 0; i < nodes.size(); i++) {
       HeapNode node = nodes.get(i);
-      if (spread.isGap(i)) continue;
+      if (spread.isGap(i) || beyond.get(i)) continue;
       if (node instanceof HeapNode.Array array) {
         for (int j = 0; j < array.elements().size(); j++)
           Array.set(objects[i], j, resolve(array.elements().get(j), objects));
@@ -190,10 +242,11 @@ final class Restore {
       if (!Modifier.isFinal(statics.get(i).getModifiers()))
         statics.get(i).set(null, resolve(graph.statics().get(i).value(), objects));
     missing = new Untouched(unknown, shown);
-    declare(graph, objects, spread, gapAt);
+    missingLambdas = new Untouched(unmade, lambdas);
+    declare(nodes, objects, spread, gapAt, near, beyond);
     // Keys must see populated fields. Nested containers usually occur later in BFS order.
     for (int i = nodes.size() - 1; i >= 0; i--) {
-      if (spread.isGap(i)) continue;
+      if (spread.isGap(i) || !near.get(i)) continue;
       List<@Nullable Object> keys = List.of();
       if (nodes.get(i) instanceof HeapNode.Hashed hashed) keys = fill(objects[i], hashed, objects);
       if (!Canonical.keepsOrder(nodes.get(i), objects[i], keys))
@@ -204,16 +257,67 @@ final class Restore {
     return result;
   }
 
+  /** What a program can also get elsewhere, so that a copy would not be the same object. */
+  private boolean isShared(int id, List<HeapNode> nodes, Object[] objects) {
+    HeapNode node = nodes.get(id);
+    if (!(node instanceof HeapNode.StaticConstant)
+        && !(node instanceof HeapNode.EnumConstant)
+        && !(node instanceof HeapNode.ClassLiteral)
+        && !(node instanceof HeapNode.Text)) return false;
+    try {
+      objects[id] = allocate(node);
+      return true;
+    } catch (ReflectiveOperationException | RuntimeException missing) {
+      // Then this version has none.
+      return false;
+    }
+  }
+
+  private void explain(List<HeapNode> nodes, int source, Gap gap) {
+    if (!(nodes.get(source) instanceof HeapNode.Lambda lambda)) return;
+    if (lambdas().isPostponed()) gaps.postpone(gap);
+    else lambdas().refusal(lambda).ifPresent(reason -> gaps.explain(gap, reason));
+  }
+
+  /** Makes a lambda once the ones that it captured are made. Other objects need no contents yet. */
+  private void make(
+      int id, List<HeapNode> nodes, Object[] objects, Places places, Set<Integer> open)
+      throws ReflectiveOperationException {
+    HeapNode.Lambda lambda = (HeapNode.Lambda) nodes.get(id);
+    // Already made, or the initialiser of a class made it.
+    if (objects[id] == null) {
+      if (!open.add(id)) throw new IllegalArgumentException("Lambdas that capture each other");
+      List<@Nullable Object> captured = new ArrayList<>();
+      for (Value value : lambda.captured()) {
+        if (value instanceof Value.Ref ref && objects[ref.node()] == null)
+          make(ref.node(), nodes, objects, places, open);
+        captured.add(resolve(value, objects));
+      }
+      int alike = lambda.captured().isEmpty() ? Collections.frequency(nodes, lambda) : 1;
+      Gap place = new Gap.Unread(places.of(id));
+      objects[id] = lambdas().make(lambda, captured, alike, this, gaps, place);
+    }
+    lambdas()
+        .restored(
+            objects[id],
+            new Gaps.Known(lambda, Arrays.asList(objects), new Gap.Unread(places.of(id))));
+  }
+
   private StandIns standIns(Snapshot graph, List<Field> statics, Class<?>[] types, GapSpread spread)
       throws ReflectiveOperationException {
     StandIns standIns = new StandIns(this, memory, gaps, graph.nodes());
     for (int i = 0; i < types.length; i++) standIns.heldBy(types[i], graph.roots().get(i));
     for (int i = 0; i < statics.size(); i++)
       standIns.heldBy(statics.get(i).getType(), graph.statics().get(i).value());
-    for (int i = 0; i < graph.nodes().size(); i++) {
+    BitSet near = spread.near(graph);
+    for (int i = near.nextSetBit(0); i >= 0; i = near.nextSetBit(i + 1)) {
       HeapNode node = graph.nodes().get(i);
       if (spread.isGap(i)) continue;
-      if (node instanceof HeapNode.Array array
+      if (node instanceof HeapNode.Lambda lambda) {
+        List<Class<?>> taken = lambdas().captured(lambda, this);
+        for (int j = 0; j < taken.size(); j++)
+          standIns.heldBy(taken.get(j), lambda.captured().get(j));
+      } else if (node instanceof HeapNode.Array array
           && !type(array.type()).getComponentType().isPrimitive())
         for (Value element : array.elements())
           standIns.heldBy(type(array.type()).getComponentType(), element);
@@ -228,17 +332,21 @@ final class Restore {
 
   /** From here on, reading a gap ends the replay. Application code runs right after this. */
   private void declare(
-      Snapshot graph, Object[] objects, GapSpread spread, Map<Integer, Gap> gapAt) {
+      List<HeapNode> nodes,
+      Object[] objects,
+      GapSpread spread,
+      Map<Integer, Gap> gapAt,
+      BitSet near,
+      BitSet beyond) {
     if (gapAt.isEmpty()) return;
     List<Object> all = Arrays.asList(objects);
     IdentityHashMap<Object, Gaps.Known> unread = new IdentityHashMap<>();
     IdentityHashMap<Object, Gap> holders = new IdentityHashMap<>();
-    BitSet near = spread.near(graph);
     gapAt.forEach(
         (i, gap) -> {
-          if (spread.isGap(i)) {
-            unread.put(objects[i], new Gaps.Known(graph.nodes().get(i), all, gap));
-            resources.held(graph.nodes().get(i), objects[i]);
+          if (spread.isGap(i) || beyond.get(i)) {
+            unread.put(objects[i], new Gaps.Known(nodes.get(i), all, gap));
+            resources.held(nodes.get(i), objects[i]);
           } else if (near.get(i)) holders.put(objects[i], gap);
         });
     gaps.add(unread, holders);
@@ -274,7 +382,7 @@ final class Restore {
       throw new IllegalArgumentException("Changed constant " + field);
     field.setAccessible(true);
     Object value = field.get(null);
-    if (value == null || !value.getClass().getName().equals(node.type()))
+    if (value == null || !Canonical.type(value.getClass().getName()).equals(Canonical.type(node)))
       throw new IllegalArgumentException("Changed constant type " + field);
     if (!ConstantNames.identifies(field, value))
       throw new IllegalArgumentException("Missing mutable constant state " + field);

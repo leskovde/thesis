@@ -8,10 +8,11 @@ import java.util.Optional;
 public sealed interface Observation {
   CrossingPolicy policy();
 
-  record Observed(Outcome outcome, Snapshot after, CrossingPolicy policy, Untouched gaps)
+  record Observed(
+      Outcome outcome, Snapshot after, CrossingPolicy policy, Untouched gaps, UnreadLambdas unread)
       implements Observation {
     public Observed(Outcome outcome, Snapshot after, CrossingPolicy policy) {
-      this(outcome, after, policy, Untouched.NONE);
+      this(outcome, after, policy, Untouched.NONE, UnreadLambdas.NONE);
     }
   }
 

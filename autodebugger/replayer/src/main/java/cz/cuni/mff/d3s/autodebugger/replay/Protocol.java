@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.replay;
 
 import cz.cuni.mff.d3s.autodebugger.store.EventCodec;
+import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
 import java.util.*;
 
@@ -38,9 +39,10 @@ final class Protocol {
       out.writeByte(0);
       write(out, outcome);
       write(out, after);
-      out.writeInt(actual.gaps().count());
-      out.writeByte(actual.gaps().places().size());
-      for (String place : actual.gaps().places()) text(out, place);
+      gaps(out, actual.gaps());
+      numbers(out, actual.unread().outcome());
+      numbers(out, actual.unread().after());
+      gaps(out, actual.unread().lambdas());
     } else {
       var failure = (Observation.NotComparable) observation;
       failure(out, failure.reason());
@@ -64,6 +66,32 @@ final class Protocol {
     out.writeUTF(text.length() > 16000 ? text.substring(0, 16000) : text);
   }
 
+  private static void gaps(DataOutputStream out, Untouched gaps) throws IOException {
+    out.writeInt(gaps.count());
+    out.writeByte(gaps.places().size());
+    for (String place : gaps.places()) text(out, place);
+  }
+
+  private static void numbers(DataOutputStream out, List<Integer> numbers) throws IOException {
+    out.writeInt(numbers.size());
+    for (int number : numbers) out.writeInt(number);
+  }
+
+  private static List<Integer> numbers(DataInputStream in, Snapshot graph) throws IOException {
+    int count = in.readInt();
+    if (count < 0 || count > graph.nodes().size()) throw new IOException("Unexpected count");
+    List<Integer> numbers = new ArrayList<>();
+    for (int i = 0; i < count; i++) {
+      int node = in.readInt();
+      if (node < 0
+          || node >= graph.nodes().size()
+          || !(graph.nodes().get(node) instanceof HeapNode.Lambda))
+        throw new IOException("Not a lambda");
+      numbers.add(node);
+    }
+    return numbers;
+  }
+
   private static Untouched gaps(DataInputStream in) throws IOException {
     int count = in.readInt();
     List<String> places = new ArrayList<>();
@@ -83,12 +111,14 @@ final class Protocol {
   static Observation receive(DataInputStream in, CrossingPolicy policy) throws IOException {
     if (!policy.name().equals(in.readUTF())) throw new IOException("Crossing policy mismatch");
     return switch (in.readUnsignedByte()) {
-      case 0 ->
-          new Observation.Observed(
-              EventCodec.decodeOutcome(read(in)),
-              EventCodec.decodeSnapshot(read(in)),
-              policy,
-              gaps(in));
+      case 0 -> {
+        Outcome outcome = EventCodec.decodeOutcome(read(in));
+        Snapshot after = EventCodec.decodeSnapshot(read(in));
+        Untouched gaps = gaps(in);
+        var unread =
+            new UnreadLambdas(numbers(in, Compare.state(outcome)), numbers(in, after), gaps(in));
+        yield new Observation.Observed(outcome, after, policy, gaps, unread);
+      }
       case 1 -> new Observation.NotComparable(in.readUTF(), policy, gap(in));
       default -> throw new IOException("Unexpected worker response");
     };
