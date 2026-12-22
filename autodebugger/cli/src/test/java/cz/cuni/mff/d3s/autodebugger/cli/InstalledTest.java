@@ -25,16 +25,44 @@ class InstalledTest {
   }
 
   private static String run(String... args) throws Exception {
+    return expect(0, args);
+  }
+
+  private static String expect(int exit, String... args) throws Exception {
     Process process = launch(args);
     try {
       String text =
           new String(
               process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-      assertEquals(0, process.waitFor(), text);
+      assertEquals(exit, process.waitFor(), text);
       return text;
     } finally {
       process.destroyForcibly();
     }
+  }
+
+  @Test
+  void missingApplicationIsIncomparable(@TempDir Path dir) throws Exception {
+    Path file = dir.resolve("empty-cart.adbg");
+    CheckoutTrace.write(file, 2);
+    String response =
+        expect(4, "replay", file.toString(), "--id", "0", "--classpath", dir.toString(), "--json");
+    assertTrue(response.contains("NOT_COMPARABLE"), response);
+    assertFalse(response.contains("DIVERGED"), response);
+    Path evidence = dir.resolve("incomplete.adce");
+    expect(
+        4,
+        "explain",
+        file.toString(),
+        "0",
+        "--classpath",
+        dir.toString(),
+        "--output",
+        evidence.toString());
+    var report = EvidenceFile.read(evidence);
+    assertEquals("BASELINE_FAILED", report.status().name());
+    assertEquals("NONE", report.strength().name());
+    assertEquals("NOT_COMPARABLE", report.trials().get(0).verdict().name());
   }
 
   @Test
