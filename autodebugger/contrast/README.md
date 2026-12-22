@@ -145,3 +145,32 @@ Matching and distance merge the two sorted sets by qualified name. A missing fie
 costs one mismatch, as does a changed field value. Difference represents changes of
 recording coverage explicitly. Only donors with the same captured field names can
 supply a plan. Neighbours never insert or delete a static entry point.
+
+## Portable transcripts
+
+[ADCE v1](../experiment/README.md#portable-evidence) records the source, same-method
+recording, declarative judgement, limits, ordered trials and claims. Use its origin table
+to determine the plan and replay context. Plan order for independent implementations is
+as follows.
+
+1. Canonicalise both snapshots. Pair positional roots first, then static fields by
+   qualified name. Expand compatible node pairs in breadth-first discovery order.
+   Accept a pair of references only when both nodes are still unmatched, kinds and
+   runtime types agree and instance field layouts agree in order and qualified name.
+   For leaves other than text require identical contents. Walk instance fields in order,
+   arrays by index and map entries in iteration order, key before value.
+2. For unequal sequence lengths preserve the longest equal suffix using raw canonical
+   values (whole entry pairs for maps), align the remaining prefix by position and
+   insert or delete the excess just before the suffix. Equal lengths align by position.
+   For static fields merge by sorted class and name. Only aligned slots can match nodes.
+3. Translate matched donor references to source IDs. Append all unmatched donor nodes
+   in canonical donor order with their edges translated through this same mapping.
+   Walk pairs again in the same order. Emit one edit per changed slot, whole map entry
+   or changed text node after translation. Emit inserted and deleted slots individually.
+   No separate edits are emitted inside imports. For a selected subset, splice against
+   original positions, retain all other source contents, then canonicalise.
+4. Root paths are `receiver` or `arg[i]` with the receiver excluded from argument
+   numbering. Static paths are `static[Class::field]`. Append `.field` for direct fields
+   or `.DeclaringClass::field` for inherited fields. Append `[i]` for arrays and entries,
+   then `.key` or `.value` when following an entry edge. Use the first matched path
+   for shared nodes. Plan indices identify edits even if display paths coincide.
