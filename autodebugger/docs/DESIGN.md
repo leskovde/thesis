@@ -159,10 +159,14 @@ searches ended in a one-minimal contrast that passed the independent rerun. **Al
 thing: pay by card instead of cash.** That is true and minimal, and it only avoids the faulty branch.
 None pointed to the premature rounding of fractional amounts. Seed 1 is development data from now on.
 
-So "accepted" means *true*, not *helpful*, and the paper must measure the two separately. The next
-attempt looks for all separate contrasts of a call (hold the found places fixed, search again), which
-should give "cash **and** a fractional amount". It is evaluated on seeds 2 and 3 with a protocol
-committed beforehand.
+So "accepted" means *true*, not *helpful*, and the paper must measure the two separately.
+
+Second study, on fresh seeds with a protocol committed beforehand: listing *all separate* contrasts does
+not help. "Cash" and a fractional amount were both named for 1 of 40 invoices against the fixed version
+and 4 of 40 with the property, while 38 of 40 lists with the property contained an accepted contrast
+that misleads. Most are coincidences: another price makes the wrong rounding land on the right crown.
+Single flips of one call cannot separate a cause from a lucky value. Conditions tested on many calls,
+the next section, are the attempt to do that.
 
 *Prior work.* Causal Testing (Johnson, Brun and Meliou, ICSE 2020) already returns a small set of
 minimally different executions without the fault, for unit tests in Java, and reports a study with 37

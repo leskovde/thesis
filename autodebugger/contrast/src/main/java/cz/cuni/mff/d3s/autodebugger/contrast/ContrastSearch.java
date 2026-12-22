@@ -9,7 +9,16 @@ import java.util.OptionalLong;
 
 /** A single search uses a deterministic replay port and a pure judgement on complete executions. */
 public final class ContrastSearch {
-  public record Limits(int replays, int donors, long maxDistance, long seed) {
+  public enum Mode {
+    FIRST,
+    SEPARATE
+  }
+
+  public record Limits(int replays, int donors, long maxDistance, long seed, Mode mode) {
+    public Limits(int replays, int donors, long maxDistance, long seed) {
+      this(replays, donors, maxDistance, seed, Mode.FIRST);
+    }
+
     public Limits {
       if (replays < 1 || donors < 0 || maxDistance < 0)
         throw new IllegalArgumentException("need a baseline replay and nonnegative donor limits");
@@ -62,9 +71,37 @@ public final class ContrastSearch {
     REVERSED
   }
 
-  public record Result(Status status, Optional<Trial> best, List<Trial> trials) {
+  public record Contrast(Trial hit, boolean minimal) {}
+
+  public enum Stop {
+    BASELINE_FAILED,
+    FIRST_SEARCH,
+    REPLAY_LIMIT,
+    BLOCK_LIMIT,
+    DONOR_PLANS_FINISHED,
+    NEIGHBOURS_FINISHED
+  }
+
+  public record Result(
+      Status status,
+      Optional<Trial> best,
+      List<Trial> trials,
+      List<Contrast> contrasts,
+      Stop stop,
+      int donors) {
+    public Result(Status status, Optional<Trial> best, List<Trial> trials) {
+      this(
+          status,
+          best,
+          trials,
+          best.stream().map(t -> new Contrast(t, status == Status.ONE_MINIMAL)).toList(),
+          status == Status.BASELINE_FAILED ? Stop.BASELINE_FAILED : Stop.FIRST_SEARCH,
+          0);
+    }
+
     public Result {
       trials = List.copyOf(trials);
+      contrasts = List.copyOf(contrasts);
     }
 
     public Strength strength() {
@@ -110,11 +147,33 @@ public final class ContrastSearch {
       return new Result(Status.BASELINE_FAILED, Optional.empty(), trials);
     Optional<Trial> best = Optional.empty();
     Status status = Status.NO_HIT;
-    if (limits.replays() == 1) return new Result(status, best, trials);
+    if (limits.replays() == 1)
+      return new Result(status, best, trials, List.of(), Stop.REPLAY_LIMIT, 0);
     int count = limits.donors() == 0 ? 0 : Math.max(limits.donors(), Specificity.CANDIDATES);
     List<Donors.Ranked> ranked =
         Donors.nearest(source, recording, target, count, limits.maxDistance());
     List<Donors.Ranked> nearest = ranked.subList(0, Math.min(limits.donors(), ranked.size()));
+    if (limits.mode() == Mode.SEPARATE) {
+      var search =
+          new SeparateSearch(
+              source,
+              nearest,
+              () -> trials.size() < limits.replays(),
+              (origin, donor, edits, state) -> run(origin, donor, edits, state));
+      Stop stop = nearest.isEmpty() ? search.neighbours(recording, limits.seed()) : search.donors();
+      var selected =
+          search.found.stream()
+              .min(
+                  java.util.Comparator.comparingInt((Contrast c) -> c.hit().edits().size())
+                      .thenComparing(c -> !c.minimal()));
+      best = selected.map(Contrast::hit);
+      if (best.isPresent()) {
+        status = selected.orElseThrow().minimal() ? Status.ONE_MINIMAL : Status.BEST_FOUND;
+        if (best.get().origin() == Origin.DONOR && limits.replays() - trials.size() >= 2)
+          Specificity.select(source.before(), best.get(), ranked).ifPresent(this::reverse);
+      }
+      return new Result(status, best, trials, search.found, stop, nearest.size());
+    }
     if (nearest.isEmpty()) {
       var candidates = Neighbours.generate(source, recording, limits.seed()).iterator();
       while (trials.size() < limits.replays() && candidates.hasNext()) {
