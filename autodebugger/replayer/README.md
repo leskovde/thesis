@@ -70,6 +70,9 @@ type, missing, duplicate, non-static or platform fields, and inconsistent field 
 recording and neighbour yield NOT_COMPARABLE. Only named fields are restored. Other application
 statics retain their fresh initial values.
 
+Capture looks for constants on the target, encountered types, their supertypes and enclosing
+classes. It checks which application classes have already loaded and skips uninitialized
+holders, so looking up a name cannot run an enclosing class initializer.
 An object held by a static final field is reduced to its name only if the holder belongs to the
 platform, or it is stateless, a logger or an empty array. Otherwise its contents are captured, as
 in the recorder, so a replay cannot miss a change to it. The common ForkJoinPool is refused,
@@ -131,10 +134,12 @@ Recordings in the tests is only an invocation harness.
 The child opens these java.base packages to unnamed modules via --add-opens
 
     jdk.internal.misc java.lang java.util java.util.concurrent java.util.concurrent.atomic java.math
-    java.time java.time.zone java.text java.io java.net java.nio
+    java.time java.time.zone java.text java.io java.net java.nio java.nio.file
 
 Memory uses jdk.internal.misc.Unsafe reflectively for constructor-free allocation
-and writes to validated record components. Other fields use reflection. Only the
+and writes to validated record components. Capture uses sun.misc.Unsafe.shouldBeInitialized
+and ClassLoader.findLoadedClass to check holders before reading their fields. Standalone
+capture also needs java.lang opened for this lookup. Other fields use reflection. Only the
 target constructor itself is invoked when replaying a constructor. Array slots and
 fields are wired after allocation, then JDK hash maps and sets are filled by
 insertion. The rebuilt before-state must compare equal before execution. Differences
