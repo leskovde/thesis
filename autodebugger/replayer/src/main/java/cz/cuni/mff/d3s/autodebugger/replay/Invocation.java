@@ -26,10 +26,15 @@ final class Invocation {
     Executable target = target(owner, method, type);
     target.setAccessible(true);
     Class<?>[] types = type.insertParameterTypes(0, owner).parameterArray();
-    Object[] roots = restore.roots(before);
+    List<Field> statics = restore.staticFields(before);
+    if (!statics.equals(restore.staticFields(call.after()))
+        || !statics.equals(restore.staticFields(call.before())))
+      throw new IllegalArgumentException("Static roots changed");
+    if (!statics.isEmpty()) Class.forName(owner.getName(), true, loader);
+    Object[] roots = restore.roots(before, statics);
     if ((roots[0] == null) != (method.isConstructor() || Modifier.isStatic(target.getModifiers())))
       throw new IllegalArgumentException("Invalid receiver");
-    if (!CanonicalForm.equivalent(before, ReflectiveCapture.snapshot(types, roots)))
+    if (!CanonicalForm.equivalent(before, new ReflectiveCapture().capture(types, roots, statics)))
       throw new IllegalArgumentException("Cannot reconstruct before");
     Object[] args = Arrays.copyOfRange(roots, 1, roots.length);
     Outcome actual;
@@ -51,7 +56,8 @@ final class Invocation {
       actual = ReflectiveCapture.threw(cause);
     }
     crossings.verify();
-    return new Observation.Observed(actual, ReflectiveCapture.snapshot(types, roots), policy);
+    return new Observation.Observed(
+        actual, new ReflectiveCapture().capture(types, roots, statics), policy);
   }
 
   private static Executable target(Class<?> owner, MethodRef ref, MethodType type)
