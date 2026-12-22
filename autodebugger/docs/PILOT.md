@@ -97,3 +97,9 @@ that time; nobody working on the gate, the coordinator included, had seen a task
    helps arm D**, and the limit behind it is real: a program whose services hold open files or sockets of
    their own, and use them in the call, cannot be judged by the gate today. The full study has to report how
    common that is.
+7. **The coordinator saw fragments of two tasks (T10, billing; T16, warehouse), 2026-12-22, about 19:30.**
+   A status list of the running agents showed the text of a command of the task writer. It held a few lines
+   of the solutions and of a check for these two tasks. No agent that builds the gate saw them, and
+   the coordinator passes nothing on. From here on the coordinator writes no gate code, contract or permission,
+   and gives no briefs based on a task. Results are reported with and without these two tasks. The status
+   list is not used again while the pilot runs.
