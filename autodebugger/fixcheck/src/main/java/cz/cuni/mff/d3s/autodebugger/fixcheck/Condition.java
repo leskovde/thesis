@@ -35,12 +35,11 @@ public final class Condition {
     }
   }
 
-  record Result(Answer answer, String reason) {}
+  public record Result(Answer answer, String reason) {}
 
-  static Result evaluate(CallRecord call, JavaProperty predicate, Replayer worker) {
+  public static Result evaluate(CallRecord call, JavaProperty predicate, Replayer worker) {
     // JavaProperty accepts the original arguments followed by a result, if present. Give
     // it a void execution with no exit state, even for calls that threw.
-    if (!call.before().isComplete()) return new Result(Answer.NO_ANSWER, "The input has gaps");
     var empty = new Snapshot(List.of(), List.of());
     var input =
         new CallRecord(
@@ -62,7 +61,14 @@ public final class Condition {
                     loss ->
                         !loss.where().startsWith("after/") && !loss.where().startsWith("outcome/"))
                 .toList());
-    var result = worker.property(input, predicate);
+    return judge(input, predicate, worker);
+  }
+
+  public static Result judge(CallRecord execution, JavaProperty predicate, Replayer worker) {
+    return answer(worker.property(execution, predicate));
+  }
+
+  public static Result answer(Observation result) {
     if (result instanceof Observation.NotComparable failure)
       return new Result(Answer.NO_ANSWER, failure.reason());
     var outcome = ((Observation.Observed) result).outcome();

@@ -288,7 +288,7 @@ statistical bound for calls drawn at random is not proven here.
 ## The gate
 
 The gate decides whether a change may be merged without a person. `decide` in `gate.bend` is the whole
-decision; it is not connected to Java yet. A version is a program with its contracts. A change comes with a
+decision; the Java translation is in [Decision.java](../gate/src/main/java/cz/cuni/mff/d3s/autodebugger/gate/Decision.java). A version is a program with its contracts. A change comes with a
 *permission*: for a state, the old and the new behaviour, may the one become the other? `decide` gets the
 current version, the calls compared by the previous change, and a report. It accepts if, in this order,
 
@@ -340,9 +340,9 @@ the one example that was shown lets others in. Two changes to one version can ea
 contract together; rule 1 stops the second. Leaving out a call that is not comparable would let the change
 pass; rule 2 notices this only if an earlier change was compared on the call.
 
-**For Java.** Translate `decide`, with `decide_row`, `explained`, `decide_rows`, `decide_ratchet` and
-`decide_calls`. All inputs are plain data, so it can be tested like the checker: random reports, half of them
-spoiled, against the compiled model, comparing the reason for stopping as well.
+**For Java.** The conformance test compares 6,000 reports against compiled Bend, half deliberately
+spoiled, including the first reason and call. This tests the translation. The extra recording,
+applicability and coverage checks in [gate](../gate/README.md) lie outside the laws.
 
 ## Do the laws have teeth?
 

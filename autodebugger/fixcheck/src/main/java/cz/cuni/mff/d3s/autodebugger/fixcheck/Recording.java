@@ -6,12 +6,22 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Predicate;
 
-record Recording(
+public record Recording(
     List<CallRecord> calls, Set<MethodRef> crossings, long dropped, List<String> problems) {
-  static Recording read(Path file, Predicate<MethodRef> selected) {
+  public Recording {
+    calls = List.copyOf(calls);
+    var all = new HashSet<>(crossings);
+    for (CallRecord call : calls) call.interactions().forEach(i -> all.add(i.method()));
+    crossings = Set.copyOf(all);
+    problems = List.copyOf(problems);
+    if (dropped < 0) throw new IllegalArgumentException("Negative drop count");
+    if (calls.stream().map(CallRecord::id).distinct().count() != calls.size())
+      throw new IllegalArgumentException("Duplicate call ID");
+  }
+
+  public static Recording read(Path file, Predicate<MethodRef> selected) {
     List<CallRecord> calls = new ArrayList<>();
     Set<MethodRef> crossings = new HashSet<>();
-    Set<Long> ids = new HashSet<>();
     List<String> problems = new ArrayList<>();
     long allCalls = 0, allDropped = 0, dropped = 0;
     boolean started = false, ended = false;
@@ -30,8 +40,6 @@ record Recording(
           // A new call site might reach a boundary that only another record encountered.
           call.interactions().forEach(interaction -> crossings.add(interaction.method()));
           if (!selected.test(call.method())) continue;
-          if (!ids.add(call.id()))
-            throw new IllegalArgumentException("Duplicate call " + call.id());
           calls.add(call);
         } else if (event instanceof TraceEvent.CallsDropped loss) {
           if (loss.count() < 0) throw new IllegalArgumentException("Negative drop count");

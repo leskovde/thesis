@@ -23,6 +23,7 @@ import picocli.CommandLine.*;
 
 @Command(
     name = "autodebugger",
+    subcommands = GateCommand.class,
     mixinStandardHelpOptions = true,
     version = "Auto-Debugger • trace v2",
     description = "Inspect a Java recording, replay calls and search for contrasts.")
@@ -37,7 +38,7 @@ public final class Main {
     System.exit(cli.execute(args));
   }
 
-  private static String safe(@Nullable Object value) {
+  static String safe(@Nullable Object value) {
     return String.valueOf(value).replaceAll("[\\p{Cc}]", "?");
   }
 
