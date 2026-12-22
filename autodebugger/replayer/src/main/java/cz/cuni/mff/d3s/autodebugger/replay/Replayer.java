@@ -35,7 +35,13 @@ public final class Replayer implements AutoCloseable {
   }
 
   public Verdict replay(CallRecord call) {
-    Observation result = observe(call);
+    return compare(call, observe(call));
+  }
+
+  /** Compare the strict observation of this call without executing a second time. */
+  public static Verdict compare(CallRecord call, Observation result) {
+    if (result.policy() != CrossingPolicy.STRICT)
+      throw new IllegalArgumentException("Only a strict replay can reproduce a call");
     if (result instanceof Observation.NotComparable failure)
       return new Verdict.NotComparable(failure.reason(), failure.gap());
     Observation.Observed actual = (Observation.Observed) result;

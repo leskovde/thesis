@@ -6,6 +6,8 @@ import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
 import cz.cuni.mff.d3s.autodebugger.evidence.Claim;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.Condition;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.FixCheck;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
@@ -196,5 +198,72 @@ class InstalledTest {
       process.destroy();
       if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly();
     }
+  }
+
+  @Test
+  @Timeout(180)
+  void checkChangesAndRerunOnlySupportedClaims(@TempDir Path dir) throws Exception {
+    String old = FixTrace.program(dir.resolve("old"), false);
+    String next = FixTrace.program(dir.resolve("new"), true);
+    String pair = FixTrace.write(dir.resolve("pair.adbg"), 2, 0);
+    String outside = expect(3, "fixcheck", pair, "--old", old, "--new", next, "--json");
+    assertTrue(outside.contains("\"unexplained\":[\"2\"]"), outside);
+    assertTrue(outside.contains("after/arg[0][0]"), outside);
+    String evidence = pair + ".fixcheck.adce";
+    assertTrue(run("check", evidence, "--old", old, "--new", next).contains("ACCEPTED"));
+    assertTrue(expect(4, "check", evidence, "--old", old, "--new", old).contains("REJECTED"));
+    var explained =
+        run(
+            "fixcheck",
+            pair,
+            "--old",
+            old,
+            "--new",
+            next,
+            "--condition",
+            "Batch#affected",
+            "--method",
+            "Batch#process",
+            "--output",
+            dir.resolve("explained.adce").toString());
+    assertTrue(explained.contains("1 changed (0 unexplained)"), explained);
+    assertTrue(explained.contains("2 -> 3"), explained);
+    var pin = Condition.pin(List.of(Path.of(next)), "Batch#affected");
+    var mismatch =
+        new FixCheck(
+                List.of(Path.of(old)),
+                List.of(Path.of(next)),
+                Duration.ofSeconds(15),
+                Optional.of(pin))
+            .check(Path.of(pair), m -> true)
+            .report();
+    assertEquals(4, mismatch.exitCode());
+    assertEquals(2, mismatch.explanation().orElseThrow().noAnswer());
+    assertTrue(
+        mismatch.calls().stream()
+            .allMatch(row -> row.conditionFailure().contains("digest mismatch")));
+    String mixed = FixTrace.write(dir.resolve("mixed.adbg"), 5, 7);
+    String unknown =
+        expect(4, "fixcheck", mixed, "--old", old, "--new", next, "--condition", "Batch#affected");
+    assertTrue(unknown.contains("java.lang.System#nanoTime()J"), unknown);
+    assertTrue(
+        unknown.contains(
+            "2 unchanged, 1 changed (0 unexplained), 1 unknown, 1 unfaithful, 7 dropped"),
+        unknown);
+    assertTrue(unknown.contains("No answer on 1"), unknown);
+    var file = EvidenceReader.read(Path.of(mixed + ".fixcheck.adce"));
+    assertEquals(
+        List.of(new Claim.ChangesExactly(0, 1, List.of(1L, 2L, 5L), List.of(2L))), file.claims());
+    assertTrue(Checker.check(file).allAccepted());
+    assertTrue(
+        expect(
+                4,
+                "fixcheck",
+                FixTrace.write(dir.resolve("lost.adbg"), 1, 1),
+                "--old",
+                old,
+                "--new",
+                old)
+            .contains("1 dropped"));
   }
 }
