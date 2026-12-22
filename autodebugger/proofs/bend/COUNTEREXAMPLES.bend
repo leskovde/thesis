@@ -4,6 +4,7 @@ import ./snapshot.bend as S
 import ./program.bend as P
 import ./evidence.bend as E
 import ./gaps.bend as U
+import ./gate.bend as T
 import ./experiments.bend as X
 import ./lemmas.bend as L
 
@@ -928,4 +929,441 @@ def busy_real() -> Ends(U.out(U.real(20n, busy(), logs(), holder(), busy_state(U
 def busy_changes() -> {U.changes(busy_state(U.Far{0n}, U.Prim{4n}),
       U.after(U.real(20n, busy(), logs(), holder(), busy_state(U.Far{0n}, U.Prim{4n}))))
     == [U.Kept{}, U.Filled{U.Prim{9n}}, U.Kept{}, U.Changed{U.Prim{3n}, U.Prim{5n}}] : List<&2, U.Change>}:
+  {==}
+
+# The gate
+# --------
+# What passing the gate does not mean. A bill is again a number of cents, and
+# `due` is what is right. A version number stands for a program, its contracts,
+# and the permission of the change that made it.
+
+def zero_if(b: Bool, n: Nat) -> Nat:
+  match b:
+    case True{}:
+      0n
+    case False{}:
+      n
+
+def except_seven(o: Order) -> Nat:
+  match o:
+    case Order{True{}, n}:
+      n
+    case Order{False{}, +n}:
+      zero_if(G.eq(n, 7n), n)
+
+def program(v: Nat, o: Order) -> Nat:
+  match v:
+    case 0n:              # never rounds
+      bill(o)
+    case 1n:              # right
+      due(o)
+    case 2n:              # follows from "fractions are never billed"
+      never_bill(o)
+    case 3n:              # bills nothing for a card order of 7 cents
+      except_seven(o)
+    case 4n:
+      except_seven(o)
+    case 5n:
+      never_bill(o)
+    case 6n:
+      due(o)
+    case 7n:
+      due(o)
+    case 8n:
+      never_bill(o)
+    case 9n:
+      never_bill(o)
+    case 10n:
+      bill(o)
+    case 11n:             # one cent too much
+      1n+bill(o)
+    case 12n:
+      bill(o)
+    case 13n:
+      due(o)
+    case 14n:
+      bill(o)
+    case 15n:
+      bill(o)
+    case _:
+      due(o)
+
+def to_the_cent(o: Order, b: Nat) -> Bool:
+  G.eq(b, bill(o))
+
+def right_for_cards(+o: Order, b: Nat) -> Bool:
+  G.either(cash(o), is_right(o, b))
+
+def not_too_much(o: Order, b: Nat) -> Bool:
+  G.lt(b, 1n+bill(o))
+
+def contracts(v: Nat, o: Order, b: Nat) -> Bool:
+  match v:
+    case 0n:              # nothing is checked yet
+      True{}
+    case 1n:
+      is_right(o, b)
+    case 2n:
+      G.eq(b, 0n)
+    case 3n:
+      True{}
+    case 4n:
+      True{}
+    case 5n:
+      not_too_much(o, b)
+    case 6n:
+      right_for_cards(o, b)
+    case 7n:              # nothing is checked any more
+      True{}
+    case 8n:
+      True{}
+    case 9n:              # the text of version 1, whose helper now returns 0
+      G.eq(b, never_bill(o))
+    case 10n:
+      not_too_much(o, b)
+    case 11n:
+      True{}
+    case 12n:
+      to_the_cent(o, b)
+    case 13n:
+      to_the_cent(o, b)
+    case 14n:
+      is_right(o, b)
+    case 15n:
+      is_right(o, b)
+    case _:
+      is_right(o, b)
+
+def cash_made_right(+o: Order, b: Nat) -> Bool:
+  G.both(cash(o), is_right(o, b))
+
+def permission(v: Nat, o: Order, a: Nat, b: Nat) -> Bool:
+  match v:
+    case 1n:              # cash may change to what is right
+      cash_made_right(o, b)
+    case 2n:              # any bill may become 0
+      G.eq(b, 0n)
+    case 5n:              # anything may change
+      True{}
+    case 8n:
+      True{}
+    case 11n:             # cash may change
+      cash(o)
+    case 13n:
+      cash_made_right(o, b)
+    case _:
+      False{}
+
+# Recorded call 0 is the cash order that was complained about.
+def start(c: Nat) -> Order:
+  match c:
+    case 0n:
+      Order{True{}, 5n}
+    case 1n:
+      Order{False{}, 5n}
+    case _:
+      Order{False{}, 7n}
+
+# Every report below is computed from the programs, so it is true by
+# construction (true_rows); its ratchet is proven where it says Yes.
+def yes_no(b: Bool) -> T.Answer:
+  match b:
+    case True{}:
+      T.Yes{}
+    case False{}:
+      T.No{}
+
+def same_or_not(b: Bool) -> T.Compared:
+  match b:
+    case True{}:
+      T.Equal{}
+    case False{}:
+      T.Different{}
+
+def row(+base: Nat, +to: Nat, +c: Nat) -> T.Row:
+  +o = start(c)
+  T.Row{c, same_or_not(G.eq(program(base, o), program(to, o))), yes_no(permission(to, o, program(base, o), program(to, o))),
+    yes_no(contracts(to, o, program(to, o))), False{}}
+
+def rows(+base: Nat, +to: Nat, cs: List<&2, Nat>) -> List<&2, T.Row>:
+  match cs:
+    case Nil{}:
+      Nil{}
+    case Con{+c, t}:
+      row(base, to, c) <> rows(base, to, t)
+
+# A change with a proven ratchet that no person looked at. Its new
+# contracts must refuse a bill of `wrong` cents for call 0. 5 cents are what was
+# complained about.
+def change(+base: Nat, +to: Nat, wrong: Nat, cs: List<&2, Nat>) -> T.Report:
+  T.Report{base, to, T.Yes{}, False{}, yes_no(Bool.not(contracts(to, start(0n), wrong))), rows(base, to, cs)}
+
+# The same without new contracts: then no contract has to show its teeth.
+def change_code(+base: Nat, +to: Nat, cs: List<&2, Nat>) -> T.Report:
+  T.Report{base, to, T.Yes{}, False{}, T.Yes{}, rows(base, to, cs)}
+
+def approved_weakening(+base: Nat, +to: Nat, cs: List<&2, Nat>) -> T.Report:
+  T.Report{base, to, T.No{}, True{}, T.Yes{}, rows(base, to, cs)}
+
+def Accepted(+head: Nat, +known: List<&2, Nat>, r: T.Report) -> Data:
+  {T.decide(head, known, r) == T.Accept{} : T.Decision}
+
+def Stopped(+head: Nat, +known: List<&2, Nat>, r: T.Report, why: T.Reason) -> Data:
+  {T.decide(head, known, r) == T.Stop{why} : T.Decision}
+
+def Ratchet(+base: Nat, +to: Nat) -> Type:
+  T.NotWeaker(Order, Nat, contracts, base, to)
+
+def finds(b: Bool) -> T.Finds(yes_no(b), b):
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def compared_as(b: Bool, -x: Nat, -y: Nat, e: @yes: {b == True{} : Bool} -> {x == y : Nat}) -> T.Compares(Nat, same_or_not(b), x, y):
+  match b:
+    case True{}:
+      e({==})
+    case False{}:
+      Unit{}
+
+def true_rows(+base: Nat, +to: Nat, cs: List<&2, Nat>)
+  -> T.TrueRows(Order, Nat, program, contracts, permission, start, base, to, rows(base, to, cs)):
+  match cs:
+    case Nil{}:
+      Unit{}
+    case Con{+c, t}:
+      +o = start(c)
+      +x = program(base, o)
+      +y = program(to, o)
+      ((compared_as(G.eq(x, y), x, y, e => L.eq_sound(x, y, e)),
+        (finds(permission(to, o, x, y)), finds(contracts(to, o, y)))), true_rows(base, to, t))
+
+# First, two good changes that need no person: a fix and then a clean-up of the code.
+def fix_accepted() -> Accepted(0n, Nil{}, change(0n, 1n, 5n, [0n, 1n])):
+  {==}
+
+def fix_ratchet() -> Ratchet(0n, 1n):
+  s => b => now => {==}
+
+def clean_up_accepted() -> Accepted(1n, [0n, 1n], change_code(1n, 16n, [0n, 1n])):
+  {==}
+
+def clean_up_ratchet() -> Ratchet(1n, 16n):
+  s => b => now => now
+
+# The same misunderstanding in the contract, the permission and the program. It
+# has teeth, the complaint is repaired, a right order is changed, and it passes.
+def misunderstanding_accepted() -> Accepted(0n, Nil{}, change(0n, 2n, 5n, [0n, 1n])):
+  {==}
+
+def misunderstanding_ratchet() -> Ratchet(0n, 2n):
+  s => b => now => {==}
+
+def misunderstanding_breaks() -> Yes(G.both(is_right(start(1n), program(0n, start(1n))), Bool.not(is_right(start(1n), program(2n, start(1n)))))):
+  {==}
+
+# No recorded call reaches what changed: accepted, and with no call at all too.
+def unrecorded_accepted() -> Accepted(0n, Nil{}, change_code(0n, 3n, [0n, 1n])):
+  {==}
+
+def unrecorded_ratchet() -> Ratchet(0n, 3n):
+  s => b => now => {==}
+
+def nothing_compared_accepted() -> Accepted(0n, Nil{}, change_code(0n, 3n, Nil{})):
+  {==}
+
+def unrecorded_breaks() -> No(is_right(start(2n), program(3n, start(2n)))):
+  {==}
+
+# If such a call is recorded after the change, the next change is accepted too.
+# The call differs between the first and the last version, and nothing in the
+# history permits it. So no_silent_change cannot be claimed for calls that were
+# recorded later.
+def silent_history() -> List<&2, T.Report>:
+  [change_code(0n, 3n, [0n, 1n]), change_code(3n, 4n, [0n, 1n, 2n])]
+
+def silent_history_passed() -> T.Passed(silent_history(), 0n, Nil{}):
+  ({==}, ({==}, Unit{}))
+
+def silent_history_differs() -> No(G.eq(program(0n, start(2n)), program(4n, start(2n)))):
+  {==}
+
+def silent_history_no_permission() -> No(G.either(permission(3n, start(2n), 7n, 0n), permission(4n, start(2n), 7n, 0n))):
+  {==}
+
+def silent_history_no_approval() -> No(T.person_approved(rows(3n, 4n, [0n, 1n, 2n]), 2n)):
+  {==}
+
+# A contract that checks nothing is no weaker than one that checks nothing. Only
+# its missing teeth stop it.
+def vacuous_ratchet() -> Ratchet(0n, 8n):
+  s => b => now => {==}
+
+def vacuous_stopped() -> Stopped(0n, Nil{}, change(0n, 8n, 5n, [0n, 1n]), T.Toothless{}):
+  {==}
+
+def vacuous_accepted_without_teeth() -> Accepted(0n, Nil{}, change_code(0n, 8n, [0n, 1n])):
+  {==}
+
+def below_next(n: Nat) -> Yes(G.lt(n, 1n+n)):
+  match n:
+    case 0n:
+      {==}
+    case 1n+m:
+      below_next(m)
+
+# With teeth, and right as far as it goes: no bill is higher than the order. It
+# does not notice that nothing is billed, and "anything may change" explains it.
+def weak_contract_accepted() -> Accepted(0n, Nil{}, change(0n, 5n, 6n, [0n, 1n])):
+  {==}
+
+def weak_contract_ratchet() -> Ratchet(0n, 5n):
+  s => b => now => {==}
+
+def weak_contract_is_right(o: Order) -> Yes(not_too_much(o, due(o))):
+  match o:
+    case Order{False{}, n}:
+      below_next(n)
+    case Order{True{}, n}:
+      {==}
+
+def weak_contract_breaks() -> No(is_right(start(1n), program(5n, start(1n)))):
+  {==}
+
+# Two small weakenings, each approved: first cash is no longer checked, then cards
+# are not. Then nothing is ever billed, and no person is asked about that.
+def weakenings() -> List<&2, T.Report>:
+  [change(0n, 1n, 5n, [0n, 1n]), approved_weakening(1n, 6n, [0n, 1n]), approved_weakening(6n, 7n, [0n, 1n]), change_code(7n, 8n, [0n, 1n])]
+
+def weakenings_passed() -> T.Passed(weakenings(), 0n, Nil{}):
+  ({==}, ({==}, ({==}, ({==}, Unit{}))))
+
+def after_weakenings_ratchet() -> Ratchet(7n, 8n):
+  s => b => now => {==}
+
+def after_weakenings_nothing_checked(o: Order, b: Nat) -> Yes(contracts(8n, o, b)):
+  {==}
+
+def after_weakenings_breaks() -> No(is_right(start(1n), program(8n, start(1n)))):
+  {==}
+
+# An approval covers more than the example that was shown. For the first of these
+# weakenings a prover may show 4 cents; 100 cents for the same order pass as well.
+def shown_example() -> Yes(G.both(Bool.not(contracts(1n, start(0n), 4n)), contracts(6n, start(0n), 4n))):
+  {==}
+
+def not_shown() -> Yes(G.both(Bool.not(contracts(1n, start(0n), 100n)), contracts(6n, start(0n), 100n))):
+  {==}
+
+# A contract that calls the program. Its text stays the same, so the ratchet seems
+# to hold, but the change made its helper wrong. Accepted on a report that is
+# false: the new contract allows a bill that the old one refused.
+def moved_helper_accepted() -> Accepted(1n, Nil{}, change_code(1n, 9n, [0n])):
+  {==}
+
+def moved_helper_is_weaker() -> Yes(G.both(contracts(9n, start(1n), 0n), Bool.not(contracts(1n, start(1n), 0n)))):
+  {==}
+
+# Two changes to the same version, each accepted. One adds a contract that the
+# program of the other breaks. The check of the version stops the second one.
+def first_of_two_accepted() -> Accepted(0n, Nil{}, change(0n, 10n, 6n, [0n])):
+  {==}
+
+def second_of_two_accepted() -> Accepted(0n, Nil{}, change_code(0n, 11n, [0n])):
+  {==}
+
+def together_broken() -> No(contracts(10n, start(0n), program(11n, start(0n)))):
+  {==}
+
+def second_after_first_stopped() -> Stopped(10n, [0n], change_code(0n, 11n, [0n]), T.NotOnHead{}):
+  {==}
+
+# Stronger is not better. "Billed to the cent" is wrong for cash, and it gets in
+# without a person. From then on the right fix is stopped, with the wrong contract
+# in force as well as with the right one instead of it.
+def wrong_contract_accepted() -> Accepted(0n, Nil{}, change(0n, 12n, 6n, [0n, 1n])):
+  {==}
+
+def right_fix_stopped() -> Stopped(12n, [0n, 1n], change_code(12n, 13n, [0n, 1n]), T.Broken{0n}):
+  {==}
+
+def right_contract_stopped()
+  -> Stopped(12n, [0n, 1n], T.Report{12n, 1n, T.No{}, False{}, T.Yes{}, rows(12n, 1n, [0n, 1n])}, T.Weaker{}):
+  {==}
+
+def right_contract_is_weaker() -> Yes(G.both(contracts(1n, start(0n), 0n), Bool.not(contracts(12n, start(0n), 0n)))):
+  {==}
+
+# A right contract, but no recorded call shows that the program breaks it. When one
+# is recorded, the next change is stopped although it changes nothing.
+def hidden_break_accepted() -> Accepted(0n, Nil{}, change(0n, 14n, 5n, [1n])):
+  {==}
+
+def innocent_change_stopped() -> Stopped(14n, [1n], change_code(14n, 15n, [1n, 0n]), T.Broken{0n}):
+  {==}
+
+# Call 0 cannot be compared. If the gate were only told of the other calls, it
+# would accept; it must be told, or find the call missing.
+def not_comparable() -> T.Row:
+  T.Row{0n, T.NotComparable{}, T.Unknown{}, T.Unknown{}, False{}}
+
+def left_out_accepted() -> Accepted(0n, Nil{}, change_code(0n, 3n, [1n])):
+  {==}
+
+def left_out_noticed() -> Stopped(0n, [0n, 1n], change_code(0n, 3n, [1n]), T.MissingCall{0n}):
+  {==}
+
+def not_comparable_stopped() -> Stopped(0n, [0n, 1n], T.Report{0n, 3n, T.Yes{}, False{}, T.Yes{}, [not_comparable(), row(0n, 3n, 1n)]}, T.Unjudged{0n}):
+  {==}
+
+# So must an answer that nobody has: a prover that gives up, a call that cannot be
+# compared, a permission that cannot be judged. With a person it can go on.
+def one_row(r: T.Row, a: T.Answer) -> T.Report:
+  T.Report{0n, 1n, a, False{}, T.Yes{}, [r]}
+
+def unproven_stopped() -> Stopped(0n, Nil{}, one_row(row(0n, 1n, 0n), T.Unknown{}), T.MaybeWeaker{}):
+  {==}
+
+def not_comparable_alone_stopped()
+  -> Stopped(0n, Nil{}, one_row(T.Row{0n, T.NotComparable{}, T.Yes{}, T.Yes{}, False{}}, T.Yes{}), T.Incomparable{0n}):
+  {==}
+
+def unknown_permission_stopped()
+  -> Stopped(0n, Nil{}, one_row(T.Row{0n, T.Different{}, T.Unknown{}, T.Yes{}, False{}}, T.Yes{}), T.Unexplained{0n}):
+  {==}
+
+def approved_call_accepted() -> Accepted(0n, Nil{}, one_row(T.Row{0n, T.NotComparable{}, T.Unknown{}, T.Unknown{}, True{}}, T.Yes{})):
+  {==}
+
+# Not even a person can approve a call that breaks a contract.
+def approved_break_stopped()
+  -> Stopped(0n, Nil{}, one_row(T.Row{0n, T.Different{}, T.Yes{}, T.No{}, True{}}, T.Yes{}), T.Broken{0n}):
+  {==}
+
+# A change that does two things: it bills 0 cents as permitted, and also takes the
+# points of the customer. A permission that speaks of the bill alone lets both
+# through; it must also say that everything else stays.
+type Receipt is Data:
+  Receipt{cents: Nat, points: Nat}
+
+def bill_only(old: Receipt, new: Receipt) -> Bool:
+  match old new:
+    case Receipt{a, p} Receipt{b, q}:
+      G.eq(b, 0n)
+
+def bill_and_nothing_else(old: Receipt, new: Receipt) -> Bool:
+  match old new:
+    case Receipt{a, p} Receipt{b, q}:
+      G.both(G.eq(b, 0n), G.eq(p, q))
+
+def two_things(permitted: Bool) -> T.Report:
+  T.Report{0n, 1n, T.Yes{}, False{}, T.Yes{}, [T.Row{0n, T.Different{}, yes_no(permitted), T.Yes{}, False{}}]}
+
+def second_thing_accepted() -> Accepted(0n, Nil{}, two_things(bill_only(Receipt{5n, 9n}, Receipt{0n, 0n}))):
+  {==}
+
+def second_thing_stopped()
+  -> Stopped(0n, Nil{}, two_things(bill_and_nothing_else(Receipt{5n, 9n}, Receipt{0n, 0n})), T.Unexplained{0n}):
   {==}

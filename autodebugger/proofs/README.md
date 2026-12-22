@@ -12,8 +12,8 @@ and skips these steps. A skipped run proves nothing.
 
 | File in `bend/` | Contents |
 |---|---|
-| `LAWS.bend` | the 32 laws, to be read first |
-| `graph`, `snapshot`, `program`, `watching`, `evidence`, `experiments`, `gaps` | the model: definitions that the laws speak about |
+| `LAWS.bend` | the 38 laws, to be read first |
+| `graph`, `snapshot`, `program`, `watching`, `evidence`, `experiments`, `gaps`, `gate` | the model: definitions that the laws speak about |
 | `COUNTEREXAMPLES.bend` | what goes wrong without each condition, and true claims that are accepted |
 | `PROOF.bend` and the other files | proofs; if Bend accepts them, only a reader curious about the argument needs them |
 
@@ -285,9 +285,68 @@ modelled. The first counterexample depends on the edits: adding "no fraction" to
 programs apart. The laws are about functions on states, and nothing connects them to a Java patch. The
 statistical bound for calls drawn at random is not proven here.
 
+## The gate
+
+The gate decides whether a change may be merged without a person. `decide` in `gate.bend` is the whole
+decision; it is not connected to Java yet. A version is a program with its contracts. A change comes with a
+*permission*: for a state, the old and the new behaviour, may the one become the other? `decide` gets the
+current version, the calls compared by the previous change, and a report. It accepts if, in this order,
+
+1. the change was checked against the current version,
+2. every call that the previous change was compared on is compared again,
+3. each new contract rejects a known wrong behaviour (*teeth*),
+4. the new contracts are proven not weaker than the old ones, or a person approved the weakening,
+5. for every call: the new contracts hold, and the behaviours are equal or the difference is permitted. A person
+   can approve a call that is not comparable, not judged or not permitted, but not one that breaks a contract.
+
+Provers and judges answer yes, no or unknown. Unknown always stops. "Weaker" compares all contracts of a
+version together: the new ones are not weaker if every behaviour that they all accept, from any state, was
+accepted by all old ones.
+
+| Law | In words |
+|---|---|
+| `only_an_approval_weakens` | If the last version allows a behaviour that an earlier one refused, some change in between let it in, and a person approved that change as a weakening. |
+| `without_approval_never_weaker` | With no approved weakening, whatever the last version allows was allowed by the first. |
+| `no_silent_change` | A compared call ends as it began, or the last change that may have altered it was permitted to alter it to exactly the final behaviour, or a person approved the call in that change. This covers changing and changing back. |
+| `contracts_hold_on_compared_calls` | After an accepted change its contracts hold for every compared call, or a person approved that call. |
+| `a_permission_cannot_overrule_a_contract` | With no approval, the new behaviour of a compared call also satisfies the contracts from *before* the change. |
+| `unknown_needs_a_person` | Nothing unknown or not comparable is accepted without a person. **Trivial**: a look at each case of `decide`. |
+
+`contracts_hold_on_compared_calls` is nearly trivial too: `decide` asks for just this. The work is in the
+two laws over histories, and these are short inductions. The laws assume that
+
+- **every report is true**: a yes of the prover, a judgement, and "equal" are right. False alarms do no harm;
+- contracts, programs and permissions are functions that never change for a given version;
+- a history starts somewhere. What was wrong in the first version, and calls recorded later, are not covered
+  before that point.
+
+No law uses the teeth. They are a check against one kind of mistake, and the examples show how little they imply.
+
+**What passing does not mean.** Computed or proven in `COUNTEREXAMPLES.bend`; the reports are true unless noted:
+
+| Accepted without a person | What is wrong |
+|---|---|
+| Contract, permission and program all say "fractions are never billed" | A right card order is now billed 0. The contract has teeth, and the complaint is repaired. |
+| A change that no recorded call reaches, or with no recorded call at all | An order that was never recorded is billed 0. |
+| The next change, compared on that order for the first time | The order differs between the first and the last version, and nothing in the history permits it. `no_silent_change` would be false for calls recorded later. |
+| The contract "never more than the order", which is right and has teeth, with the permission "anything may change" | Nothing is billed. |
+| A change after two approved weakenings: cash no longer checked, then cards neither | Nothing is billed, and nothing is checked. |
+| A contract that calls a helper of the program, which the change made wrong | The text is the same, but the contract is weaker. Here the report is false. |
+| A permission that speaks of the bill but not of the rest | The change also takes the customer's points. |
+| The wrong contract "billed to the cent", which only adds a check | From then on the right fix is stopped, with or without the right contract. |
+
+A contract that checks nothing passes the ratchet and is stopped only by the teeth. Approving a weakening for
+the one example that was shown lets others in. Two changes to one version can each be accepted and break a
+contract together; rule 1 stops the second. Leaving out a call that is not comparable would let the change
+pass; rule 2 notices this only if an earlier change was compared on the call.
+
+**For Java.** Translate `decide`, with `decide_row`, `explained`, `decide_rows`, `decide_ratchet` and
+`decide_calls`. All inputs are plain data, so it can be tested like the checker: random reports, half of them
+spoiled, against the compiled model, comparing the reason for stopping as well.
+
 ## Do the laws have teeth?
 
-`COUNTEREXAMPLES.bend` has 110 computed or proven examples. They prove, among others:
+`COUNTEREXAMPLES.bend` has 161 computed or proven examples. They prove, among others:
 
 | Broken variant or missing assumption | What then fails |
 |---|---|
@@ -310,6 +369,10 @@ snapshots that keep what they should drop. Each broke a proof, and seven also a 
 
 For the two laws on conditions and fixes, dropping any one of these broke the proof: that the answers are
 true, that the wrong states are the same, that the condition is exact, that the fix changes nothing else.
+
+Twelve faults in `decide`, one for each check that is left out or answer that is let through, each broke a
+proof and an example. Without the teeth only the bookkeeping of a proof breaks, not a law; the example with
+the empty contract is what shows the loss.
 
 `rejected/` holds a false law, a law without a proof and an unsafe proof. The build fails if Bend
 accepts any of them, or if a source uses `@unsafe`, a hole, or an import from outside this folder.
