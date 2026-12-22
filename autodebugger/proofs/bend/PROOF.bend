@@ -12,6 +12,8 @@ import ./recording.bend as R
 import ./counting.bend as N
 import ./replaying.bend as Y
 import ./shapes.bend as H
+import ./evidence.bend as E
+import ./evidencing.bend as D
 
 # The proof of every law. The work is in the imported files.
 
@@ -104,3 +106,12 @@ def Laws.reproduced_means_same_outcome(replay_fuel, fuel, p, m, args, h, w, wf, 
   +r = Laws.real(fuel, p, m, args, h, w)
   same_outcome(r, args, P.rerun(replay_fuel, p, P.record(m, args, h, r)), G.roots(P.start(P.record(m, args, h, r))),
     Y.reproduced_true(replay_fuel, fuel, p, m, args, h, w, wf, verdict))
+
+def Laws.replays_never_disagree(fuel1, fuel2, p, k, g, a, b, first, second):
+  D.never_disagree(fuel1, fuel2, p, k, g, a, b, first, second)
+
+def Laws.accepted_claims_hold(claim, trials, judge, versions, happened, classified, accepted):
+  D.accepted(claim, trials, judge, versions, happened, classified, accepted)
+
+def Laws.rerun_trials_happened(trials, fuel, versions, confirmed):
+  D.rerun_true(trials, fuel, versions, confirmed)

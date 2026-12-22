@@ -2,6 +2,7 @@ import Base
 import ./graph.bend as G
 import ./program.bend as P
 import ./snapshot.bend as S
+import ./evidence.bend as E
 
 # The laws, in plain Bend. README.md explains each in words, with its
 # assumptions and limits. Read `{a == b : T}` as "a equals b", `for` as "for
@@ -214,3 +215,41 @@ law reproduced_means_same_outcome:
   for +wf: {G.well_formed(G.Graph{h, args}) == True{} : Bool}
   for +verdict: {P.reproduced(P.verdict(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w)))) == True{} : Bool}
   P.SameOutcome(real(fuel, p, m, args, h, w), P.rerun(replay_fuel, p, P.record(m, args, h, real(fuel, p, m, args, h, w))))
+
+# Evidence
+# --------
+# evidence.bend defines the claims, the checker and what each claim means.
+
+# Replays never disagree: two replays of a call from the same state show the
+# same behaviour, whatever their fuel. So one trial is enough.
+law replays_never_disagree:
+  for +fuel1: Nat
+  for +fuel2: Nat
+  for +p: P.Program()
+  for +k: P.Record
+  for +g: G.Graph
+  for +a: E.Behaviour
+  for +b: E.Behaviour
+  for +first: {E.shows(fuel1, p, k, g) == Some{a} : Maybe<&2, E.Behaviour>}
+  for +second: {E.shows(fuel2, p, k, g) == Some{b} : Maybe<&2, E.Behaviour>}
+  {a == b : E.Behaviour}
+
+# Accepted claims hold: if the trials happened and the judgement classified them
+# as written, a claim that the checker accepts is true of the programs.
+law accepted_claims_hold:
+  for +claim: E.Claim
+  for +trials: List<&2, E.Trial>
+  for -judge: E.Judge()
+  for +versions: E.Versions()
+  for +happened: E.Happened(trials, versions)
+  for +classified: E.Classified(trials, judge)
+  for +accepted: {E.check(claim, trials) == True{} : Bool}
+  E.Holds(claim, judge, versions)
+
+# The first of these assumptions can be checked by running the trials again.
+law rerun_trials_happened:
+  for +trials: List<&2, E.Trial>
+  for +fuel: Nat
+  for +versions: E.Versions()
+  for +confirmed: {E.rerun(trials, fuel, versions) == True{} : Bool}
+  E.Happened(trials, versions)
