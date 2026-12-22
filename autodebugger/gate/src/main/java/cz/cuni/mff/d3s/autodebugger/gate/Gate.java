@@ -113,7 +113,8 @@ public record Gate(
               survey.tests.stream().map(Challenges::summary).toList(),
               ratchet,
               delta.changed(),
-              delta.changed().stream().filter(survey.entered::contains).toList());
+              delta.changed().stream().filter(survey.entered::contains).toList(),
+              source.shortfalls());
       var verdict = Policy.decide(facts, binding, history);
       var example =
           verdict.objections().stream()

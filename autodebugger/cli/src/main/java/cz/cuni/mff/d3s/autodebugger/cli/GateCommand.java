@@ -83,6 +83,11 @@ final class GateCommand implements Callable<Integer> {
   @Option(names = "--seed", description = "Deterministic seed for --generate (default 1)")
   @Nullable Long seed;
 
+  @Option(
+      names = {"--include-throws", "--includeThrows"},
+      description = "Keep generated inputs that throw on the old version")
+  boolean includeThrows;
+
   @Option(names = "--json")
   boolean json;
 
@@ -90,7 +95,8 @@ final class GateCommand implements Callable<Integer> {
   public Integer call() throws IOException, ClassNotFoundException {
     Path request = input;
     if (request != null) {
-      if (generate != null
+      if (includeThrows
+          || generate != null
           || seed != null
           || !trace.toString().isEmpty()
           || !oldPath.isEmpty()
@@ -108,11 +114,17 @@ final class GateCommand implements Callable<Integer> {
     }
     if (trace.toString().isEmpty() || oldPath.isEmpty() || newPath.isEmpty())
       throw new IllegalArgumentException("Gate needs a recording, old and new paths");
+    if (includeThrows && generate == null)
+      throw new IllegalArgumentException("--include-throws needs --generate");
     if (seed != null && generate == null)
       throw new IllegalArgumentException("--seed needs --generate");
     Path file =
         output == null
-            ? Path.of(trace + (generate == null ? ".gate.adce" : ".generated.gate.adce"))
+            ? Path.of(
+                trace
+                    + (generate == null
+                        ? ".gate.adce"
+                        : includeThrows ? ".generated-throws.gate.adce" : ".generated.gate.adce"))
             : output;
     if (Files.exists(file)) throw new FileAlreadyExistsException(file.toString());
     var old = Main.Execution.files(oldPath);
@@ -161,7 +173,12 @@ final class GateCommand implements Callable<Integer> {
       Long requestedSeed = seed;
       calls =
           CallGenerator.generate(
-              recording, old, gate.timeout(), limit, requestedSeed == null ? 1 : requestedSeed);
+              recording,
+              old,
+              gate.timeout(),
+              limit,
+              requestedSeed == null ? 1 : requestedSeed,
+              includeThrows);
     }
     var result = gate.check(calls, policy, history);
     if (!traceDigest.equals(

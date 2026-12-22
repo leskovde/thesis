@@ -59,32 +59,36 @@ Add `"known": "accepted.txt"` to a later request. Give each run new output files
 
 Add `"generate": 5, "seed": 1` to the request, or `--generate 5 --seed 1` on the command line.
 The limit is 1–5, and the default generator seed is 1. Without `generate` the gate uses
-recorded calls. The default generated evidence path is `<trace>.generated.gate.adce`.
+recorded calls. For the second variant, add `"includeThrows": true` or `--include-throws`
+(alias `--includeThrows`). It defaults to false. The default generated evidence paths are
+`<trace>.generated.gate.adce` and `<trace>.generated-throws.gate.adce` respectively.
 
-For each method, use the number of selected recorded calls as the budget, with at least one
-more draw than the number of examples. Use only its first few calls as templates. Other calls
-contribute no values, outcomes or examples. The boundary catalogue and declarations of losses
-still apply. Try the examples first, then edit one to three argument slots per draw. Keep the
-receiver, ambient settings, recorded answers to crossings, types and graph structure. An object
-shared with an argument changes through all its aliases. Vary primitives around their current
-values, zero, multiples of ten and wider ranges up to 4095. Bound integral fields ending in
-`Percent` to 0–100. Also try enum constants from the old classes, days 1–28, instants within
-a week and digit changes in structured strings. This gives nested arguments, collections
-and service objects a working starting point and reaches values outside the examples.
+For each method, use exactly the number of selected recorded calls as the budget. Use only its
+first few calls as templates. Other calls contribute no values, outcomes or examples. The boundary
+catalogue and losses inside the templates still apply. Dropped calls, failed probes and other
+source recording problems apply to arm D only. Try the examples first, then edit one to three
+argument slots per draw. Keep the receiver, ambient settings, recorded answers to crossings, types
+and graph structure. An object shared with an argument changes through all its aliases. Vary
+primitives around their current values, zero, multiples of ten and wider ranges up to 4095. Bound
+integral fields ending in `Percent` to 0–100. Also try enum constants from the old classes, days
+1–28, instants within a week and digit changes in structured strings. This gives nested arguments,
+collections and service objects a working starting point and reaches values outside the examples.
 
-Run candidates in the old worker, without consulting the proposal or any predicate. Keep only
-normal returns. Replace throws and failed attempts before admitting calls to the gate. This
-excludes exceptional paths from C. A normal return does not prove that the argument is realistic.
-Try up to 12 draws to find an input not seen yet. After 12 consecutive failures retry a
-previously successful input when available. Retire a template after a worker crash or timeout.
-The draw limit is the larger of 64 and ten times the budget, plus those retries. Record the
-actual old result and state after, then run the ordinary gate, including its independent strict
-baseline replay. A failure at that point always counts. A shortfall after the bounded search
-stops the gate and must be reported separately as a generation failure.
+Run candidates in the old worker, without consulting the proposal or any predicate. By default
+replace throws before admitting calls to the gate. With `includeThrows`, a throw becomes the
+recorded outcome and the gate tests the call exactly as it would a normal return. Both variants
+replace unavailable observations during generation. A normal return does not prove that the
+argument is realistic. Try up to 12 draws to find an input not seen yet. After 12 consecutive
+failures retry a previously successful input when available. Retire a template after a worker
+crash or timeout. The draw limit is the larger of 64 and ten times the budget, including retries.
+Record the actual old result and state after, then run the ordinary gate, including its
+independent strict baseline replay. A failure at that point always counts. A shortfall after the
+bounded search stops the gate with the distinct reason `GENERATION_SHORTFALL`.
 
-The JSON `generation` summary gives example IDs, requested and generated counts, distinct
-input snapshots, distinct snapshots outside the examples (`novel`), old throws and unavailable
-observations, plus generation time. Repeats equal `generated - distinct`. The report binds the
+The JSON `generation` summary gives example IDs, requested and generated counts, distinct input
+snapshots, distinct snapshots outside the examples (`novel`), the missing count (`shortfall`), old
+throws (`threw`, split into `keptThrows` and `discardedThrows`), unavailable observations
+(`unavailable`) and generation time. Repeats equal `generated - distinct`. The report binds the
 generated batch. `sourceDigest` identifies the original file. The generated inputs and their
 observed old behaviours are included in evidence. The checker cannot certify sampling fairness.
 

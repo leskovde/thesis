@@ -340,6 +340,14 @@ class InstalledTest {
     assertTrue(generated.contains("\"decision\":\"ACCEPT\""), generated);
     assertTrue(generated.contains("\"generated\":2"), generated);
     assertTrue(generated.contains("\"novel\":1"), generated);
+    assertTrue(generated.contains("\"includeThrows\":false"), generated);
+    Files.writeString(
+        input,
+        config
+            .replace("from-json.adce", "throws.adce")
+            .replace("\"output\":", "\"generate\":2,\"includeThrows\":true,\"output\":"));
+    var withThrows = run("gate", "--input", input.toString());
+    assertTrue(withThrows.contains("\"includeThrows\":true"), withThrows);
     Files.writeString(input, config.replace("permissions", "permissons"));
     assertThrows(IllegalArgumentException.class, () -> GateInput.load(input));
     Files.writeString(input, config.replace("\"old\":", "\"old\":[],\"old\":"));

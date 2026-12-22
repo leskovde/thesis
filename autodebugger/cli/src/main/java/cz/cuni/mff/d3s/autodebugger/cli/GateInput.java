@@ -28,6 +28,11 @@ final class GateInput {
           case "old" -> gate.oldPath = path(dir, in);
           case "new" -> gate.newPath = path(dir, in);
           case "predicates" -> gate.predicates = path(dir, in);
+          case "includeThrows" -> {
+            if (in.currentToken() != VALUE_TRUE && in.currentToken() != VALUE_FALSE)
+              throw new IllegalArgumentException("Expected a boolean for includeThrows");
+            gate.includeThrows = in.getBooleanValue();
+          }
           case "generate" -> {
             require(in, VALUE_NUMBER_INT);
             gate.generate = in.getIntValue();

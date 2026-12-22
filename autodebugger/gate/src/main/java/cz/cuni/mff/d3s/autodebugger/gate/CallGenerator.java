@@ -21,13 +21,28 @@ public final class CallGenerator {
       int distinct,
       int novel,
       int threw,
+      int keptThrows,
+      int discardedThrows,
+      int shortfall,
       int unavailable,
       Optional<String> firstFailure) {}
 
   public record Summary(
-      long seed, int exampleLimit, List<MethodStats> methods, long elapsedNanos) {}
+      long seed,
+      int exampleLimit,
+      boolean includeThrows,
+      List<MethodStats> methods,
+      long elapsedNanos) {}
 
-  public record Batch(Recording read, Summary summary) implements Calls {}
+  public record Batch(Recording read, Summary summary) implements Calls {
+    @Override
+    public List<Policy.Shortfall> shortfalls() {
+      return summary.methods().stream()
+          .filter(m -> m.shortfall() > 0)
+          .map(m -> new Policy.Shortfall(m.method(), m.requested(), m.generated()))
+          .toList();
+    }
+  }
 
   private static final class Budget {
     private int count;
@@ -38,6 +53,17 @@ public final class CallGenerator {
 
   public static Batch generate(
       Recording source, List<Path> oldPath, Duration timeout, int exampleLimit, long seed)
+      throws IOException {
+    return generate(source, oldPath, timeout, exampleLimit, seed, false);
+  }
+
+  public static Batch generate(
+      Recording source,
+      List<Path> oldPath,
+      Duration timeout,
+      int exampleLimit,
+      long seed,
+      boolean includeThrows)
       throws IOException {
     if (exampleLimit < 1 || exampleLimit > 5)
       throw new IllegalArgumentException("Expected 1 to 5 examples per method");
@@ -51,7 +77,7 @@ public final class CallGenerator {
     }
     List<CallRecord> generated = new ArrayList<>();
     List<MethodStats> stats = new ArrayList<>();
-    List<String> problems = new ArrayList<>(source.problems());
+    List<String> problems = new ArrayList<>();
     List<URL> urls = new ArrayList<>();
     for (var p : oldPath) urls.add(p.toUri().toURL());
     try (var path =
@@ -66,23 +92,17 @@ public final class CallGenerator {
                 generated,
                 old,
                 path,
-                new Random(seed ^ method.toString().hashCode()));
+                new Random(seed ^ method.toString().hashCode()),
+                includeThrows);
         stats.add(summary);
-        if (summary.generated() < summary.requested())
-          problems.add(
-              "Generated only "
-                  + summary.generated()
-                  + " of "
-                  + summary.requested()
-                  + " successful calls of "
-                  + method);
       }
     }
     if (!original.equals(Binding.path(oldPath)))
       problems.add("Old classes changed during generation");
     return new Batch(
-        new Recording(generated, source.crossings(), source.dropped(), problems),
-        new Summary(seed, exampleLimit, List.copyOf(stats), System.nanoTime() - start));
+        new Recording(generated, source.crossings(), 0, problems),
+        new Summary(
+            seed, exampleLimit, includeThrows, List.copyOf(stats), System.nanoTime() - start));
   }
 
   private static MethodStats draw(
@@ -91,7 +111,8 @@ public final class CallGenerator {
       List<CallRecord> output,
       Replayer old,
       URLClassLoader path,
-      Random random)
+      Random random,
+      boolean includeThrows)
       throws IOException {
     List<Template> pool = new ArrayList<>();
     Set<Snapshot> examples = new HashSet<>();
@@ -100,7 +121,8 @@ public final class CallGenerator {
       pool.add(new Template(c, new Variations(c.before(), path)));
     }
     int start = output.size(), threw = 0, unavailable = 0, novel = 0;
-    int requested = Math.max(budget.count, pool.size() + 1);
+    int requested = budget.count;
+    int keptThrows = 0;
     Set<Snapshot> seen = new HashSet<>();
     Optional<String> failure = Optional.empty();
     // Try fresh edits first. On a small finite domain, sample with replacement and report it.
@@ -110,26 +132,18 @@ public final class CallGenerator {
         i++) {
       boolean initial = i < pool.size();
       var t = pool.get((int) (i % pool.size()));
-      var before = t.call().before();
-      if (!initial) {
+      var base = t.call();
+      var before = base.before();
+      if (misses >= 12 && !seen.isEmpty()) {
+        base = output.get(start + random.nextInt(output.size() - start));
+        before = base.before();
+      } else if (!initial) {
         for (int j = 0; j < 12; j++) {
           before = t.inputs().sample(random);
           if (!seen.contains(before)) break;
         }
-        if (misses >= 12 && !seen.isEmpty()) {
-          var previous = output.get(start + random.nextInt(output.size() - start));
-          var result = old.observe(previous);
-          if (result instanceof Observation.Observed observed
-              && observed.outcome() instanceof Outcome.Returned) {
-            output.add(record(output.size() + 1L, previous, previous.before(), observed));
-            misses = 0;
-            continue;
-          }
-          if (result instanceof Observation.NotComparable) unavailable++;
-          else threw++;
-        }
       }
-      var result = old.observe(new Neighbour(t.call(), before));
+      var result = old.observe(new Neighbour(base, before));
       if (result instanceof Observation.NotComparable refusal) {
         if (failure.isEmpty()) failure = Optional.of(refusal.reason());
         if (refusal.reason().startsWith("Replay timeout")
@@ -139,14 +153,17 @@ public final class CallGenerator {
       } else {
         var observed = (Observation.Observed) result;
         if (observed.outcome() instanceof Outcome.Threw error) {
-          if (failure.isEmpty()) failure = Optional.of(error.type());
           threw++;
-          misses++;
-        } else {
-          output.add(record(output.size() + 1L, t.call(), before, observed));
-          if (seen.add(before) && !examples.contains(before)) novel++;
-          misses = 0;
+          if (!includeThrows) {
+            if (failure.isEmpty()) failure = Optional.of(error.type());
+            misses++;
+            continue;
+          }
+          keptThrows++;
         }
+        output.add(record(output.size() + 1L, base, before, observed));
+        if (seen.add(before) && !examples.contains(before)) novel++;
+        misses = 0;
       }
     }
     return new MethodStats(
@@ -157,6 +174,9 @@ public final class CallGenerator {
         seen.size(),
         novel,
         threw,
+        keptThrows,
+        threw - keptThrows,
+        requested - (output.size() - start),
         unavailable,
         failure);
   }

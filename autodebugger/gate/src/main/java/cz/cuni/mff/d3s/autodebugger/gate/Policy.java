@@ -91,6 +91,8 @@ public final class Policy {
       OptionalLong example,
       String detail) {}
 
+  public record Shortfall(MethodRef method, int requested, int generated) {}
+
   public record Facts(
       List<Row> rows,
       long dropped,
@@ -98,7 +100,8 @@ public final class Policy {
       List<Tests> tests,
       List<Ratchet> ratchet,
       List<MethodRef> changed,
-      List<MethodRef> entered) {
+      List<MethodRef> entered,
+      List<Shortfall> shortfalls) {
     public Facts {
       rows = List.copyOf(rows);
       problems = List.copyOf(problems);
@@ -106,6 +109,7 @@ public final class Policy {
       ratchet = List.copyOf(ratchet);
       changed = List.copyOf(changed);
       entered = List.copyOf(entered);
+      shortfalls = List.copyOf(shortfalls);
     }
 
     Decision.Report model(Binding binding) {
@@ -193,6 +197,17 @@ public final class Policy {
 
   /** Additional operational checks. The laws in Bend do not cover these. */
   private static void preconditions(Facts facts, List<Objection> stops) {
+    for (var shortfall : facts.shortfalls())
+      stops.add(
+          new Objection(
+              "GENERATION_SHORTFALL",
+              OptionalLong.empty(),
+              "Generated only "
+                  + shortfall.generated()
+                  + " of "
+                  + shortfall.requested()
+                  + " calls of "
+                  + shortfall.method()));
     if (facts.rows().isEmpty())
       stops.add(new Objection("NO_CALLS", OptionalLong.empty(), "No calls"));
     if (facts.dropped() != 0)

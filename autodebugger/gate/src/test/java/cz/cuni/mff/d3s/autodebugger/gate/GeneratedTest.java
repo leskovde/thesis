@@ -18,6 +18,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 class GeneratedTest {
   static class Example {
+    static int fails(int n) {
+      throw new IllegalArgumentException("Bad input " + n);
+    }
+
     static int even(int n) {
       if (n % 2 != 0) throw new IllegalArgumentException();
       return n / 2;
@@ -131,6 +135,10 @@ class GeneratedTest {
   }
 
   private static CallRecord example(int id, int n) {
+    return example(id, n, "even");
+  }
+
+  private static CallRecord example(int id, int n, String method) {
     var input =
         new Snapshot(
             List.of(), List.of(new Value.Null(), new Value.Primitive(PrimitiveType.INT, n)));
@@ -138,7 +146,7 @@ class GeneratedTest {
     return new CallRecord(
         id,
         OptionalLong.empty(),
-        new MethodRef(Example.class.getName(), "even", "(I)I"),
+        new MethodRef(Example.class.getName(), method, "(I)I"),
         1,
         "test",
         0,
@@ -162,11 +170,14 @@ class GeneratedTest {
     var stats = first.summary().methods().get(0);
     assertEquals(List.of(1L, 2L, 3L, 4L, 5L), stats.examples());
     assertTrue(stats.threw() >= 3);
+    assertEquals(stats.threw(), stats.discardedThrows());
+    assertEquals(0, stats.keptThrows());
     assertEquals(32, stats.generated());
     assertTrue(stats.novel() > 15, stats::toString);
     for (int i = 5; i < rows.size(); i++) rows.set(i, example(i + 1, 50000 + i));
     var second =
-        CallGenerator.generate(new Recording(rows, Set.of(), 0, List.of()), PATH, timeout, 5, 1);
+        CallGenerator.generate(
+            new Recording(rows, Set.of(), 7, List.of("lost probe")), PATH, timeout, 5, 1);
     assertEquals(first.read(), second.read());
     var report =
         new Gate(PATH, PATH, List.of(), timeout)
@@ -175,5 +186,41 @@ class GeneratedTest {
     assertEquals(
         Policy.Vote.ACCEPT, report.verdict().decision(), () -> report.verdict().toString());
     assertEquals(32, report.totals().unchanged());
+  }
+
+  @Test
+  void thrownInputsAreOrdinaryTrialsOnlyWhenRequested() throws Exception {
+    var timeout = Duration.ofSeconds(30);
+    var gate = new Gate(PATH, PATH, List.of(), timeout);
+    var rules = new Contracts(List.of(), List.of(), List.of());
+    var source =
+        new Recording(
+            List.of(example(1, 1, "fails"), example(2, 2), generated(3)),
+            Set.of(),
+            9,
+            List.of("probe failed"));
+    var without = CallGenerator.generate(source, PATH, timeout, 1, 1);
+    var stopped = gate.check(without, rules).report();
+    assertEquals(
+        List.of("GENERATION_SHORTFALL"),
+        stopped.verdict().objections().stream().map(Policy.Objection::reason).toList());
+    assertEquals(1, without.summary().methods().get(0).shortfall());
+    var with = CallGenerator.generate(source, PATH, timeout, 1, 1, true);
+    var results = with.summary().methods().get(0);
+    assertEquals(1, results.keptThrows());
+    assertEquals(0, results.discardedThrows());
+    assertEquals(0, results.shortfall());
+    assertInstanceOf(Outcome.Threw.class, with.read().calls().get(0).outcome());
+    assertEquals(generated(3).losses(), with.read().calls().get(2).losses());
+    var accepted = gate.check(with, rules).report();
+    assertEquals(
+        Policy.Vote.ACCEPT, accepted.verdict().decision(), () -> accepted.verdict().toString());
+    assertEquals(3, accepted.totals().unchanged());
+
+    var missing = new Recording(List.of(example(1, 1, "missing")), Set.of(), 0, List.of());
+    var rejected = CallGenerator.generate(missing, PATH, timeout, 1, 1, true);
+    assertTrue(rejected.read().calls().isEmpty());
+    assertTrue(rejected.summary().methods().get(0).unavailable() > 0);
+    assertEquals(1, rejected.shortfalls().size());
   }
 }
