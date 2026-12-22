@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.agent.capture;
 
 import cz.cuni.mff.d3s.autodebugger.boundary.JdkBoundary;
+import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Loss;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -99,6 +100,9 @@ final class Shape {
   /** Those of {@link #statics} that are final and hold objects. The replayer uses the same. */
   final Slot[] constants;
 
+  /** For a lambda, what to record besides the captured values, which are its fields. */
+  final HeapNode.@Nullable Lambda lambda;
+
   final boolean isPlatform;
 
   /** A stream, reader or writer of the JDK, which may wrap another one. */
@@ -118,6 +122,7 @@ final class Shape {
     this.reason = reason;
     this.lossKind = lossKind;
     this.isPlatform = isPlatform(type);
+    this.lambda = null;
     this.isMachinery = false;
     this.isStream = false;
     this.fields = new Slot[0];
@@ -130,6 +135,7 @@ final class Shape {
   private Shape(Class<?> type, Set<String> names) {
     this.name = type.getName();
     this.isPlatform = isPlatform(type);
+    this.lambda = LambdaClass.describe(type);
     this.isMachinery = !Collections.disjoint(names, MACHINERY);
     this.isStream = isPlatform && !Collections.disjoint(names, STREAMS);
     List<Slot> instance = new ArrayList<>();
@@ -154,7 +160,7 @@ final class Shape {
     this.fields = instance.toArray(new Slot[0]);
     this.statics = all.toArray(new Slot[0]);
     this.constants = fixed.toArray(new Slot[0]);
-    String opaque = opaqueReason(type, names);
+    String opaque = opaqueReason(type, names, lambda != null);
     this.kind = opaque == null ? kindOf(type) : Kind.OPAQUE;
     this.reason = opaque == null ? "" : opaque;
     this.lossKind = Loss.Kind.UNSUPPORTED_OBJECT;
@@ -197,14 +203,15 @@ final class Shape {
     return HASHED.contains(type.getName()) ? Kind.HASHED : Kind.INSTANCE;
   }
 
-  private static @Nullable String opaqueReason(Class<?> type, Set<String> names) {
+  private static @Nullable String opaqueReason(
+      Class<?> type, Set<String> names, boolean isKnownLambda) {
     if (!Collections.disjoint(names, HANDLES)) {
       return HANDLE;
     }
     if (!Collections.disjoint(names, MACHINERY)) {
       return "JVM machinery";
     }
-    if (type.isHidden()) {
+    if (type.isHidden() && !isKnownLambda) {
       return "lambda or other hidden class";
     }
     return type.getName().startsWith("java.nio.Direct") ? "memory outside the heap" : null;

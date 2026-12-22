@@ -56,7 +56,10 @@ class CanonicalFormProperties {
     List<HeapNode> nodes = new ArrayList<>();
     for (int i = 0; i < size; i++) {
       List<Value> values = randomValues(random, size);
-      nodes.add(new HeapNode.Array("[Ljava.lang.Object;", values));
+      nodes.add(
+          random.nextInt(4) == 0
+              ? lambda(values)
+              : new HeapNode.Array("[Ljava.lang.Object;", values));
     }
     List<Value> held = randomValues(random, size);
     List<Snapshot.StaticField> statics = new ArrayList<>();
@@ -64,6 +67,10 @@ class CanonicalFormProperties {
       statics.add(new Snapshot.StaticField("C", "field" + i, held.get(i)));
     }
     return new Snapshot(nodes, randomValues(random, size), statics);
+  }
+
+  private static HeapNode lambda(List<Value> captured) {
+    return new HeapNode.Lambda("C", List.of("I"), new MethodRef("C", "lambda$0", "()V"), captured);
   }
 
   private static List<Value> randomValues(Random random, int size) {
@@ -85,8 +92,11 @@ class CanonicalFormProperties {
     Collections.shuffle(position, random);
     List<HeapNode> nodes = new ArrayList<>(graph.nodes());
     for (int i = 0; i < position.size(); i++) {
-      HeapNode.Array old = (HeapNode.Array) graph.nodes().get(i);
-      nodes.set(position.get(i), new HeapNode.Array(old.type(), move(old.elements(), position)));
+      HeapNode old = graph.nodes().get(i);
+      List<Value> moved = move(Snapshot.references(old), position);
+      nodes.set(
+          position.get(i),
+          old instanceof HeapNode.Lambda ? lambda(moved) : new HeapNode.Array(old.type(), moved));
     }
     List<Snapshot.StaticField> statics = new ArrayList<>();
     for (Snapshot.StaticField field : graph.statics()) {

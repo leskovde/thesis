@@ -51,6 +51,9 @@ public record Snapshot(List<HeapNode> nodes, List<Value> roots, List<StaticField
           .flatMap(entry -> List.of(entry.key(), entry.value()).stream())
           .toList();
     }
+    if (node instanceof HeapNode.Lambda lambda) {
+      return lambda.captured();
+    }
     return List.of();
   }
 

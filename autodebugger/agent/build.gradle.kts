@@ -58,6 +58,8 @@ tasks.test {
     jvmArgs(
         "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        // To rebuild a lambda that the JDK made.
+        "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
     )
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
     systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
