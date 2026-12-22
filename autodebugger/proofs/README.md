@@ -2,7 +2,8 @@
 
 A small model of Auto-Debugger's ideas in [Bend](bend/LAWS.bend), with machine-checked proofs.
 **The proofs are about the model. They are not proofs about the Java code.** Only
-`CanonicalForm` is compared with the model, by running both on the same random inputs.
+`CanonicalForm` and the rules of the evidence checker are compared with the model, by running both on
+the same random inputs.
 
 `./gradlew :proofs:check` checks every proof, checks that Bend still rejects the files in
 `rejected/`, scans the sources for escapes, compiles the model to JavaScript and compares it with
@@ -11,8 +12,8 @@ and skips these steps. A skipped run proves nothing.
 
 | File in `bend/` | Contents |
 |---|---|
-| `LAWS.bend` | the 20 laws, to be read first |
-| `graph`, `snapshot`, `program`, `evidence` | the model: definitions that the laws speak about |
+| `LAWS.bend` | the 26 laws, to be read first |
+| `graph`, `snapshot`, `program`, `evidence`, `gaps` | the model: definitions that the laws speak about |
 | `COUNTEREXAMPLES.bend` | what goes wrong without each condition, and true claims that are accepted |
 | `PROOF.bend` and the other files | proofs; if Bend accepts them, only a reader curious about the argument needs them |
 
@@ -72,6 +73,78 @@ arguments as separate snapshots, as Java's `Outcome.Returned` does, so `return a
 `return new A(a.f)` leave the same record (`aliasing_of_result_not_recorded`). In Java, sources of
 nondeterminism that are not intercepted also break the first law.
 
+## Gaps
+
+A *gap* is a slot (a field, an element, a static field) whose content was not recorded. The model has
+a heap whose slots can be marked as gaps. The static fields and arguments are slots of one more object,
+so they can be gaps too. Objects that were not recorded, because only gaps lead to them, are
+kept in a second heap. The language can read and write fields, alias, compare with `==`, branch on what
+it read, call, create objects, throw and catch. The same program runs in two ways:
+
+- `real`: no watch. A read of a gap gets the real content. This is the recorded program.
+- `replay`: loading out of a gap ends the run as `Touched` and names the object and the slot. No handler
+  catches that.
+
+What a program may observe of a gap:
+
+- **An identity comparison observes nothing.** It needs the reference, and loading that ends the replay.
+- **A null check observes only what is recorded.** Each gap says whether its null-ness is known. An
+  object that could not be saved is known not to be null, so `x.f == null` as one step (`IsNull`) goes
+  on. For a field that nobody looked at, such as a missing static, it ends the replay. In Java this needs
+  a replayer that recognises a load whose value is used for nothing but a null check.
+- Writing over a gap is no read. The slot is known from then on, and the change is `Filled`: its old
+  content is unknown.
+
+`COUNTEREXAMPLES.bend` has pairs of states where nothing but an identity comparison, or nothing but a
+null check, is made on a gap, and the real results differ.
+
+Two states *differ only in gaps* if they are equal once the content of every gap is erased, except for a
+recorded null-ness, and the objects that only gaps lead to are dropped. In particular, the same slots are
+marked in both.
+
+| Law | In words | Assumes |
+|---|---|---|
+| `untouched_gaps_do_not_matter` | If two states differ only in gaps and the replay from one touches none, the replay from the other touches none, has the same outcome and makes the same changes. | every gap is marked where the watch sees it (below) |
+| `untouched_replay_shows_the_real_run` | ... and the real program, started from the other state without a watch, has the same outcome and makes the same changes. | the same |
+| `same_gap_touched` | Whether or not a gap is touched, both replays end alike. If one stops at a gap, the other stops at the same one. | the same |
+| `gaps_stay`, `hidden_objects_stay` | A slot that is still a gap after a replay was one before, with the same content. Objects that only gaps lead to do not change. | the same |
+| `same_number_of_gaps` | States that differ only in gaps have equally many. | – |
+
+*Every gap is marked where the watch sees it* (`marked`, and `all_near` for the locals) means: no
+unmarked slot and no local leads to an object that was not recorded, and no recorded JDK object has a
+gap. The watch does not see reads by JDK code, so a JDK object that has a gap must itself be left out,
+and then the slots that lead to it are gaps. Applied again and again, this is the design's rule that a
+JDK object which reaches a gap through JDK objects is a gap.
+
+Without each condition, with states and programs that are computed in `COUNTEREXAMPLES.bend`:
+
+| Missing | What happens |
+|---|---|
+| the watch: a gap is read and nobody notices | the states differ only in the gap, the results differ |
+| the mark on a missing static field | the replay reads the initial value, touches nothing and reports a wrong result; the state counts 0 gaps |
+| treating a JDK object with a gap as a gap | JDK code reads the gap unnoticed, and the replay reports a wrong result |
+| the mark on a slot that leads to an unrecorded object | the same |
+| the difference between "not null" and "not known", for a missing static that is null | a null check goes the other way |
+
+Six faults put into the definitions by hand each made the proofs fail: a load or a null check that is not
+noticed, a handler that catches a touched gap, JDK objects allowed to hold gaps, unmarked slots allowed to
+lead to unrecorded objects, and a write that keeps the mark.
+
+### What this model leaves out
+
+- Whether the Java recorder marks every gap, and whether the Java replayer notices every read of one.
+  These are **assumptions** of the laws. As the table shows, everything depends on them.
+- Crossings, threads, class initialisation, reflection, `Unsafe`, serialisation and native code. Another
+  thread or a native method may read a gap that no instrumented instruction loads.
+- What JDK code does. Here it only loads and stores single slots of JDK objects. Hash containers, whose
+  layout depends on the hash codes of keys, are not modelled, and neither are arrays whose length is not
+  known, strings, or identity hash codes. A missing *size* or *type* is not a gap in this sense.
+- Which class an object has: `instanceof`, casts and virtual calls need a loaded reference, but only
+  `==` and use as an object are modelled.
+- That the bound on nesting depth (*fuel*) is the same in both runs. Java's stack is not modelled.
+- The language is separate from the one of *Recording* and *Replay* above, so no law joins the two.
+  In particular, **the laws about records and evidence assume states without gaps.**
+
 ## Evidence
 
 A *trial* says: version `v`, replaying recorded call `k` from state `s`, showed behaviour `b`
@@ -123,12 +196,13 @@ The `evidence` module implements these rules. Where Java has more than the model
 | static fields | one more argument, an object that holds them. The laws then speak of programs that reach static fields only through it. |
 | crossings of a trial | a strict replay ends only after exactly the recorded ones, so Java does not list them. The strict tape is modelled. |
 | relaxed crossings (`MATCH_RECORDED`) | **not modelled.** The checker never gives such claims the proven status. |
+| states with gaps | **these laws assume that there are none.** The laws about [gaps](#gaps) are proven for another language, and nothing joins the two. Claims about such states get a status of their own. |
 | edits that no Java object could take | not modelled; the Java checker refuses them |
 | JUDGE, RERUN and reading files | assumptions of the law, not proven for the Java code |
 
 ## Do the laws have teeth?
 
-`COUNTEREXAMPLES.bend` has 39 computed examples. They prove, among others:
+`COUNTEREXAMPLES.bend` has 75 computed examples. They prove, among others:
 
 | Broken variant or missing assumption | What then fails |
 |---|---|

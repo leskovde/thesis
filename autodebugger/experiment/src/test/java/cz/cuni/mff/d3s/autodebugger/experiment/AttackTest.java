@@ -11,17 +11,21 @@ import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
 import cz.cuni.mff.d3s.autodebugger.evidence.Claim;
 import cz.cuni.mff.d3s.autodebugger.evidence.Edit;
 import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
+import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.evidence.Report;
 import cz.cuni.mff.d3s.autodebugger.evidence.Rule;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import cz.cuni.mff.d3s.autodebugger.evidence.Verdict;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
+import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
+import cz.cuni.mff.d3s.autodebugger.trace.Loss;
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.PrimitiveType;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Forges sound evidence of three real searches in every systematic way, and counts what passes. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -283,6 +288,96 @@ class AttackTest {
       for (Change other : others)
         for (Claim claim : List.of(new Claim.Flips(0, other), new Claim.FlipsMinimally(0, other)))
           assertRejected(attack("change an edit", with(e, e.trials(), List.of(claim)), 0));
+    }
+  }
+
+  /** The same evidence, had the recorder met a static field with a log file that it cannot save. */
+  private static Evidence gapped(Evidence e, List<Claim> claims) {
+    List<CallRecord> calls = e.calls().stream().map(AttackTest::gapped).toList();
+    List<Trial> trials = new ArrayList<>();
+    for (Trial t : e.trials()) {
+      Trial.Observed seen = (Trial.Observed) t.result();
+      Trial.Observed gapped = new Trial.Observed(seen.outcome(), gapped(seen.after()));
+      trials.add(trial(t, gapped(t.state()), gapped, t.stated()));
+    }
+    return new Evidence(e.versions(), calls, e.rule(), trials, claims, e.notes());
+  }
+
+  private static CallRecord gapped(CallRecord c) {
+    Loss loss = new Loss(Loss.Kind.UNSUPPORTED_OBJECT, "static shop.Log::file", "a file");
+    return new CallRecord(
+        c.id(),
+        c.parent(),
+        c.method(),
+        c.threadId(),
+        c.threadName(),
+        c.startNanos(),
+        c.durationNanos(),
+        c.caller(),
+        c.ambient(),
+        gapped(c.before()),
+        c.interactions(),
+        c.outcome(),
+        gapped(c.after()),
+        List.of(loss, loss));
+  }
+
+  private static Snapshot gapped(Snapshot state) {
+    List<HeapNode> nodes = new ArrayList<>(state.nodes());
+    nodes.add(new HeapNode.Opaque("java.io.FileWriter", "a file"));
+    List<Snapshot.StaticField> statics = new ArrayList<>(state.statics());
+    statics.add(new Snapshot.StaticField("shop.Log", "file", new Value.Ref(nodes.size() - 1)));
+    return new Snapshot(nodes, state.roots(), statics);
+  }
+
+  private static Claim gapped(Claim claim, Evidence gapped) {
+    if (claim instanceof Claim.FlipsMinimally c)
+      return new Claim.FlipsMinimally(c.version(), gapped(c.change(), gapped));
+    if (claim instanceof Claim.Reverses c)
+      return new Claim.Reverses(c.version(), gapped(c.change(), gapped), c.other());
+    return claim;
+  }
+
+  /** The changes in these searches bring in no objects, so the joint state is the recorded one. */
+  private static Change gapped(Change change, Evidence gapped) {
+    for (Edit edit : change.edits())
+      assertInstanceOf(Value.Primitive.class, ((Edit.Splice) edit).now().get(0));
+    Snapshot before =
+        gapped.calls().stream()
+            .filter(call -> call.id() == change.call())
+            .findFirst()
+            .orElseThrow()
+            .before();
+    return new Change(change.call(), CanonicalForm.of(before), change.edits());
+  }
+
+  /** Today's replayer refuses every state with a gap, so the rerun confirms none of these. */
+  @Test
+  void undeclaredGapsAreNoticed(@TempDir Path dir) throws Exception {
+    int number = 0;
+    for (PortableSearch search : searches) {
+      for (Claim claim : search.evidence().claims()) {
+        Evidence bare = gapped(search.evidence(), List.of());
+        Claim about = gapped(claim, bare);
+        Evidence hidden = with(bare, bare.trials(), List.of(about));
+        assertRejected(attack("hide gaps", hidden, 0));
+        for (int wrong : new int[] {2, Integer.MAX_VALUE}) {
+          Claim declared = new Claim.WithGaps(wrong, about);
+          assertRejected(
+              attack("declare other gaps", with(hidden, hidden.trials(), List.of(declared)), 0));
+        }
+
+        Evidence declared = with(hidden, hidden.trials(), List.of(new Claim.WithGaps(1, about)));
+        Path file = dir.resolve(number++ + ".adce");
+        EvidenceWriter.write(file, declared);
+        assertEquals(declared, EvidenceReader.read(file));
+        Report testimony = Checker.check(declared);
+        assertEquals(
+            Report.Status.WITH_GAPS, testimony.rulings().get(0).status(), testimony::toString);
+        assertTrue(testimony.toString().contains("UNTOUCHED GAPS IF THE TESTIMONY IS TRUE"));
+        assertFalse(testimony.allAccepted());
+        assertFalse(accepted(Checker.check(declared, EvidenceTest.rerun(worker)), 0));
+      }
     }
   }
 
