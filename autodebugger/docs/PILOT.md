@@ -228,3 +228,8 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     **A feature or a bug fix that also repairs a fault which its task does not mention** counts as right if the hidden check
     passes it. If the gate stops it, that is a wrong stop, and counts against the gate. Such cases are also counted
     separately. (For refactorings, item 10 stays.)
+22. **The list of methods exists, 2026-12-23**: an agent that saw only the four programs, without tasks, listed billing 4, library 2,
+    shop 3, warehouse 3 methods (SHA-256 of the file `b4fb1c7a2154c008848ae8f4cf9723ea688a897098b8132bfe25cdca97f31d7d`). The users of the shop send HTTP requests,
+    so there it lists the public service methods behind these requests. Getters that the users call are listed too.
+    One listed method of the warehouse is not called within 1,064 operations. It has not been tried whether each
+    method can be recorded; item 20 says what happens if not.
