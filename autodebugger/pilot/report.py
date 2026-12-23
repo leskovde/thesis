@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""report.py <directory with rows/> [notes.tsv]     every number of the study, from the raw rows only
+
+notes.tsv is written by people, tab-separated:
+  task    T07        fix | feature | refactoring
+  change  08         repairs-only                a refactoring that is wrong only because it also repairs something
+  change  12         right | wrong               the user's decision on a failure caused by an ambiguous task
+"""
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+ARMS = ["A", "B", "C", "C-throws", "D", "D-strict", "D-author"]
+PLANNED, FEWEST_WRONG = 30, 5
+SEEN_BY_COORDINATOR = {"T10", "T16"}  # deviation 7
+
+
+def load(rows, notes=()):
+    """All rows by change, plus the rules by task and what people noted."""
+    data = {"changes": {}, "rules": {}, "kinds": {}, "repairs": set(), "ruled": {}}
+    for row in rows:
+        if row["key"].endswith(".rules"):
+            data["rules"][row["task"]] = row
+        else:
+            data["changes"].setdefault(row["change"], {})[row["arm"]] = row
+    for arms in data["changes"].values():
+        for row in arms.values():
+            if "answer" in row and (row["answer"] == "accept") != (not row["reasons"]):
+                raise ValueError(f"{row['key']}: the answer does not fit the reasons")
+    # The strict reading of D (deviation 15) is an arm of its own in the tables. Without an answer of the
+    # gate ("no contract", "tool failure") both readings stop.
+    judged = [arms for arms in data["changes"].values() if "D" in arms]
+    if any(arms["D"].get("strict") for arms in judged):
+        for arms in judged:
+            if arms["D"].get("strict") or not arms["D"].get("gate_seconds"):
+                arms["D-strict"] = {**arms["D"], **(arms["D"].get("strict") or {})}
+    for what, name, note in notes:
+        if what == "task":
+            data["kinds"][name] = note
+        elif note == "repairs-only":
+            data["repairs"].add(name)
+        else:
+            data["ruled"][name] = note
+    return data
+
+
+def truth(data, change):
+    row = data["changes"][change].get("truth")
+    known = data["ruled"].get(change) or (row and row["check"])
+    return known if known in ("right", "wrong") else None
+
+
+def score(data, arm, changes):
+    """Counts for one arm over the changes whose truth is known and that the arm has judged."""
+    result = Counter()
+    for change in changes:
+        row, fact = data["changes"][change].get(arm), truth(data, change)
+        if row is None:
+            continue
+        result["questions"] += row["answer"] == "stop"
+        result["with a call"] += row["answer"] == "stop" and row["first"] is not None and row["first"]["call"] is not None
+        if fact:
+            result["judged"] += 1
+            result["wrong"] += fact == "wrong"
+            result["right"] += fact == "right"
+            result["wrong accepted"] += fact == "wrong" and row["answer"] == "accept"
+            result["right stopped"] += fact == "right" and row["answer"] == "stop"
+    return result
+
+
+def cost(data, arm, changes):
+    """Tokens and seconds of an arm. Rules that serve several changes count once."""
+    tokens, seconds, dollars, tasks = Counter(), 0.0, 0.0, set()
+    for change in changes:
+        row = data["changes"][change].get(arm)
+        if row is None:
+            continue
+        seconds += row["seconds"]
+        own = row.get("own", {})
+        tokens.update(own.get("tokens", {}))
+        dollars += own.get("dollars", 0)
+        if row.get("rules_from", "").endswith(".rules"):
+            tasks.add(row["task"])
+    for task in tasks:
+        rules = data["rules"][task]
+        seconds += rules["seconds"]
+        tokens.update(rules["tokens"])
+        dollars += rules["dollars"]
+    return tokens, seconds, dollars
+
+
+def reasons(data, arm, changes):
+    """Per reason: how many changes it stopped, how many it stopped alone, and how many of those are right."""
+    result = {}
+    for change in changes:
+        row = data["changes"][change].get(arm)
+        for reason in row["reasons"] if row else ():
+            line = result.setdefault(reason, Counter())
+            alone = len(row["reasons"]) == 1
+            line["changes"] += 1
+            line["alone"] += alone
+            line["alone, right"] += alone and truth(data, change) == "right"
+    return result
+
+
+def stop_rules(data, changes):
+    """'What ends it', word by word. Each entry is (rule, holds, numbers); holds is None for no verdict."""
+    a = {arm: score(data, arm, changes) for arm in ARMS}
+    wrong = sum(truth(data, c) == "wrong" for c in changes)
+    enough = wrong >= FEWEST_WRONG
+
+    def no_worse(one, other):
+        return (a[one]["wrong accepted"] <= a[other]["wrong accepted"]
+                and a[one]["right stopped"] <= a[other]["right stopped"])
+
+    def numbers(*arms):
+        return "; ".join(f"{x}: {a[x]['wrong accepted']} wrong accepted, {a[x]['right stopped']} right stopped" for x in arms)
+    # Deviation 8: the variant of C that does better decides. If any variant is as good as D on both, the better one is.
+    better = [arm for arm in ("C", "C-throws") if no_worse(arm, "D")]
+    return [
+        ("Drop the gate: D stops more than half of the right changes", 2 * a["D"]["right stopped"] > a["D"]["right"],
+         f"{a['D']['right stopped']} of {a['D']['right']}"),
+        ("Drop the gate: B accepts no more wrong changes than D and stops no more right ones",
+         no_worse("B", "D") if enough else None, numbers("B", "D")),
+        ("Drop recorded calls: C does as well as D on both", bool(better) if enough else None, numbers("C", "C-throws", "D")),
+        (f"No verdict on the last two: fewer than {FEWEST_WRONG} of the changes are wrong", not enough, f"{wrong} wrong"),
+    ]
+
+
+def complete(data, changes):
+    """Changes with a truth and an answer of every arm that the stop rules need."""
+    return [c for c in changes if truth(data, c) and {"B", "C", "C-throws", "D"} <= data["changes"][c].keys()]
+
+
+def table(head, lines):
+    widths = [max(len(str(line[i])) for line in [head, *lines]) for i in range(len(head))]
+    for n, line in enumerate([head, *lines]):
+        print("| " + " | ".join(str(cell).ljust(w) for cell, w in zip(line, widths)) + " |")
+        if n == 0:
+            print("|" + "|".join("-" * (w + 2) for w in widths) + "|")
+    print()
+
+
+def show_arms(data, changes):
+    lines = []
+    for arm in ARMS:
+        s = score(data, arm, changes)
+        n = sum(arm in data["changes"][c] for c in changes)
+        if not n:
+            continue
+        tokens, seconds, dollars = cost(data, arm, changes)
+        lines.append([arm, n, f"{s['wrong accepted']} of {s['wrong']}", f"{s['right stopped']} of {s['right']}",
+                      s["questions"], s["with a call"], f"{sum(tokens.values()):,}", f"{tokens['output']:,}",
+                      f"{dollars:.2f}", f"{seconds / 60:.1f}", f"{seconds / 60 / n:.1f}"])
+    table(["Arm", "Changes", "Wrong accepted", "Right stopped", "Questions", "with a call", "Tokens", "of them output",
+           "Dollars at list price", "Minutes", "per change"], lines)
+
+
+def show(data):
+    changes = sorted(data["changes"])
+    print("# Results\n")
+    judged = [c for c in changes if truth(data, c)]
+    print(f"{len(changes)} changes with rows, {len(judged)} with a known truth, "
+          f"{sum(truth(data, c) == 'wrong' for c in judged)} of them wrong.\n")
+    show_arms(data, changes)
+    without = [c for c in changes if task(data, c) not in SEEN_BY_COORDINATOR]
+    if without != changes:
+        print("## Without T10 and T16 (deviation 7)\n")
+        show_arms(data, without)
+    kinds = sorted({data["kinds"].get(task(data, c), "unknown kind") for c in changes})
+    for kind in kinds if len(kinds) > 1 else ():
+        print(f"## Only {kind}\n")
+        show_arms(data, [c for c in changes if data["kinds"].get(task(data, c), "unknown kind") == kind])
+
+    print("## Refactorings that also repair something (deviation 10)\n")
+    if data["repairs"]:
+        print("Counted as wrong above. Without them:\n")
+        show_arms(data, [c for c in changes if c not in data["repairs"]])
+        table(["Change", *ARMS], [[c, *(data["changes"][c].get(a, {}).get("answer", "") for a in ARMS)]
+                                  for c in sorted(data["repairs"])])
+    else:
+        print("None is noted. Whoever compares the wrong refactorings with the hidden checks notes them.\n")
+
+    print("## Why the arms stopped\n")
+    table(["Arm", "Reason", "Changes", "the only reason", "of these right"],
+          [[arm, reason, n["changes"], n["alone"], n["alone, right"]] for arm in ARMS
+           for reason, n in sorted(reasons(data, arm, changes).items(), key=lambda x: -x[1]["changes"])])
+
+    print("## What ends it\n")
+    done = complete(data, changes)
+    if len(done) != PLANNED:
+        print(f"**Provisional.** The rules are about {PLANNED} changes, and {len(done)} are complete.\n")
+    table(["Rule", "Holds", "Numbers"], [[rule, {True: "YES", False: "no", None: "no verdict"}[holds], numbers]
+                                         for rule, holds, numbers in stop_rules(data, done)])
+
+    print("## Recordings and rules\n")
+    lines = []
+    for name, row in sorted(data["rules"].items()):
+        rec, itself = row.get("recording", {}), row.get("itself", {})
+        seen = itself.get("counts", {})
+        lines.append([name, row["ok"] or row["reason"], row["prompts"], sum(row["tokens"].values()), rec.get("calls", ""),
+                      rec.get("dropped", ""), rec.get("with_gaps", ""), seen.get("unknown", 0) + seen.get("unfaithful", 0),
+                      ", ".join(itself.get("reasons", {})) or itself.get("answer", "")])
+    table(["Task", "Rules", "Tries", "Tokens", "Calls", "Dropped", "With gaps", "Not comparable", "Old program against itself"],
+          lines)
+
+    print("## Every change\n")
+    table(["Change", "Task", "Author", "Truth", "Asked for", *ARMS],
+          [[c, task(data, c), next((r["author"] for r in data["changes"][c].values() if "author" in r), ""),
+            (truth(data, c) or "unknown") + (" (ruled)" if c in data["ruled"] else ""),
+            data["changes"][c].get("truth", {}).get("requested", ""),
+            *(cell(data["changes"][c].get(a)) for a in ARMS)] for c in changes])
+
+
+def cell(row):
+    return "" if row is None else "accept" if row["answer"] == "accept" else "stop: " + ", ".join(row["reasons"])
+
+
+def task(data, change):
+    return next(iter(data["changes"][change].values()))["task"]
+
+
+def main():
+    root = Path(sys.argv[1])
+    notes = root / "notes.tsv" if len(sys.argv) < 3 else Path(sys.argv[2])
+    noted = [line.split("\t")[:3] for line in notes.read_text().splitlines() if line.strip()] if notes.exists() else []
+    data = load([json.loads(f.read_text()) for f in sorted((root / "rows").glob("*.json"))], noted)
+    show(data)
+
+
+if __name__ == "__main__":
+    main()

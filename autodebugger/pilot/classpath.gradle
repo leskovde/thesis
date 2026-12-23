@@ -1,0 +1,13 @@
+// Prints where the compiled program and its libraries are.
+allprojects {
+  afterEvaluate { project ->
+    if (project.plugins.hasPlugin('java')) {
+      def files = project.sourceSets.main.runtimeClasspath
+      project.tasks.register('printClassPath') {
+        dependsOn files
+        inputs.files files
+        doLast { inputs.files.each { println "CLASSPATH $it" } }
+      }
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+ "billing": {
+  "main": "org.example.support.Launcher",
+  "arguments": [
+   "billing",
+   "{seed}",
+   "{directory}"
+  ],
+  "options": [
+   "-Duser.timezone=UTC",
+   "-Duser.language=en",
+   "-Duser.country=US",
+   "-Xmx1g"
+  ],
+  "control": {
+   "ready": "ready",
+   "run": "run {n}",
+   "done": "done",
+   "stop": "stop"
+  },
+  "warm_up": 64,
+  "methods": [
+   "org.example.billing.TextOrderParser#parse",
+   "org.example.billing.VatTotalsCalculator#totals"
+  ]
+ },
+ "shop": {
+  "main": "org.example.support.Launcher",
+  "arguments": [
+   "shop",
+   "{seed}",
+   "{directory}"
+  ],
+  "options": [
+   "-Duser.timezone=UTC",
+   "-Duser.language=en",
+   "-Duser.country=US",
+   "-Xmx1g"
+  ],
+  "control": {
+   "ready": "ready",
+   "run": "run {n}",
+   "done": "done",
+   "stop": "stop"
+  },
+  "warm_up": 64,
+  "methods": [
+   "org.example.shop.CachingQuoteService#quote"
+  ]
+ },
+ "warehouse": {
+  "main": "org.example.support.Launcher",
+  "arguments": [
+   "warehouse",
+   "{seed}",
+   "{directory}"
+  ],
+  "options": [
+   "-Duser.timezone=UTC",
+   "-Duser.language=en",
+   "-Duser.country=US",
+   "-Xmx1g"
+  ],
+  "control": {
+   "ready": "ready",
+   "run": "run {n}",
+   "done": "done",
+   "stop": "stop"
+  },
+  "warm_up": 64,
+  "methods": [
+   "org.example.warehouse.DraftingPickStation#prepare"
+  ]
+ }
+}
