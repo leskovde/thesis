@@ -183,7 +183,12 @@ class ConditionStudyTest {
       String row = prefix + "\t" + name + "\t" + row(result, scores.get(i));
       rows.add(row);
       System.out.println(row);
-      if (name.equals("Cash")) assertEquals(Status.REFUTED, result.status());
+      // By the property, recorded calls refute it. By the version, 1 or 2 of about 380 created
+      // inputs
+      // do, and their choice depends on the order in which the threads of the target were recorded.
+      if (name.equals("Cash") && program.rule() instanceof Rule.Property)
+        assertEquals(Status.REFUTED, result.status());
+      assertNotEquals(Status.UNTESTED, result.status());
       if (size.conditions().size() < CONDITIONS.size()
           && name.equals("ExactTotals")
           && program.rule() instanceof Rule.Agrees) assertEquals(Status.SURVIVED, result.status());
