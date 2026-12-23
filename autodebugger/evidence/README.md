@@ -28,7 +28,7 @@ Both print the report and exit with 0 only if every claim is accepted.
 | `ACCEPTED` | the claim follows from strict trials, by rules that are proven sound **in the model** |
 | `WITH_GAPS` | the same, from states of which something was not recorded. After a rerun it is as good as the replayer's watch over the gaps; without one it is only the producer's word. [Exact meaning](#what-with_gaps-means) |
 | `RELAXED_ONLY` | it follows only with trials that skipped or reordered crossings (`MATCH_RECORDED`). **No proof covers this.** |
-| `WITHOUT_PROOF` | a refuted condition: everything it needs was run again and agrees, but **no proof covers the rule** |
+| `WITHOUT_PROOF` | a refuted condition, or a change measured from re-based calls: it follows from the trials, but **no proof covers the rule**. Confirmed only after a rerun |
 | `REJECTED` | it does not follow. It may still be true. |
 
 A report without RERUN begins with `NOTHING WAS RUN AGAIN: the trials are taken as testimony`, and each
@@ -65,7 +65,7 @@ With gaps, the checker also refuses
 snapshot, whatever the unsaved objects hold. The state in which the call really started is one of them. The
 program itself, started there without a replayer's watch and with its crossings answered as recorded,
 does what the trial shows, and the claim is true of these runs. The same goes for each changed state. This
-holds for every kind of claim but `Refutes`, which has no proof and is `WITHOUT_PROOF` with gaps, too. A
+holds for every kind of claim but `Refutes` and `ChangesRebased`, which have no proof and are `WITHOUT_PROOF` with gaps, too. A
 condition that reads a gap has no value, so that its refutation is `REJECTED`. It is proven in the model (`accepted_claims_hold_for_the_program` in
 [proofs](../proofs/README.md#from-replays-to-the-program)).
 
@@ -112,6 +112,19 @@ an accepted refutation gets the status `WITHOUT_PROOF`, and `allAccepted()` stay
 `allConfirmed()` includes it. The report always names the judgement: a call can be a HIT under one and
 a MISS under another.
 
+## Re-based calls
+
+`Claim.ChangesRebased` is for calls whose recorded behaviour no replay shows, for example because another
+thread took part. It says that version `from` does something else than the record, the same in two replays,
+and that from this behaviour to that of version `to` exactly the listed calls differ. It is accepted if for
+each call two strict trials of `from` from the recorded state agree, they differ from the record, and a
+strict trial of `to` differs from them or not, as claimed. A call that reproduces is `REJECTED` here,
+and a re-based one is `REJECTED` in `Reproduces`, `ChangesExactly` and every claim built on them. The
+record in the file stays as it was recorded.
+
+The status is `WITHOUT_PROOF`. Without a rerun the report says that it follows by a rule without proof if
+the testimony is true, and neither `allAccepted()` nor `allConfirmed()` holds.
+
 ## Why edits are explicit
 
 Version 1 named edits by their index in a plan that `Difference` computes, so a checker had to trust or
@@ -122,16 +135,24 @@ does not matter. A trial holds its state and says nothing about edits.
 Left out compared with version 1: the calls that were only searched (they support no claim), best
 index, status, strength, limits (now a free-text note) and paths as text (the report renders them).
 
-## ADCE version 4
+## ADCE version 5
 
 Integers are big-endian; `i` has 32 bits, `l` 64, `b` 8. `text` is an `i` count of UTF-16 units, then the
 units. `list(T)` is an `i` count up to 500,000, then the items. `blob(T)` is an `i` length up to
 16,777,216, then a self-contained [trace-store payload](../trace-store/README.md). The second number
-of the file is the version of the trace format. A file with another one is refused.
+of the file is the version of the trace format. A file with another number in either place is refused,
+so evidence of version 4 has to be made again.
+
+New in version 5 are the claim `ChangesRebased` and `order`: how the JVM of the recording iterated `Set.of` and `Map.of`, copied from
+the trace. All trials ran under it, and `IsolatedRerun` needs workers that use it, too. Without
+it, a program whose behaviour depends on such an order can look different in a rerun, and true claims are
+rejected. The order comes from the file, so like the calls it is only as good as the recorder. Every
+claim is about this order and says nothing about others.
 
 ```text
-file    = "ADCE" i(4) i(3) list(text version) list(blob(Call)) rule list(trial) list(claim)
-          text(notes) i(CRC32C of all bytes before it) EOF
+file    = "ADCE" i(5) i(4) list(text version) order list(blob(Call)) rule list(trial)
+          list(claim) text(notes) i(CRC32C of all bytes before it) EOF
+order   = b(0) not known | b(1) l(salt) b(reversed)
 trial   = i(version) l(call) blob(Snapshot state) text(policy) result text(verdict) text(note)
 result  = b(0) blob(Outcome) blob(Snapshot after) | b(1) text(reason)
 claim   = b(0) i(version) l(call)                         reproduces
@@ -142,6 +163,7 @@ claim   = b(0) i(version) l(call)                         reproduces
         | b(5) i(gaps) claim                              any other claim, from states with gaps
         | b(6) i(version) change text(source) text(class) text(method) text(descriptor)
           text(SHA-256) b(holds)                          this condition is wrong about this state
+        | b(7) i(from) i(to) list(l call) list(l changed) exactly these change, from replays
 change  = l(call) blob(Snapshot joint) list(edit)
 edit    = b(0) list(i owner) i(slot) list(value old) list(value new) | b(1) list(i owner) text text
 value   = b(0) | b(1) text(primitive type) l(bits) | b(2) i(node)
@@ -197,7 +219,7 @@ Fourteen faults put into `Gaps`, `Rules` and `Checker` by hand were each caught 
 | Part | Lines of code |
 |---|---:|
 | this module | 1,074 (1,210 with comments) |
-| of which rules, states and behaviour (compared with the model, except `Refutes`) | 356 |
+| of which rules, states and behaviour (compared with the model, except `Refutes` and `ChangesRebased`) | 356 |
 | of which counting gaps (**not** compared with the model) | 81 |
 | `trace-model` | 268 |
 | `EventCodec` in `trace-store` | 358 |

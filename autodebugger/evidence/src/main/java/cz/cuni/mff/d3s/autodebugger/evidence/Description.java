@@ -50,6 +50,16 @@ final class Description {
           + " (class SHA-256 "
           + c.condition().sha256()
           + (c.holds() ? ") holds: it is too wide" : ") does not hold: it is too narrow");
+    if (claim instanceof Claim.ChangesRebased c)
+      return "version "
+          + c.from()
+          + " does not do on the calls "
+          + c.calls()
+          + " what was recorded, but the same in two replays. From these replays to version "
+          + c.to()
+          + ", exactly "
+          + c.changed()
+          + " behave differently";
     Claim.ChangesExactly c = (Claim.ChangesExactly) claim;
     return "from version "
         + c.from()

@@ -417,6 +417,38 @@ class InstalledTest {
             "UNFAITHFUL",
             "UNJUDGED",
             "DROPPED",
+            "\"rebased\":[{",
+            "\"underStrictRule\":{",
+            "\"unfaithful\":0",
             "\"dropped\":\"7\"")) assertTrue(stopped.contains(part), stopped);
+    // Nobody can take the claim about call 4 for one about its record, which says -1.
+    String proof = mixed + ".gate.adce";
+    assertTrue(expect(4, "check", proof).contains("FOLLOWS BY A RULE WITHOUT PROOF"));
+    String checked = run("check", proof, "--old", old, "--new", next);
+    assertTrue(checked.contains("on the calls [4] what was recorded"), checked);
+    Files.writeString(
+        input,
+        """
+        {"recording":"mixed.adbg","old":["old"],"new":["old"],"output":"strict.adce",
+         "strictRecording":true}
+        """);
+    String strict = expect(4, "gate", "--input", input.toString());
+    assertTrue(strict.contains("\"unfaithful\":1"), strict);
+    assertTrue(strict.contains("\"rebased\":[]"), strict);
+    String text =
+        expect(
+            4,
+            "gate",
+            mixed,
+            "--old",
+            old,
+            "--new",
+            old,
+            "--output",
+            dir.resolve("text.adce").toString());
+    assertTrue(text.contains("Under the strict rule  STOP  1 calls UNFAITHFUL"), text);
+    assertTrue(text.contains("Re-based 1 of 5 calls of Batch#process"), text);
+    assertTrue(text.contains("#4 differs first at outcome/return  recorded -1, replayed 4"), text);
+    expect(2, "gate", mixed, "--old", old, "--new", old, "--generate", "1", "--strict-recording");
   }
 }

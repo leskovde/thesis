@@ -72,6 +72,14 @@ public final class Checker {
     if (!problems.isEmpty())
       return new Ruling(claim, Status.REJECTED, "; the trials are not credible");
     if (bare(claim) instanceof Claim.Refutes refutes) return refutation(claim, refutes, trials);
+    if (bare(claim) instanceof Claim.ChangesRebased) {
+      try {
+        new Rules(evidence.calls(), trials).check(claim);
+        return new Ruling(claim, Status.WITHOUT_PROOF, "");
+      } catch (Unsupported reason) {
+        return new Ruling(claim, Status.REJECTED, "; " + reason.getMessage());
+      }
+    }
     try {
       new Rules(evidence.calls(), trials.stream().filter(Seen::strict).toList()).check(claim);
       return new Ruling(

@@ -55,6 +55,10 @@ It returns 3 for unexplained changes. Exit 4 takes precedence for unknown or unf
 no answer from a requested condition, dropped calls, failed probes, incomplete sessions or
 no matching calls. Drop counts cover selected methods and any unattributed losses in the footer.
 
+Every call that the old version does not reproduce is unfaithful. Only the
+[gate](../gate/README.md#calls-that-the-old-version-does-not-repeat) may ask `FixCheck` to compare such a
+call from what two replays of the old version show.
+
 ## Evidence
 
 The existing ADCE writer stores the selected records and two strict trials for each comparable

@@ -11,6 +11,7 @@ import cz.cuni.mff.d3s.autodebugger.replay.JavaCondition;
 import cz.cuni.mff.d3s.autodebugger.replay.JavaProperty;
 import cz.cuni.mff.d3s.autodebugger.replay.Replayer;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
+import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent.ImmutableOrder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,7 @@ final class Workers implements AutoCloseable {
   static final String FIXED = "the fixed class path";
 
   private final List<Replayer> all = new ArrayList<>();
+  private final Optional<ImmutableOrder> order;
   private final IsolatedRerun runtime;
 
   Workers(
@@ -35,8 +37,10 @@ final class Workers implements AutoCloseable {
       Judging judging,
       String version,
       Set<MethodRef> observed,
+      Optional<ImmutableOrder> order,
       @Nullable JavaCondition condition)
       throws IOException {
+    this.order = order;
     List<Path> program = Main.Execution.files(options.path);
     if (program.isEmpty())
       throw new IllegalArgumentException("Give the trusted program with --classpath");
@@ -65,7 +69,13 @@ final class Workers implements AutoCloseable {
   /** The condition is compiled from the reader's own file, never from what the evidence says. */
   Workers(Main.Execution options, Judging judging, Evidence evidence, @Nullable Path condition)
       throws IOException {
-    this(options, judging, only(evidence), Set.of(), compile(options, evidence, condition));
+    this(
+        options,
+        judging,
+        only(evidence),
+        Set.of(),
+        evidence.order(),
+        compile(options, evidence, condition));
   }
 
   private static String only(Evidence evidence) {
@@ -88,7 +98,7 @@ final class Workers implements AutoCloseable {
 
   private Replayer start(Main.Execution options, List<Path> path, Set<MethodRef> observed)
       throws IOException {
-    Replayer worker = options.worker(path, observed);
+    Replayer worker = options.worker(path, observed, order);
     all.add(worker);
     return worker;
   }

@@ -34,6 +34,7 @@ with a deliberately hostile error message. Expand the recording counts to see it
   per line for replay and one document for calls, show or explain. Longs are decimal strings.
 - `gate TRACE --old CP --new CP` checks contracts and an optional permission. See the
   [gate instructions](../gate/README.md) for signatures, evidence and limits. Exit 4 means STOP.
+  `--strict-recording` also stops on calls that the old version only repeats, but not as recorded.
 - `fixcheck TRACE --old CP --new CP` compares both versions under strict replay. Optional
   `--method Class#method`, `--condition Class#method`, `--output FILE` and `--json` are described
   in [fixcheck](../fixcheck/README.md). Use `check FILE --old CP --new CP` to rerun the evidence.

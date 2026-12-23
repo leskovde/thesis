@@ -4,6 +4,7 @@ import static cz.cuni.mff.d3s.autodebugger.gate.Decision.Answer.*;
 
 import cz.cuni.mff.d3s.autodebugger.fixcheck.Condition.Result;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.FixReport;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.Rebased;
 import cz.cuni.mff.d3s.autodebugger.gate.Decision.Answer;
 import cz.cuni.mff.d3s.autodebugger.replay.JavaProperty;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
@@ -110,6 +111,33 @@ public final class Policy {
       changed = List.copyOf(changed);
       entered = List.copyOf(entered);
       shortfalls = List.copyOf(shortfalls);
+    }
+
+    /** The same findings if the old version had to show the recorded behaviour of every call. */
+    Facts strict(List<Rebased> rebased) {
+      Map<Long, String> paths = new HashMap<>();
+      rebased.forEach(r -> paths.put(r.call().id(), r.path()));
+      return new Facts(
+          rows.stream()
+              .map(
+                  r ->
+                      paths.containsKey(r.id())
+                          ? new Row(
+                              r.id(),
+                              r.key(),
+                              FixReport.Status.UNFAITHFUL,
+                              "Old version differs from recording at " + paths.get(r.id()),
+                              Optional.empty(),
+                              List.of())
+                          : r)
+              .toList(),
+          dropped,
+          problems,
+          tests,
+          ratchet,
+          changed,
+          entered,
+          shortfalls);
     }
 
     Decision.Report model(Binding binding) {

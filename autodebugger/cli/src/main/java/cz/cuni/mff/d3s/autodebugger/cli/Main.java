@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.cli;
 
 import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.experiment.*;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.*;
@@ -94,10 +95,12 @@ public final class Main {
     }
 
     /** The recording is always of the program with {@link #path}. */
-    Replayer worker(List<Path> path, Set<MethodRef> observed) throws IOException {
+    Replayer worker(
+        List<Path> path, Set<MethodRef> observed, Optional<TraceEvent.ImmutableOrder> order)
+        throws IOException {
       var boundary = new HashSet<>(observed);
       boundary.addAll(methods());
-      return new Replayer(path, boundary, Duration.ofSeconds(10), files());
+      return new Replayer(path, boundary, Duration.ofSeconds(10), files(), Set.of(), order);
     }
 
     private Set<MethodRef> methods() {
@@ -386,9 +389,8 @@ public final class Main {
       for (var call : evidence.calls()) call.interactions().forEach(i -> observed.add(i.method()));
       // The calls were recorded in the old version.
       var recorded = Execution.files(oldPath);
-      var limit = Duration.ofSeconds(15);
-      try (var old = new Replayer(recorded, observed, limit, recorded);
-          var next = new Replayer(Execution.files(newPath), observed, limit, recorded)) {
+      try (var old = rerun(recorded, observed, recorded, evidence);
+          var next = rerun(Execution.files(newPath), observed, recorded, evidence)) {
         report = Checker.check(evidence, new IsolatedRerun(Map.of("old", old, "new", next)));
       }
     } else if (!options.path.isEmpty())
@@ -397,6 +399,12 @@ public final class Main {
       }
     report.toString().lines().forEach(line -> System.out.println(safe(line)));
     return report.allAccepted() || report.allConfirmed() ? 0 : 4;
+  }
+
+  private static Replayer rerun(
+      List<Path> path, Set<MethodRef> observed, List<Path> recorded, Evidence evidence) {
+    return new Replayer(
+        path, observed, Duration.ofSeconds(15), recorded, Set.of(), evidence.order());
   }
 
   @Command(

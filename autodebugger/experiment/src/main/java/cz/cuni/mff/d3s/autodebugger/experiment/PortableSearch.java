@@ -100,7 +100,8 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
     }
     ContrastSearch.Result result =
         ContrastSearch.find(source, recording, judgement, replay, limits);
-    return new PortableSearch(result, evidence(version, source, byId, rule, limits, result));
+    return new PortableSearch(
+        result, evidence(version, source, byId, rule, replay, limits, result));
   }
 
   private static Evidence evidence(
@@ -108,6 +109,7 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
       CallRecord source,
       Map<Long, CallRecord> byId,
       Rule rule,
+      IsolatedReplay replay,
       Limits limits,
       ContrastSearch.Result result) {
     List<CallRecord> calls = new ArrayList<>(List.of(source));
@@ -129,7 +131,14 @@ public record PortableSearch(ContrastSearch.Result result, Evidence evidence) {
                 limits.seed(),
                 result.stop(),
                 result.donors());
-    return new Evidence(List.of(version), calls, rule, trials, claims(source, byId, result), notes);
+    return new Evidence(
+        List.of(version),
+        replay.worker().immutableOrder(),
+        calls,
+        rule,
+        trials,
+        claims(source, byId, result),
+        notes);
   }
 
   private static Trial trial(long call, ContrastSearch.Trial trial) {

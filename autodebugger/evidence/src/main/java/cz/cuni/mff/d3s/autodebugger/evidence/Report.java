@@ -26,7 +26,10 @@ public record Report(boolean rerun, String judgement, List<String> problems, Lis
     WITH_GAPS,
     /** Follows only if replays may skip or reorder crossings. No proof covers this. */
     RELAXED_ONLY,
-    /** Everything it needs was run again and agrees, but the rule is not in the proven model. */
+    /**
+     * It follows from the trials, but by a rule that is not in the proven model. Only after a rerun
+     * it is confirmed.
+     */
     WITHOUT_PROOF,
     REJECTED
   }
@@ -77,7 +80,10 @@ public record Report(boolean rerun, String judgement, List<String> problems, Lis
           case ACCEPTED -> "ACCEPTED";
           case WITH_GAPS -> "ACCEPTED WITH UNTOUCHED GAPS";
           case RELAXED_ONLY -> "ACCEPTED ONLY UNDER RELAXED CROSSINGS, WITHOUT PROOF";
-          case WITHOUT_PROOF -> "CONFIRMED BY RUNNING IT AGAIN, BY A RULE WITHOUT PROOF";
+          case WITHOUT_PROOF ->
+              rerun
+                  ? "CONFIRMED BY RUNNING IT AGAIN, BY A RULE WITHOUT PROOF"
+                  : "FOLLOWS BY A RULE WITHOUT PROOF";
           case REJECTED -> "REJECTED";
         };
     if (!rerun && ruling.status() != Status.REJECTED) status += " IF THE TESTIMONY IS TRUE";

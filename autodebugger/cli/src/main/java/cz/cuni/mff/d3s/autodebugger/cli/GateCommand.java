@@ -88,6 +88,11 @@ final class GateCommand implements Callable<Integer> {
       description = "Keep generated inputs that throw on the old version")
   boolean includeThrows;
 
+  @Option(
+      names = "--strict-recording",
+      description = "Stop on every call that the old version does not do again as recorded")
+  boolean strictRecording;
+
   @Option(names = "--json")
   boolean json;
 
@@ -96,6 +101,7 @@ final class GateCommand implements Callable<Integer> {
     Path request = input;
     if (request != null) {
       if (includeThrows
+          || strictRecording
           || generate != null
           || seed != null
           || !trace.toString().isEmpty()
@@ -114,6 +120,8 @@ final class GateCommand implements Callable<Integer> {
     }
     if (trace.toString().isEmpty() || oldPath.isEmpty() || newPath.isEmpty())
       throw new IllegalArgumentException("Gate needs a recording, old and new paths");
+    if (strictRecording && generate != null)
+      throw new IllegalArgumentException("Generated calls are always strict");
     if (includeThrows && generate == null)
       throw new IllegalArgumentException("--include-throws needs --generate");
     if (seed != null && generate == null)
@@ -167,7 +175,7 @@ final class GateCommand implements Callable<Integer> {
     var policy =
         new Contracts(
             rules.contracts(before), proposed.contracts(after), rules.permissions(grants));
-    var gate = new Gate(old, next, extra, Duration.ofSeconds(30));
+    var gate = new Gate(old, next, extra, Duration.ofSeconds(30), strictRecording);
     Calls calls = Calls.from(trace, recording);
     Integer limit = generate;
     if (limit != null) {
@@ -261,10 +269,44 @@ final class GateCommand implements Callable<Integer> {
     }
   }
 
+  private static void show(Gate.Baseline baseline) {
+    if (baseline.count() == 0) return;
+    System.out.println(
+        "Under the strict rule  "
+            + baseline.underStrictRule().decision()
+            + "  "
+            + baseline.count()
+            + " calls UNFAITHFUL");
+    for (var method : baseline.rebased()) {
+      var first = method.calls().get(0);
+      System.out.println(
+          Main.safe(
+              "Re-based "
+                  + method.calls().size()
+                  + " of "
+                  + method.compared()
+                  + " calls of "
+                  + method.method()
+                  + ", compared with two equal replays of the old version instead of the recording: "
+                  + method.calls().stream().map(Gate.RebasedCall::id).toList()));
+      System.out.println(
+          Main.safe(
+              "  #"
+                  + first.id()
+                  + " differs first at "
+                  + first.first().path()
+                  + "  recorded "
+                  + first.first().before()
+                  + ", replayed "
+                  + first.first().after()));
+    }
+  }
+
   private static void show(Gate.Report report, Path file) {
     System.out.println(report.verdict().decision() + "  " + report.totals());
     System.out.println(report.binding());
     System.out.println(report.timingsNanos());
+    show(report.baseline());
     for (var use : report.permissionUse()) {
       if (use.unchanged() > 0)
         System.out.println(

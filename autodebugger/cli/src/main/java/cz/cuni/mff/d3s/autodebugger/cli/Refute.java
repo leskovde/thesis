@@ -105,10 +105,15 @@ final class Refute implements Callable<Integer> {
       Cohort cohort = Cohort.of(program, recorded);
       var limits = new Refuter.Limits(replays, Refuter.Limits.DEFAULT.perSource(), seed);
       result = Refuter.refute(program, cohort, untrusted, limits);
-      if (heldOut != null)
-        score =
-            Optional.of(
-                HeldOut.open(heldOut, trace).score(program, cohort, List.of(untrusted)).get(0));
+      if (heldOut != null) {
+        HeldOut other = HeldOut.open(heldOut, trace);
+        // Another recording comes from another JVM, which iterates Set.of in its own order.
+        try (Workers own = workers(new Session(heldOut), compiled)) {
+          var judge = new Program(Workers.PROGRAM, own.rule(), own.runtime());
+          var asked = own.runtime().conditionWorker().orElseThrow();
+          score = Optional.of(other.score(judge, cohort, List.of(asked)).get(0));
+        }
+      }
       if (result.counterexample().isPresent()) {
         var evidence = result.counterexample().get().evidence(program, untrusted);
         EvidenceWriter.write(file, evidence);
@@ -123,7 +128,8 @@ final class Refute implements Callable<Integer> {
   }
 
   private Workers workers(Session session, JavaCondition compiled) throws IOException {
-    return new Workers(options, judging, Workers.PROGRAM, session.crossings(), compiled);
+    return new Workers(
+        options, judging, Workers.PROGRAM, session.crossings(), session.immutableOrder(), compiled);
   }
 
   private MethodRef investigated(Session session) {

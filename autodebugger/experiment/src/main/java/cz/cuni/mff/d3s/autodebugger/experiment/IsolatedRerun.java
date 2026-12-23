@@ -164,7 +164,9 @@ public record IsolatedRerun(
     if (evidence.versions().size() != 1) throw new IOException("expected one program version");
     List<Path> program = Stream.of(args[1].split(File.pathSeparator, -1)).map(Path::of).toList();
     Report report;
-    try (Replayer worker = new Replayer(program, Set.of(), Duration.ofSeconds(15), program)) {
+    try (Replayer worker =
+        new Replayer(
+            program, Set.of(), Duration.ofSeconds(15), program, Set.of(), evidence.order())) {
       report =
           Checker.check(evidence, new IsolatedRerun(Map.of(evidence.versions().get(0), worker)));
     }

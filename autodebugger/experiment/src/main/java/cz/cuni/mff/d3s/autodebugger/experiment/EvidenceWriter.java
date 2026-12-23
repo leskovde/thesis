@@ -18,10 +18,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.zip.CRC32C;
 import java.util.zip.CheckedOutputStream;
 
-/** Writes ADCE version 4. The checker has its own reader and does not depend on this class. */
+/** Writes ADCE version 5. The checker has its own reader and does not depend on this class. */
 public final class EvidenceWriter {
   private interface Item<T> {
     void write(T item) throws IOException;
@@ -56,11 +57,20 @@ public final class EvidenceWriter {
 
   private void evidence(Evidence evidence) throws IOException {
     list(evidence.versions(), this::text);
+    order(evidence.order());
     list(evidence.calls(), this::call);
     rule(evidence.rule());
     list(evidence.trials(), this::trial);
     list(evidence.claims(), this::claim);
     text(evidence.notes());
+  }
+
+  private void order(Optional<TraceEvent.ImmutableOrder> order) throws IOException {
+    out.writeByte(order.isPresent() ? 1 : 0);
+    if (order.isPresent()) {
+      out.writeLong(order.get().salt());
+      out.writeBoolean(order.get().isReversed());
+    }
   }
 
   private void call(CallRecord call) throws IOException {
@@ -122,6 +132,12 @@ public final class EvidenceWriter {
       text(c.condition().method().descriptor());
       text(c.condition().sha256());
       out.writeBoolean(c.holds());
+    } else if (claim instanceof Claim.ChangesRebased c) {
+      out.writeByte(7);
+      out.writeInt(c.from());
+      out.writeInt(c.to());
+      list(c.calls(), out::writeLong);
+      list(c.changed(), out::writeLong);
     }
   }
 

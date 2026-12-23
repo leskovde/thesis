@@ -79,7 +79,7 @@ class AttackTest {
   }
 
   private static Evidence with(Evidence e, List<Trial> trials, List<Claim> claims) {
-    return new Evidence(e.versions(), e.calls(), e.rule(), trials, claims, e.notes());
+    return new Evidence(e.versions(), e.order(), e.calls(), e.rule(), trials, claims, e.notes());
   }
 
   private static Evidence with(Evidence e, int at, Trial trial) {
@@ -300,7 +300,7 @@ class AttackTest {
       Trial.Observed gapped = new Trial.Observed(seen.outcome(), gapped(seen.after()));
       trials.add(trial(t, gapped(t.state()), gapped, t.stated()));
     }
-    return new Evidence(e.versions(), calls, e.rule(), trials, claims, e.notes());
+    return new Evidence(e.versions(), e.order(), calls, e.rule(), trials, claims, e.notes());
   }
 
   private static CallRecord gapped(CallRecord c) {
