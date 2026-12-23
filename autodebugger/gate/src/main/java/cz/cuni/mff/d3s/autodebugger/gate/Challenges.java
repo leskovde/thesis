@@ -19,6 +19,7 @@ final class Challenges {
   private int unchanged;
   private long mutationNanos;
   private OptionalLong example = OptionalLong.empty();
+  private Optional<String> silence = Optional.empty();
   private int observed, rejected, mutations, rejectedMutations, outside, escaped, unanswered;
 
   Challenges(
@@ -65,7 +66,7 @@ final class Challenges {
               ? result
               : evaluate(original, original);
       if (baseline.answer() == DOES_NOT_HOLD) rejected++;
-      if (baseline.answer() == NO_ANSWER) unanswered++;
+      if (baseline.answer() == NO_ANSWER) silent(baseline);
       if (observed <= 3) {
         long start = System.nanoTime();
         Mutations.behaviours(next)
@@ -81,13 +82,18 @@ final class Challenges {
                   } else {
                     mutations++;
                     if (changed.answer() == DOES_NOT_HOLD) rejectedMutations++;
-                    if (changed.answer() == NO_ANSWER) unanswered++;
+                    if (changed.answer() == NO_ANSWER) silent(changed);
                   }
                 });
         mutationNanos += System.nanoTime() - start;
       }
     }
     return new Reading(predicate, result);
+  }
+
+  private void silent(Condition.Result result) {
+    unanswered++;
+    if (silence.isEmpty()) silence = Optional.of(result.reason());
   }
 
   private Condition.Result evaluate(CallRecord original, CallRecord next) {
@@ -113,6 +119,7 @@ final class Challenges {
         outside,
         escaped,
         unanswered,
+        silence,
         added);
   }
 }

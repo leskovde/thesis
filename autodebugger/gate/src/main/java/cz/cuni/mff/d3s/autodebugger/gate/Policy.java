@@ -64,6 +64,7 @@ public final class Policy {
     }
   }
 
+  /** Silence says why the predicate first gave no answer. It has no part in the decision. */
   public record Tests(
       MethodRef target,
       Role role,
@@ -76,6 +77,7 @@ public final class Policy {
       int outside,
       int escaped,
       int unanswered,
+      Optional<String> silence,
       boolean added) {
     Answer teeth() {
       if (escaped > 0) return NO;
