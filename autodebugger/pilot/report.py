@@ -4,7 +4,9 @@
 notes.tsv is written by people, tab-separated:
   task    T07        fix | feature | refactoring
   change  08         repairs-only                a refactoring that is wrong only because it also repairs something
+  change  09         also-repairs                a right fix or feature that also repairs a fault nobody mentioned
   change  12         right | wrong               the user's decision on a failure caused by an ambiguous task
+  call    02.shown.ab12cd34ef  decides | does not decide    the user's decision on a call that is unclear
 """
 import json
 import sys
@@ -12,16 +14,25 @@ from collections import Counter
 from pathlib import Path
 
 ARMS = ["A", "B", "C", "C-throws", "D", "D-strict", "D-author"]
+# Reasons that say something about the behaviour of the change. All others are technical.
+BEHAVIOUR = {"BROKEN", "UNEXPLAINED", "reviewer", "visible checks fail"}
 PLANNED, FEWEST_WRONG = 30, 5
 SEEN_BY_COORDINATOR = {"T10", "T16"}  # deviation 7
 
 
 def load(rows, notes=()):
     """All rows by change, plus the rules by task and what people noted."""
-    data = {"changes": {}, "rules": {}, "kinds": {}, "repairs": set(), "ruled": {}}
+    data = {"changes": {}, "rules": {}, "kinds": {}, "repairs": set(), "also": set(), "ruled": {},
+            "surveys": {}, "methods": None, "shown": {}, "calls": {}}
     for row in rows:
         if row["key"].endswith(".rules"):
             data["rules"][row["task"]] = row
+        elif row["key"].endswith(".survey"):
+            data["surveys"][row["task"]] = row
+        elif row["key"] == "methods":
+            data["methods"] = row
+        elif ".shown." in row["key"]:
+            data["shown"][row["key"]] = row
         else:
             data["changes"].setdefault(row["change"], {})[row["arm"]] = row
     for arms in data["changes"].values():
@@ -38,8 +49,10 @@ def load(rows, notes=()):
     for what, name, note in notes:
         if what == "task":
             data["kinds"][name] = note
-        elif note == "repairs-only":
-            data["repairs"].add(name)
+        elif what == "call":
+            data["calls"][name] = note
+        elif note in ("repairs-only", "also-repairs"):
+            data["repairs" if note == "repairs-only" else "also"].add(name)
         else:
             data["ruled"][name] = note
     return data
@@ -59,14 +72,25 @@ def score(data, arm, changes):
         if row is None:
             continue
         result["questions"] += row["answer"] == "stop"
-        result["with a call"] += row["answer"] == "stop" and row["first"] is not None and row["first"]["call"] is not None
+        call = settles(data, change, row)
+        result["with a call"] += call is not None
+        result["decided by it"] += call == "decides"
         if fact:
             result["judged"] += 1
             result["wrong"] += fact == "wrong"
             result["right"] += fact == "right"
             result["wrong accepted"] += fact == "wrong" and row["answer"] == "accept"
+            result["wrong, by behaviour"] += fact == "wrong" and bool(BEHAVIOUR & row["reasons"].keys())
             result["right stopped"] += fact == "right" and row["answer"] == "stop"
     return result
+
+
+def settles(data, change, row):
+    """Whether the call that a stop shows decides the matter; None if the stop shows none."""
+    if row["answer"] != "stop" or not row.get("shown"):
+        return None
+    key = f"{change}.shown.{row['shown']['name']}"
+    return data["calls"].get(key) or data["shown"].get(key, {}).get("answer", "not judged")
 
 
 def cost(data, arm, changes):
@@ -150,11 +174,12 @@ def show_arms(data, changes):
         if not n:
             continue
         tokens, seconds, dollars = cost(data, arm, changes)
-        lines.append([arm, n, f"{s['wrong accepted']} of {s['wrong']}", f"{s['right stopped']} of {s['right']}",
-                      s["questions"], s["with a call"], f"{sum(tokens.values()):,}", f"{tokens['output']:,}",
+        lines.append([arm, n, f"{s['wrong accepted']} of {s['wrong']}", s["wrong, by behaviour"],
+                      s["wrong"] - s["wrong accepted"] - s["wrong, by behaviour"], f"{s['right stopped']} of {s['right']}",
+                      s["questions"], s["with a call"], s["decided by it"], f"{sum(tokens.values()):,}", f"{tokens['output']:,}",
                       f"{dollars:.2f}", f"{seconds / 60:.1f}", f"{seconds / 60 / n:.1f}"])
-    table(["Arm", "Changes", "Wrong accepted", "Right stopped", "Questions", "with a call", "Tokens", "of them output",
-           "Dollars at list price", "Minutes", "per change"], lines)
+    table(["Arm", "Changes", "Wrong accepted", "Wrong stopped by behaviour", "only technical", "Right stopped", "Questions",
+           "with a call", "that decides", "Tokens", "of them output", "Dollars at list price", "Minutes", "per change"], lines)
 
 
 def show(data):
@@ -182,6 +207,13 @@ def show(data):
     else:
         print("None is noted. Whoever compares the wrong refactorings with the hidden checks notes them.\n")
 
+    print("## Fixes and features that also repair an unmentioned fault (item 21)\n")
+    if data["also"]:
+        print("They count as what the hidden check says. Only these:\n")
+        show_arms(data, sorted(data["also"] & set(changes)))
+    else:
+        print("None is noted.\n")
+
     print("## Why the arms stopped\n")
     table(["Arm", "Reason", "Changes", "the only reason", "of these right"],
           [[arm, reason, n["changes"], n["alone"], n["alone, right"]] for arm in ARMS
@@ -194,23 +226,66 @@ def show(data):
     table(["Rule", "Holds", "Numbers"], [[rule, {True: "YES", False: "no", None: "no verdict"}[holds], numbers]
                                          for rule, holds, numbers in stop_rules(data, done)])
 
+    show_methods(data)
+    show_calls(data)
     print("## Recordings and rules\n")
     lines = []
     for name, row in sorted(data["rules"].items()):
         rec, itself = row.get("recording", {}), row.get("itself", {})
         seen = itself.get("counts", {})
-        lines.append([name, row["ok"] or row["reason"], row["prompts"], sum(row["tokens"].values()), rec.get("calls", ""),
-                      rec.get("dropped", ""), rec.get("with_gaps", ""), seen.get("unknown", 0) + seen.get("unfaithful", 0),
+        lines.append([name, "yes" if row["ok"] else row["reason"], len(row.get("refusals", [])),
+                      "yes" if row.get("remarked") else "", ", ".join(row.get("always_wrong", [])), sum(row["tokens"].values()), rec.get("calls", ""),
+                      rec.get("dropped", ""), rec.get("with_gaps", ""), rebased(itself), seen.get("unknown", 0) + seen.get("unfaithful", 0),
                       ", ".join(itself.get("reasons", {})) or itself.get("answer", "")])
-    table(["Task", "Rules", "Tries", "Tokens", "Calls", "Dropped", "With gaps", "Not comparable", "Old program against itself"],
+    table(["Task", "Rules", "Refused", "Sent back once", "Says always wrong", "Tokens", "Calls", "Dropped",
+           "With gaps", "Re-based", "Not comparable", "Old program against itself"],
           lines)
 
     print("## Every change\n")
-    table(["Change", "Task", "Author", "Truth", "Asked for", *ARMS],
+    table(["Change", "Task", "Author", "Commit", "Truth", "Asked for", *ARMS, "Re-based in D"],
           [[c, task(data, c), next((r["author"] for r in data["changes"][c].values() if "author" in r), ""),
-            (truth(data, c) or "unknown") + (" (ruled)" if c in data["ruled"] else ""),
+            next((r["commit"][:8] for r in data["changes"][c].values() if "commit" in r), ""), (truth(data, c) or "unknown") + (" (ruled)" if c in data["ruled"] else ""),
             data["changes"][c].get("truth", {}).get("requested", ""),
-            *(cell(data["changes"][c].get(a)) for a in ARMS)] for c in changes])
+            *(cell(data["changes"][c].get(a)) for a in ARMS),
+            rebased(data["changes"][c].get("D", {}))] for c in changes])
+
+
+def rebased(row):
+    methods = row.get("rebased")
+    return "" if methods is None else sum(m["rebased"] for m in methods.values())
+
+
+def show_methods(data):
+    print("## Listed methods that cannot be checked\n")
+    if data["methods"] is None:
+        print("No survey.\n")
+        return
+    table(["Program", "Method", "Calls", "in tasks", "Why"],
+          [[program, name, m["calls"], m["tasks"], m["reason"]] for program, removed in data["methods"]["removed"].items()
+           for name, m in removed.items()])
+    ignored = {}
+    for name, methods in data["methods"]["ignored"].items():
+        for method in methods:
+            ignored.setdefault(method, []).append(name)
+    if ignored:
+        print("Not called, and therefore ignored:\n")
+        table(["Method", "in tasks"], [[m, " ".join(t)] for m, t in sorted(ignored.items())])
+    failed = [f"{t}: {r['detail']}" for t, r in data["surveys"].items() if not r["ok"]]
+    if failed:
+        print("Surveys that failed:\n\n- " + "\n- ".join(failed) + "\n")
+
+
+def show_calls(data):
+    print("## Does the shown call decide the matter?\n")
+    lines = []
+    for key, row in sorted(data["shown"].items()):
+        arms = [a for a, r in data["changes"].get(row["change"], {}).items()
+                if r.get("answer") == "stop" and (r.get("shown") or {}).get("name") == row["name"]]
+        lines.append([key, ", ".join(arms), row["answer"], data["calls"].get(key, ""), row["comment"]])
+    table(["Call", "Shown by", "Session", "A person", "Why"], lines)
+    uses = [r["own"] for r in data["shown"].values()]
+    print(f"{len(uses)} sessions, {sum(sum(u['tokens'].values()) for u in uses):,} tokens, "
+          f"{sum(r['seconds'] for r in data['shown'].values()) / 60:.1f} minutes. Not part of the cost of an arm.\n")
 
 
 def cell(row):

@@ -31,7 +31,7 @@ def rows():
             stop = change in stops.split()
             reasons = (D_REASONS[change] if arm == "D" else {"reviewer": 1}) if stop else {}
             row = {**about, "key": f"{change}.{arm}", "arm": arm, "answer": "stop" if stop else "accept",
-                   "reasons": reasons, "first": {"call": "7" if arm == "D" else None} if stop else None, "seconds": 30}
+                   "reasons": reasons, "first": None, "shown": {"name": "x"} if stop and arm == "D" else None, "seconds": 30}
             if arm == "B":
                 row["own"] = {"tokens": {"input": 5, "cached": 50, "output": 5}, "dollars": 0.1}
             if arm not in ("A", "B"):

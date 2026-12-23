@@ -40,7 +40,8 @@ public static boolean name(Object[] before, Object result, Throwable thrown, Obj
 - `thrown` is what it threw, or null.
 - `after` holds the same objects as `before`, as they were after the call.
 
-Return true if the call is right, false if it is wrong.
+Return true if the call is right, false if it is wrong. Demand only what the task asks for. The tool compares everything
+else with the old program by itself.
 
 ## Permissions: what may change
 
@@ -82,17 +83,22 @@ cannot be named on its own; then name the object that holds it.
 4. If nothing observable may change, write no permission. The tool then demands equal behaviour on all kept
    calls. A contract is not needed for that.
 5. A rule that throws, takes longer than some seconds or reads a part of an object that could not be kept (an open
-   file, a thread) gives no answer. No answer stops the program. Check types with `instanceof`, and think of
-   calls that end with an exception.
+   file, a thread) gives no answer. No answer stops the program. Check types with `instanceof`; `result`
+   and `thrown` can be null.
 6. A rule has to be able to say no. The tool alters kept results a little and stops if a new contract accepts all of
    them, or if a permission accepts everything within its places.
 7. A contract or permission for a method that was never called stops the program.
-8. Work out expected values in the rules from the inputs and the text of the task. A rule that asks the program
+8. Work out expected values in the rules from the inputs, the text of the task and the README. A rule that asks the program
    for the right answer agrees with any fault in it.
-9. A call is judged alone. You see the state before and after this call, not the calls before it.
-10. Rules keep nothing in static fields but constants: numbers, strings, enums, and `List.of(...)` or records of these.
+9. **A contract judges the call that it is given.** It must not run the program on inputs of its own, for example create
+   a service and call it. Such a rule says the same about every call. Reading values of the given objects is fine.
+10. A call is judged alone. You see the state before and after this call, not the calls before it.
+11. Rules keep nothing in static fields but constants: numbers, strings, enums, and `List.of(...)` or records of these.
    A rule that reads any other static field, for example an array or a map, gives no answer. The same holds for
    the clock, random numbers and files.
+12. Rules cannot cover what no kept call shows. Leave it out.
+
+OPEN PLACE: what happens when a class has other private fields in the new program, or state has moved to another class.
 
 ## Methods
 
@@ -106,46 +112,46 @@ threads, open files or sockets usually cannot be run again, and that stops every
 
 ## An example
 
-A chess club has `club.Roster#badge(Member)`, which returns a `Badge(String text, String color)`. The task: "Honorary
-members should get a gold badge. They get the blue one of ordinary members now."
+A bus company has `bus.Fleet#sign(Bus)`, which returns a `Sign(String text, String color)`. The task: "Electric buses
+should get a green sign. They get the white one of ordinary buses now."
 
 ```java
 package rules;
 
-import club.Badge;
-import club.Member;
+import bus.Sign;
+import bus.Bus;
 
-public final class Badges {
-  private Badges() {}
+public final class Signs {
+  private Signs() {}
 
-  /** Contract: honorary members get gold. */
-  public static boolean gold(Object[] before, Object result, Throwable thrown, Object[] after) {
-    return !((Member) before[1]).honorary() || result instanceof Badge b && b.color().equals("GOLD");
+  /** Contract: electric buses get green. */
+  public static boolean green(Object[] before, Object result, Throwable thrown, Object[] after) {
+    return !((Bus) before[1]).electric() || result instanceof Sign b && b.color().equals("GREEN");
   }
 
-  /** Permission: only for honorary members, and only from blue to gold. */
-  public static boolean blueToGold(
+  /** Permission: only for electric buses, and only from white to green. */
+  public static boolean whiteToGreen(
       Object[] before, Object oldResult, Throwable oldThrown, Object[] oldAfter,
       Object result, Throwable thrown, Object[] after) {
-    return ((Member) before[1]).honorary()
-        && oldResult instanceof Badge old && old.color().equals("BLUE")
-        && result instanceof Badge b && b.color().equals("GOLD");
+    return ((Bus) before[1]).electric()
+        && oldResult instanceof Sign old && old.color().equals("WHITE")
+        && result instanceof Sign b && b.color().equals("GREEN");
   }
 }
 ```
 
 ```json
 {
-  "methods": ["club.Roster#badge"],
-  "contracts": ["club.Roster#badge=rules.Badges#gold"],
+  "methods": ["bus.Fleet#sign"],
+  "contracts": ["bus.Fleet#sign=rules.Signs#green"],
   "permissions": [
-    {"method": "club.Roster#badge", "relation": "rules.Badges#blueToGold", "allow": ["outcome/return.color"]}
+    {"method": "bus.Fleet#sign", "relation": "rules.Signs#whiteToGreen", "allow": ["outcome/return.color"]}
   ]
 }
 ```
 
-Without the contract, a program that still hands out blue badges would pass. Without the permission, the repaired
-program would be stopped. The text of the badge is not in `allow`, so the tool stops a program that changes it.
+Without the contract, a program that still gives electric buses white signs would pass. Without the permission, the repaired
+program would be stopped. The text of the sign is not in `allow`, so the tool stops a program that changes it.
 
 ## What to hand in
 
@@ -154,7 +160,7 @@ Put these files into the directory `@RULES@`, which is outside the repository:
 - one or more `.java` files in the package `rules`, with public classes and public static methods. They are compiled for
   Java 21 against the classes of the old program, without other libraries.
 - `rules.json` as in the example. All three lists have to be there and may be empty. `methods` lists only the methods
-  you add. For an overloaded method write the descriptor too: `club.Roster#badge(Lclub/Member;)Lclub/Badge;`.
+  you add. For an overloaded method write the descriptor too: `bus.Fleet#sign(Lbus/Bus;)Lbus/Sign;`.
 
 You may build and run the program, and compile your rules against it to see that they are valid Java.
 

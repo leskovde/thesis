@@ -12,7 +12,10 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from call_text import call_text
 
 HERE = Path(__file__).resolve().parent
 JAVA_HOME = Path.home() / ".jenv/versions/21.0.2"
@@ -52,8 +55,9 @@ def fresh(directory):
 
 
 def frozen_files(study):
-    """Everything that decides what an arm answers, by name."""
-    files = {f"scripts/{f.name}": f for f in sorted(HERE.iterdir()) if f.is_file()}
+    """Everything that decides what an arm answers, by name. The table of changes is not part of it: each
+    change is bound by its commit."""
+    files = {f"scripts/{f.name}": f for f in sorted(HERE.iterdir()) if f.is_file() and f.name != "changes.tsv"}
     files |= {f"instructions/{f.name}": f for f in sorted((HERE / "instructions").iterdir())}
     for name in ("tool", "inputs"):
         files |= {str(f.relative_to(study)): f for f in sorted((study / name).rglob("*")) if f.is_file()}
@@ -68,11 +72,10 @@ class Study:
         self.check_frozen()
         self.pilot, self.changes_dir = Path(self.freeze["pilot"]), Path(self.freeze["changes"])
         self.apps = json.loads((self.root / "inputs/apps.json").read_text())
-        lines = (self.root / "inputs/changes.tsv").read_text().splitlines()
-        head = lines[0].split("\t")
-        rows = [dict(zip(head, line.split("\t"))) for line in lines[1:]]
+        self.tasks = self.freeze["tasks"]
+        table = self.root / "changes.json"
+        rows = json.loads(table.read_text()) if table.exists() else []
         self.changes = {r["number"]: r for r in rows if r["state"] == "done"}
-        self.not_done = [r for r in rows if r["state"] != "done"]
         for name in ("rows", "s", "locks"):
             (self.root / name).mkdir(exist_ok=True)
 
@@ -82,6 +85,29 @@ class Study:
         different = sorted(n for n in now.keys() | then.keys() if now.get(n) != then.get(n))
         if different:
             sys.exit("changed since the freeze: " + ", ".join(different[:10]))
+
+    def start(self, table, expected):
+        """Takes over the table of changes. Refuses unless all of them exist with the commits of the table."""
+        head, *lines = [line.split("\t") for line in Path(table).read_text().splitlines()]
+        rows = [dict(zip(head, line)) for line in lines]
+        if len({r["number"] for r in rows}) != expected or len(rows) != expected:
+            sys.exit(f"{len(rows)} changes in the table, {expected} expected; the arms run only when all exist")
+        for row in rows:
+            if row["state"] == "done" and not self.submitted(row):
+                sys.exit(f"change {row['number']}: the submission is not the commit in the table")
+        kept = self.root / "changes.json"
+        if kept.exists() and json.loads(kept.read_text()) != rows:
+            sys.exit("the table of changes is not the one that the arms started with")
+        write_json(kept, rows)
+        self.changes = {r["number"]: r for r in rows if r["state"] == "done"}
+
+    def submitted(self, change):
+        repos = list(self.change_dir(change).glob("*/.git"))
+        return len(repos) == 1 and git(repos[0].parent, "rev-parse", "HEAD") == change["head"]
+
+    def methods(self, task):
+        """The listed methods that are recorded for this task; see record.py."""
+        return self.row("methods")["recorded"][task]
 
     def change_dir(self, change):
         return self.changes_dir / f"{change['number']}-{change['task']}-{change['author']}"
@@ -127,6 +153,25 @@ class Study:
                         "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                         "freeze": sha256(self.root / "freeze.json")})
             return self.row(key)
+
+
+def side_by_side(study, jobs):
+    """Two jobs at a time, a line for each row. After an interruption no new job starts; returns False then."""
+    (study.root / "stopped").unlink(missing_ok=True)
+
+    def guarded(job):
+        try:
+            row = job()
+            state = row.get("answer") or ("ok" if row.get("ok", True) else row["reason"])
+            print(row["key"], state, f"{row['seconds']:.0f} s", *row.get("reasons", {}), flush=True)
+            return True
+        except Interrupted as e:
+            (study.root / "stopped").touch()
+            print("interrupted:", e, file=sys.stderr, flush=True)
+            return False
+
+    with ThreadPoolExecutor(2) as pool:
+        return all(list(pool.map(guarded, jobs)))
 
 
 def run(command, minutes=10, **options):
@@ -297,13 +342,15 @@ def gate(study, recording, old, new, rules, out, **options):
         raise GateRefused(f"exit {done.returncode}: {done.stderr.strip()[-2000:]}")
     with gzip.open(out / "answer.json.gz", "wt") as file:
         file.write(done.stdout)
-    return summary(json.loads(done.stdout))
+    response = json.loads(done.stdout)
+    return {**summary(response), "shown": keep_call(response["report"].get("example"), out)}
 
 
 def summary(response):
     """What a row keeps of the answer of the gate. New fields of the gate are picked up here."""
     report = response["report"]
     objections = report["verdict"]["objections"]
+    baseline = report["baseline"]
     counts = {k: int(v) for k, v in report["totals"].items() if k != "tag"}
     counts["calls"] = len(report["facts"]["rows"])
     for method in response.get("generation", {}).get("methods", []):
@@ -312,7 +359,18 @@ def summary(response):
     return {**decision(report["verdict"]), "counts": counts,
             "first": first(objections[0]) if objections else None,
             "gate_seconds": {k: round(int(v) / 1e9, 1) for k, v in report["timingsNanos"].items() if k != "tag"},
-            "strict": strict(response)}
+            "strict": decision(baseline["underStrictRule"]),
+            "rebased": {method_name(m["method"]): {"rebased": len(m["calls"]), "compared": m["compared"]}
+                        for m in baseline["rebased"]}}
+
+
+def keep_call(example, out):
+    """The call that a person would see, as text. Arms that show the same call get the same name."""
+    if not example:
+        return None
+    text = call_text(example)
+    (out / "call.txt").write_text(text)
+    return {"call": example["id"], "file": str(out / "call.txt"), "name": hashlib.sha256(text.encode()).hexdigest()[:10]}
 
 
 def decision(verdict):
@@ -324,12 +382,32 @@ def first(objection):
     return {"reason": objection["reason"], "call": objection.get("call"), "detail": objection["detail"][:1000]}
 
 
-def strict(response):
-    """How D decides without re-based calls (deviation 15); None if this gate cannot say."""
-    verdict = response["report"].get("strictRecording")
-    return decision(verdict) if verdict else None
+def method_name(ref):
+    return f"{ref['className']}#{ref['name']}{ref['descriptor']}"
+
+
+def full_answer(out):
+    """Everything that the gate said in the run that gate() put into this directory."""
+    with gzip.open(out / "answer.json.gz", "rt") as file:
+        return json.load(file)
+
+
+def answered(study, work, prompt):
+    """Asks Opus until <work>/answer.json has the form of an answer, at most three times.
+    Returns the answer, None if there is none, and what it cost."""
+    uses, given = [], None
+    for number in (1, 2, 3):
+        uses.append(ask(study, work, "opus", number, prompt))
+        with contextlib.suppress(OSError, ValueError):
+            given = json.loads((work / "answer.json").read_text())
+        if isinstance(given, dict) and {"answer", "reason"} <= given.keys():
+            break
+        given = None
+        prompt = f"Please write your answer into {work / 'answer.json'}, in the form described."
+    box(study, work, "run", "./gradlew", "--stop")
+    return given, total(uses)
 
 
 def stopped(reason, detail, **more):
     return {"answer": "stop", "reasons": {reason: 1}, "first": {"reason": reason, "call": None, "detail": detail[-2000:]},
-            "counts": {}, **more}
+            "counts": {}, "shown": None, **more}
