@@ -177,3 +177,11 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     - No arm sees the result of another one or of a hidden check. Hidden checks run last.
     - A crash of our own tools counts as a stop of that arm, with the reason "tool failure", and is not repaired
       after the freeze. An interruption from outside (usage limit, machine) is repeated from nothing.
+19. **Item 15 also covers what an unread lambda captured, 2026-12-23**, before any arm ran. In the shop with seed 1,
+    5 of 64 calls replayed as recorded except for values that another thread had changed inside a lambda that the
+    call never used. The checker refuses such a comparison. They are the same kind of disturbed call, so they get
+    the replayed behaviour as the baseline under the same conditions, and are counted with the others.
+    **A limit of re-basing:** the gate cannot tell why a call differs from its recording. If somebody names the
+    wrong old version, or uses a recording of an earlier one, such calls are re-based too, as long as two replays
+    agree. In the pilot the scripts choose the old version. For use outside, a recording has to say which code it
+    was made with.
