@@ -17,7 +17,8 @@ type Compared is Data:
   Different{}
   NotComparable{}
 
-# One recorded call, replayed on the old and the new version.
+# One recorded call, replayed on the old and the new version from the state in
+# which it started. What the recording says about its end does not occur here.
 type Row is Data:
   Row{
     call: Nat,

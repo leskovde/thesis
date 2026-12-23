@@ -111,8 +111,10 @@ class CheckerConformanceTest {
   /** Agreement means little unless both answers are common for every kind of claim. */
   private static void assertBothAnswersAreCommon(Map<String, Integer> counts) {
     for (Class<?> kind : Claim.class.getPermittedSubclasses())
-      // The model has no conditions yet, so the rule for refuting one has no proof.
-      if (kind != Claim.WithGaps.class && kind != Claim.Refutes.class)
+      // The model has neither conditions nor re-based calls, so the rules for these two have no
+      // proof, and the checker never says ACCEPTED to them.
+      if (!List.of(Claim.WithGaps.class, Claim.Refutes.class, Claim.ChangesRebased.class)
+          .contains(kind))
         for (String answer : List.of(" accepted", " rejected"))
           assertTrue(
               counts.getOrDefault(kind.getSimpleName() + answer, 0) > EXAMPLES / 40,

@@ -18,7 +18,16 @@ public record FixCheck(
     newPath = List.copyOf(newPath);
   }
 
-  public record Result(FixReport report, Evidence evidence) {}
+  /**
+   * The rows, and what supports them.
+   *
+   * @param rebased calls compared from what the old version does now, which a strict check refuses
+   */
+  public record Result(FixReport report, Evidence evidence, List<Rebased> rebased) {
+    public Result {
+      rebased = List.copyOf(rebased);
+    }
+  }
 
   public Result check(Path trace, Predicate<MethodRef> selected) {
     return check(Recording.read(trace, selected), Set.of(), (call, row, old, next) -> {});
@@ -31,6 +40,18 @@ public record FixCheck(
 
   /** Also expose unsuccessful observations, for which the evidence contains no trial. */
   public Result check(Recording recording, Set<MethodRef> watched, Listener listener) {
+    return check(recording, watched, listener, false);
+  }
+
+  /**
+   * The same, optionally with another baseline for calls that do not reproduce.
+   *
+   * @param rebase compare a call that the old version does not reproduce, but repeats, from the
+   *     repeated behaviour. The listener then gets the call with that behaviour
+   */
+  public Result check(
+      Recording recording, Set<MethodRef> watched, Listener listener, boolean rebase) {
+    var moved = new ArrayList<Rebased>();
     var rows = new ArrayList<Row>();
     var proof = new Testimony(recording.immutableOrder());
     try (var old =
@@ -49,6 +70,15 @@ public record FixCheck(
                 oldPath,
                 watched,
                 recording.immutableOrder());
+        // A second opinion from another JVM, which starts only if a call diverges.
+        var again =
+            new Replayer(
+                oldPath,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                Set.of(),
+                recording.immutableOrder());
         var predicates =
             new Replayer(
                 oldPath,
@@ -64,7 +94,10 @@ public record FixCheck(
             condition
                 .map(p -> Condition.evaluate(call, p, predicates))
                 .orElse(new Condition.Result(Answer.NOT_REQUESTED, ""));
-        Row row = compare(call, before, after.observation(), answer, proof);
+        var rebased = rebase ? Rebased.of(call, before, again) : Optional.<Rebased>empty();
+        rebased.ifPresent(moved::add);
+        CallRecord base = rebased.map(Rebased::call).orElse(call);
+        Row row = compare(call, base, before, after.observation(), answer, proof);
         rows.add(row);
         if (row.status() == Status.CHANGED) {
           // Whoever judges a change must see all of it.
@@ -72,21 +105,26 @@ public record FixCheck(
           var seen = (Observation.Observed) after.observation();
           after = new Replayer.Execution(seen.named(), after.entered());
         }
-        listener.compared(call, row, before, after);
+        listener.compared(base, row, before, after);
       }
     }
     var report = FixReport.of(rows, recording.dropped(), recording.problems(), condition);
-    return new Result(report, proof.finish(recording.calls(), report));
+    return new Result(report, proof.finish(recording.calls(), report), moved);
   }
 
+  /**
+   * The evidence keeps the record of the call. The base stands for it when the old version is
+   * checked.
+   */
   private static Row compare(
       CallRecord call,
+      CallRecord base,
       Observation old,
       Observation next,
       Condition.Result answer,
       Testimony proof) {
-    Verdict baseline = Replayer.compare(call, old);
-    Verdict proposed = Replayer.compare(call, next);
+    Verdict baseline = Replayer.compare(base, old);
+    Verdict proposed = Replayer.compare(base, next);
     List<String> reasons = new ArrayList<>();
     if (baseline instanceof Verdict.Diverged difference)
       reasons.add("Old version differs from recording at " + difference.path());
@@ -107,7 +145,7 @@ public record FixCheck(
     if (versions instanceof Verdict.NotComparable failure)
       return failed(call, Status.UNKNOWN, "Old and new version: " + failure.reason(), answer);
     boolean changed = versions instanceof Verdict.Diverged;
-    var problem = proof.include(call, left, right, changed);
+    var problem = proof.include(call, !base.equals(call), left, right, changed);
     if (problem.isPresent()) return failed(call, Status.UNKNOWN, problem.get(), answer);
     var difference =
         versions instanceof Verdict.Diverged d

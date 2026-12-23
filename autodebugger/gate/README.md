@@ -55,6 +55,36 @@ The string forms of methods, contracts and pins match the command line.
 
 Add `"known": "accepted.txt"` to a later request. Give each run new output files.
 
+## Calls that the old version does not repeat
+
+Another thread can change a shared object, such as a cache, while a call is being recorded. A replay of the
+call alone cannot give the recorded state. The gate then replays the call on the old version once more, in
+another JVM. If both replays agree in outcome and state after, they become the baseline, and the call is
+*re-based*. The new version, the permission and the contracts are compared with this baseline. A replay that
+reads a gap, misses or adds a crossing, times out or differs from the other one still stops the change.
+The second replay runs only for calls that diverge. `fixcheck` never re-bases.
+
+`baseline.rebased` in the JSON report gives for each method the number of compared calls and the re-based
+ones, with their IDs and the first difference: its path, the recorded value (`before`) and the replayed one
+(`after`). `baseline.underStrictRule` is the decision if the same calls had stopped the change, as
+`INCOMPARABLE` with the detail `UNFAITHFUL`. Trials of predicates may have used re-based calls, so under
+the strict rule other objections could differ, but any re-based call means STOP. The text output shows
+both decisions. `--strict-recording`, or `"strictRecording": true`, switches re-basing off.
+Generated calls are always strict: no other thread took part in them.
+
+What a re-based row says is less than it seems:
+
+- It compares both versions on an input that occurred. It says nothing about the recorded run, nor about what
+  either version does while other threads interfere.
+- **The gate does not know why a call diverged.** A wrong `--old`, a recording made with another
+  version, or state that the recorder missed look the same if the replays agree. If most calls of a
+  method are re-based, or `outcome` differs where only a cache should, look at the class path first.
+- An old recording therefore passes after an accepted change of behaviour, where the strict rule asks
+  for a new one.
+- If the disturbance shows only through what an unread lambda captured, the replayer calls the call
+  reproduced. It is then not re-based. The checker does not accept its trials, so the row is UNKNOWN and
+  the change stops.
+
 ## Generated calls for arm C
 
 Add `"generate": 5, "seed": 1` to the request, or `--generate 5 --seed 1` on the command line.
@@ -162,8 +192,8 @@ on the remaining lines. Supply that trusted file with `--known FILE` on the next
 Without it the current base is assumed to be the head and no previous calls are required.
 A version binds the program and contracts, including the predicate class path when contracts
 exist. A call key includes the ID, method, canonical input, ambient, recorded interactions and the session’s immutable collection order when known.
-A reused ID for a different input cannot replace the original call. A new recording still needs
-to be faithful on its own baseline. A changed ID or a rebuilt JAR can cause a conservative stop.
+A reused ID for a different input cannot replace the original call. Under the strict rule a new
+recording still needs to be faithful on its own baseline. A changed ID or a rebuilt JAR can cause a conservative stop.
 
 The pure decision in `Decision.java` follows `proofs/bend/gate.bend`. The Java report keeps
 all objections. Its first model objection has the same priority as in Bend. The CLI grants no
@@ -207,12 +237,15 @@ order, and `check` starts its workers with it.
 The existing `ChangesExactly` claim covers old reproduction and exactly which listed comparable
 calls changed under strict replay. The checker can rerun both class paths. With no rerun the
 observations are testimony. For untouched gaps the claim is wrapped in `WithGaps`. Incomparable
-calls have no claim. The checker can accept a change claim even when the gate stops the patch.
+calls have no claim. Re-based calls have a claim of their own, `ChangesRebased`: the old version does **not**
+do what the record says, but the same in two replays, and exactly these calls differ from that in the new
+version. The evidence keeps the original records and names these calls in its notes. No proof covers the
+rule, so `check` confirms such evidence only with both class paths. The checker can accept a change claim even when the gate stops the patch.
 
 Independent checking of the whole decision would need trusted selection, recording totals, version
 identities, method coverage, previous calls, both sets of predicates, the permission and replayable
 predicate trials including mutations and ratchet witnesses. A checker would have to recompute
-those facts and apply the decision. The evidence format is unchanged.
+those facts and apply the decision.
 
 A shared misunderstanding still passes. If the patch, permission and contract agree that
 “fractions are never billed”, they can make a correct card order free. Rejecting a mutation

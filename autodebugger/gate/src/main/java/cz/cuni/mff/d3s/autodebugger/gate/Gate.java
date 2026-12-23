@@ -13,9 +13,22 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 
-/** Predicate code and the classes it uses are trusted and fixed for both sides. */
+/**
+ * Predicate code and the classes it uses are trusted and fixed for both sides.
+ *
+ * @param strictRecording stop on every call whose recorded behaviour the old version does not show
+ *     again, even if it always shows the same other one
+ */
 public record Gate(
-    List<Path> oldPath, List<Path> newPath, List<Path> predicatePath, Duration timeout) {
+    List<Path> oldPath,
+    List<Path> newPath,
+    List<Path> predicatePath,
+    Duration timeout,
+    boolean strictRecording) {
+  public Gate(List<Path> oldPath, List<Path> newPath, List<Path> predicatePath, Duration timeout) {
+    this(oldPath, newPath, predicatePath, timeout, false);
+  }
+
   public Gate {
     oldPath = List.copyOf(oldPath);
     newPath = List.copyOf(newPath);
@@ -53,7 +66,35 @@ public record Gate(
       List<String> structure,
       Counts totals,
       List<PermissionUse> permissionUse,
+      Baseline baseline,
       TimingsNanos timingsNanos) {}
+
+  /**
+   * Which rows compare the new version with replays of the old one, and not with the recording.
+   *
+   * @param underStrictRule the decision if these calls had stopped the change
+   */
+  public record Baseline(
+      boolean strictRecording, List<RebasedCalls> rebased, Verdict underStrictRule) {
+    public int count() {
+      return rebased.stream().mapToInt(m -> m.calls().size()).sum();
+    }
+  }
+
+  /**
+   * The re-based calls of one method.
+   *
+   * @param compared all calls of the method in this check
+   */
+  public record RebasedCalls(MethodRef method, int compared, List<RebasedCall> calls) {}
+
+  /**
+   * One re-based call.
+   *
+   * @param first the first place where the old version differs from the recording: what was
+   *     recorded there, then what both replays showed
+   */
+  public record RebasedCall(long id, FixReport.Change first) {}
 
   public record Result(Report report, Evidence evidence) {}
 
@@ -100,7 +141,13 @@ public record Gate(
       long start = System.nanoTime();
       var comparison =
           new FixCheck(oldPath, newPath, timeout, Optional.empty())
-              .check(recording, Set.copyOf(delta.changed()), survey);
+              .check(
+                  recording,
+                  Set.copyOf(delta.changed()),
+                  survey,
+                  // Generated calls hold what the old version did a moment ago. No other thread
+                  // took part, so a difference there has no excuse.
+                  !strictRecording && trace.isPresent());
       long comparisons = System.nanoTime() - start;
       long replays = comparisons - survey.testing;
       survey.challengeUnchanged();
@@ -130,6 +177,7 @@ public record Gate(
               delta.changed().stream().filter(survey.entered::contains).toList(),
               source.shortfalls());
       var verdict = Policy.decide(facts, binding, history);
+      var strict = Policy.decide(facts.strict(comparison.rebased()), binding, history);
       var example =
           verdict.objections().stream()
               .flatMapToLong(o -> o.call().stream())
@@ -154,6 +202,7 @@ public record Gate(
                   totals.unfaithful(),
                   totals.dropped()),
               survey.uses(),
+              new Baseline(strictRecording, perMethod(recording, comparison.rebased()), strict),
               new TimingsNanos(
                   replays, survey.testing - survey.mutating(), survey.mutating(), ratchetNanos));
       var proof = comparison.evidence();
@@ -167,10 +216,35 @@ public record Gate(
               proof.trials(),
               proof.claims(),
               "Only the comparable calls are claimed. The gate decision is not certified. "
+                  + (comparison.rebased().isEmpty()
+                      ? ""
+                      : "Re-based calls, compared with replays of the old version and not with the "
+                          + "recorded behaviour: "
+                          + comparison.rebased().stream().map(r -> r.call().id()).toList()
+                          + ". ")
                   + report.totals()
                   + " "
                   + binding));
     }
+  }
+
+  private static List<RebasedCalls> perMethod(Recording recording, List<Rebased> rebased) {
+    Map<MethodRef, List<RebasedCall>> methods = new LinkedHashMap<>();
+    for (var r : rebased)
+      methods
+          .computeIfAbsent(r.call().method(), m -> new ArrayList<>())
+          .add(new RebasedCall(r.call().id(), r.difference()));
+    return methods.entrySet().stream()
+        .map(
+            e ->
+                new RebasedCalls(
+                    e.getKey(),
+                    (int)
+                        recording.calls().stream()
+                            .filter(c -> c.method().equals(e.getKey()))
+                            .count(),
+                    List.copyOf(e.getValue())))
+        .toList();
   }
 
   private static final class Survey implements FixCheck.Listener {

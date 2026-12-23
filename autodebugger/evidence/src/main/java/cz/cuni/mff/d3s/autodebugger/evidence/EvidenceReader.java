@@ -112,6 +112,9 @@ public final class EvidenceReader {
               change(),
               new Claim.Condition(text(), new MethodRef(text(), text(), text()), text()),
               in.readBoolean());
+      case 7 ->
+          new Claim.ChangesRebased(
+              in.readInt(), in.readInt(), list(in::readLong), list(in::readLong));
       default -> throw unknown();
     };
   }

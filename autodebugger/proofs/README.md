@@ -320,6 +320,13 @@ two laws over histories, and these are short inductions. The laws assume that
 - a history starts somewhere. What was wrong in the first version, and calls recorded later, are not covered
   before that point.
 
+The model has no recorded behaviour. "Equal" compares what the two versions do from the state in which the
+recorded call started. For most calls the old behaviour is also the recorded one, for *re-based* calls it is
+what two replays of the old version showed ([gate](../gate/README.md#calls-that-the-old-version-does-not-repeat)).
+So the laws say the same about both, and nothing about the recorded run of either. In particular "ends as it
+began" means as the first *version* ends from this state. That programs are functions is assumed, and
+for a re-based call only the two equal replays support it: the recording disagreed.
+
 No law uses the teeth. They are a check against one kind of mistake, and the examples show how little they imply.
 
 **What passing does not mean.** Computed or proven in `COUNTEREXAMPLES.bend`; the reports are true unless noted:

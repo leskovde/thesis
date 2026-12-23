@@ -59,6 +59,7 @@ final class Rules {
     else if (claim instanceof Claim.FlipsMinimally c) flipsMinimally(c.version(), c.change());
     else if (claim instanceof Claim.Reverses c) reverses(c.version(), c.change(), c.other());
     else if (claim instanceof Claim.Refutes c) disagrees(c);
+    else if (claim instanceof Claim.ChangesRebased c) changesRebased(c);
     else changesExactly((Claim.ChangesExactly) claim);
   }
 
@@ -150,6 +151,40 @@ final class Rules {
               id,
               before(id),
               t -> t.strict() && t.behaviour().equals(recorded) != changed),
+          "no strict trial shows that call " + id + (changed ? " changes" : " stays the same"));
+    }
+  }
+
+  /** Each call has to fail {@link #reproduces}, or the claim would hide what was recorded. */
+  private void changesRebased(Claim.ChangesRebased claim) throws Unsupported {
+    require(claim.calls().containsAll(claim.changed()), "a changed call is not among the calls");
+    for (long id : claim.calls()) {
+      CallRecord call = call(id);
+      require(Gaps.explainLosses(call), "the record of call " + id + " is incomplete");
+      Behaviour recorded = Behaviour.recorded(call);
+      List<Behaviour> old =
+          trials.stream()
+              .filter(
+                  t ->
+                      t.strict()
+                          && t.version() == claim.from()
+                          && t.call() == id
+                          && t.state().equals(before(id)))
+              .map(Seen::behaviour)
+              .toList();
+      require(
+          old.size() >= 2 && old.stream().allMatch(old.get(0)::equals),
+          "no two strict trials show the same for call " + id + " in version " + claim.from());
+      require(
+          !old.get(0).equals(recorded),
+          "call " + id + " reproduces in version " + claim.from() + ", so its record must be used");
+      boolean changed = claim.changed().contains(id);
+      require(
+          shown(
+              claim.to(),
+              id,
+              before(id),
+              t -> t.strict() && t.behaviour().equals(old.get(0)) != changed),
           "no strict trial shows that call " + id + (changed ? " changes" : " stays the same"));
     }
   }

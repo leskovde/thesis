@@ -28,11 +28,8 @@ final class GateInput {
           case "old" -> gate.oldPath = path(dir, in);
           case "new" -> gate.newPath = path(dir, in);
           case "predicates" -> gate.predicates = path(dir, in);
-          case "includeThrows" -> {
-            if (in.currentToken() != VALUE_TRUE && in.currentToken() != VALUE_FALSE)
-              throw new IllegalArgumentException("Expected a boolean for includeThrows");
-            gate.includeThrows = in.getBooleanValue();
-          }
+          case "includeThrows" -> gate.includeThrows = flag(in, name);
+          case "strictRecording" -> gate.strictRecording = flag(in, name);
           case "generate" -> {
             require(in, VALUE_NUMBER_INT);
             gate.generate = in.getIntValue();
@@ -79,6 +76,12 @@ final class GateInput {
       throw new IllegalArgumentException("Permission needs method, relation and allow");
     result.permission = method + "=" + relation;
     return result;
+  }
+
+  private static boolean flag(JsonParser in, String name) throws IOException {
+    if (in.currentToken() != VALUE_TRUE && in.currentToken() != VALUE_FALSE)
+      throw new IllegalArgumentException("Expected a boolean for " + name);
+    return in.getBooleanValue();
   }
 
   private static String path(Path dir, JsonParser in) throws IOException {

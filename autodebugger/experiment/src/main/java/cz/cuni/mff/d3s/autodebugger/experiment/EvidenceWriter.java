@@ -132,6 +132,12 @@ public final class EvidenceWriter {
       text(c.condition().method().descriptor());
       text(c.condition().sha256());
       out.writeBoolean(c.holds());
+    } else if (claim instanceof Claim.ChangesRebased c) {
+      out.writeByte(7);
+      out.writeInt(c.from());
+      out.writeInt(c.to());
+      list(c.calls(), out::writeLong);
+      list(c.changed(), out::writeLong);
     }
   }
 

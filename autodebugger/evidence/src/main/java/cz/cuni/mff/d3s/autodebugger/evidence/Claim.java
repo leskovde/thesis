@@ -28,6 +28,19 @@ public sealed interface Claim {
   }
 
   /**
+   * Version {@code from} does not do on these calls what their records say, but the same in two
+   * replays of the recorded input. Of them exactly the listed ones behave differently in version
+   * {@code to}. Nothing here is about what happened when the calls were recorded. No proof covers
+   * the rule for this.
+   */
+  record ChangesRebased(int from, int to, List<Long> calls, List<Long> changed) implements Claim {
+    public ChangesRebased {
+      calls = List.copyOf(calls);
+      changed = List.copyOf(changed);
+    }
+  }
+
+  /**
    * A condition is not true exactly when a call of this method goes wrong. From the changed state,
    * or the recorded one if there are no edits, it holds although the call hits (it is too wide), or
    * does not hold although the call misses (too narrow). No proof covers the rule for this yet.

@@ -4,16 +4,38 @@ import cz.cuni.mff.d3s.autodebugger.evidence.*;
 import cz.cuni.mff.d3s.autodebugger.replay.Observation;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.util.*;
+import java.util.stream.Stream;
 
-/** ChangesExactly speaks only about the IDs listed in it. Never claim anything for the others. */
+/**
+ * A claim speaks only about the IDs listed in it. Never claim anything for the others. Re-based
+ * calls get a claim of their own, which says that their records do not reproduce.
+ */
 final class Testimony {
   private final Optional<TraceEvent.ImmutableOrder> order;
   private static final Rule RULE = new Rule.Returns();
   private final List<Trial> trials = new ArrayList<>();
-  private final List<Long> compared = new ArrayList<>();
-  private final List<Long> changed = new ArrayList<>();
-  private int mostGaps;
+  private final Group recorded = new Group(false);
+  private final Group rebased = new Group(true);
   private int unclaimed;
+
+  private static final class Group {
+    private final boolean moved;
+    private final List<Long> compared = new ArrayList<>();
+    private final List<Long> changed = new ArrayList<>();
+    private int mostGaps;
+
+    Group(boolean moved) {
+      this.moved = moved;
+    }
+
+    Claim claim(List<Long> calls, List<Long> differing, int gaps) {
+      Claim claim =
+          moved
+              ? new Claim.ChangesRebased(0, 1, calls, differing)
+              : new Claim.ChangesExactly(0, 1, calls, differing);
+      return gaps == 0 ? claim : new Claim.WithGaps(gaps, claim);
+    }
+  }
 
   Testimony(Optional<TraceEvent.ImmutableOrder> order) {
     this.order = order;
@@ -31,8 +53,16 @@ final class Testimony {
   }
 
   Optional<String> include(
-      CallRecord call, Observation.Observed old, Observation.Observed next, boolean differs) {
-    var pair = List.of(trial(0, call, old), trial(1, call, next));
+      CallRecord call,
+      boolean moved,
+      Observation.Observed old,
+      Observation.Observed next,
+      boolean differs) {
+    var group = moved ? rebased : recorded;
+    var before = trial(0, call, old);
+    var after = trial(1, call, next);
+    // The two replays of a re-based call showed the same, so one of them stands for both.
+    var pair = moved ? List.of(before, before, after) : List.of(before, after);
     // Only the replayer knows that unsaved objects changed places. The checker can still tell that
     // all else is as recorded, but nothing may be claimed.
     boolean hidden = differs && looksLike(old, next);
@@ -40,10 +70,15 @@ final class Testimony {
     var one = List.of(call.id());
     // The checker uses the wire graph, while replay can normalize JDK iteration order
     // and opaque descriptions. Require support under both semantics for every claim.
-    var claim = claim(one, differs && !hidden ? one : List.of(), gaps);
+    var claim = group.claim(one, differs && !hidden ? one : List.of(), gaps);
     var report = Checker.check(evidence(List.of(call), pair, List.of(claim), ""));
     var ruling = report.rulings().get(0);
-    if (ruling.status() != Report.Status.ACCEPTED && ruling.status() != Report.Status.WITH_GAPS)
+    boolean supported =
+        moved
+            ? ruling.status() == Report.Status.WITHOUT_PROOF
+            : ruling.status() == Report.Status.ACCEPTED
+                || ruling.status() == Report.Status.WITH_GAPS;
+    if (!supported)
       return Optional.of(
           "Independent checker could not establish this comparison" + ruling.reason());
     if (hidden) {
@@ -51,9 +86,9 @@ final class Testimony {
       return Optional.empty();
     }
     trials.addAll(pair);
-    compared.add(call.id());
-    if (differs) changed.add(call.id());
-    mostGaps = Math.max(mostGaps, gaps);
+    group.compared.add(call.id());
+    if (differs) group.changed.add(call.id());
+    group.mostGaps = Math.max(group.mostGaps, gaps);
     return Optional.empty();
   }
 
@@ -69,14 +104,12 @@ final class Testimony {
             : ((Outcome.Returned) seen.outcome()).result());
   }
 
-  private static Claim claim(List<Long> calls, List<Long> changed, int gaps) {
-    Claim claim = new Claim.ChangesExactly(0, 1, calls, changed);
-    return gaps == 0 ? claim : new Claim.WithGaps(gaps, claim);
-  }
-
   Evidence finish(List<CallRecord> calls, FixReport report) {
     List<Claim> claims =
-        compared.isEmpty() ? List.of() : List.of(claim(compared, changed, mostGaps));
+        Stream.of(recorded, rebased)
+            .filter(g -> !g.compared.isEmpty())
+            .map(g -> g.claim(g.compared, g.changed, g.mostGaps))
+            .toList();
     String notes =
         "Only the listed comparable calls are claimed. Coverage and condition are unchecked. "
             + (unclaimed == 0
