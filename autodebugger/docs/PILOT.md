@@ -149,3 +149,8 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     counted. They say what both versions do on an input that really occurred, and nothing about the recorded
     run. A call that reads a gap, meets an unknown crossing or gives two different replays still stops.
     **This helps D.** So we also report how D would have decided under the old rule.
+16. **The tasks are cleared, 2026-12-23.** The third model agrees with every finding that the task writer had
+    rejected, found nothing in the hidden checks that must change, and tried its own right and wrong solutions
+    for six tasks. The set and its hash stay as in item 13. For a refactoring, a hidden check alone also passes an
+    author who did nothing. We count that as right for the gate, because nothing got worse, and report it as not
+    done. The sandbox also hides the changes of the other authors. The 20 changes of Sonnet and Haiku start now.

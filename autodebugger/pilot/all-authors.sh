@@ -1,9 +1,9 @@
 #!/bin/bash
-# all-authors.sh <frozen pilot directory> <new or partly filled directory for the changes>
+# all-authors.sh <frozen pilot directory> <new or partly filled directory for the changes> [author ...]
 # The 30 changes, two authors at a time. Continues where an earlier run stopped.
 # T01 to T04 are the known bugs, each repaired by two authors; the authors take turns.
 set -eu
-[ $# -eq 2 ] || { echo "usage: all-authors.sh <pilot> <changes>" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: all-authors.sh <pilot> <changes> [author ...]" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd); pilot=$(cd "$1" && pwd); mkdir -p "$2"; out=$(cd "$2" && pwd)
 ( cd "$pilot" && ./manifest.sh check > /dev/null 2>&1 ) || { echo "the tasks have changed since they were frozen" >&2; exit 2; }
 
@@ -22,6 +22,7 @@ one() {
   "$here/author.sh" "$dir" "$3" > "$dir.out" 2>&1 || echo "$1 $2 $3 interrupted"
 }
 export -f one; export here pilot out
+shift 2; wanted=$(IFS='|'; echo "${*:-astra|sonnet|haiku}")
 plan > "$out/plan.txt"
-xargs -P 2 -L 1 bash -c 'one "$@"' _ < "$out/plan.txt"
+xargs -P 2 -L 1 bash -c 'one "$@"' _ < <(grep -E " ($wanted)\$" "$out/plan.txt")
 cat "$out"/*/result.txt | cut -d' ' -f1-3 | sort | uniq -c
