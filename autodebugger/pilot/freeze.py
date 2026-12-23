@@ -3,7 +3,8 @@
 
 Copies the installed tool and the inputs into the study and writes freeze.json with the SHA-256 of the
 tool, these scripts, the instructions and the inputs. From then on every script refuses to run if one differs.
-Refuses while an instruction has an OPEN PLACE, except with --development, which is noted in freeze.json. Done once. The changes may still be missing: arms.py takes their table, and each is bound by its commit there.
+Done once. The changes may still be missing: arms.py takes their table, and each is bound by its commit there.
+Refuses while an instruction has an OPEN PLACE, except with --development, which is noted in freeze.json.
 Build first: ./gradlew :cli:installDist :agent:assemble
 """
 import shutil
@@ -34,8 +35,11 @@ def main():
         return subprocess.run(command, cwd=project, env=ENVIRONMENT, capture_output=True, text=True).stdout.strip()
 
     write_json(study / "freeze.json", {
-        "tasks": [f"T{n:02d}" for n in range(first, last + 1)], "pilot": str(pilot), "changes": str(changes), "commit": output("git", "rev-parse", "HEAD"),
-        "development": "--development" in sys.argv, "uncommitted": output("git", "status", "--porcelain", "."), "claude": output("claude", "--version"),
+        "tasks": [f"T{n:02d}" for n in range(first, last + 1)],
+        "pilot": str(pilot), "changes": str(changes), "commit": output("git", "rev-parse", "HEAD"),
+        "development": "--development" in sys.argv,
+        "uncommitted": output("git", "status", "--porcelain", "."),
+        "claude": output("claude", "--version"),
         "files": frozen_files(study)})
     print("frozen in", study / "freeze.json")
 

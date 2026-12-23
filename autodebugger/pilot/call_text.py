@@ -96,7 +96,7 @@ class Graph:
 
 def behaviour(observation):
     if observation["tag"] != "Observed":
-        return ["The call could not be followed to its end: " + json.dumps(observation)[:2000]]
+        return ["The tool could not run this call: " + str(observation.get("reason", observation["tag"]))[:2000]]
     outcome = observation["outcome"]
     if outcome["tag"] == "Threw":
         graph = Graph(outcome["throwable"])
@@ -114,6 +114,9 @@ def call_text(example):
     old, new = behaviour(example["old"]), behaviour(example["proposed"])
     difference = list(difflib.unified_diff(old, new, "old program", "new program", n=1, lineterm=""))
     first = example.get("difference")
+    missing = [s for s, seen in (("old", example["old"]), ("new", example["proposed"])) if seen["tag"] != "Observed"]
+    if missing:  # comparing an answer with the lack of one says nothing
+        difference = [f"Unknown. In the {' and the '.join(missing)} program the tool could not run this call."]
     if not difference:
         difference = ["Nothing. The new program does the same as the old one."]
         if first:

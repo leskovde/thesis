@@ -158,6 +158,8 @@ def complete(data, changes):
 
 
 def table(head, lines):
+    # What a session wrote may contain line breaks and bars.
+    lines = [[" ".join(str(cell).split()).replace("|", "\\|") for cell in line] for line in lines]
     widths = [max(len(str(line[i])) for line in [head, *lines]) for i in range(len(head))]
     for n, line in enumerate([head, *lines]):
         print("| " + " | ".join(str(cell).ljust(w) for cell, w in zip(line, widths)) + " |")
@@ -234,7 +236,8 @@ def show(data):
         rec, itself = row.get("recording", {}), row.get("itself", {})
         seen = itself.get("counts", {})
         lines.append([name, "yes" if row["ok"] else row["reason"], len(row.get("refusals", [])),
-                      "yes" if row.get("remarked") else "", ", ".join(row.get("always_wrong", [])), sum(row["tokens"].values()), rec.get("calls", ""),
+                      "yes" if row.get("remarked") else "", ", ".join(row.get("always_wrong", [])),
+                      sum(row["tokens"].values()), rec.get("calls", ""),
                       rec.get("dropped", ""), rec.get("with_gaps", ""), rebased(itself), seen.get("unknown", 0) + seen.get("unfaithful", 0),
                       ", ".join(itself.get("reasons", {})) or itself.get("answer", "")])
     table(["Task", "Rules", "Refused", "Sent back once", "Says always wrong", "Tokens", "Calls", "Dropped",
@@ -244,7 +247,8 @@ def show(data):
     print("## Every change\n")
     table(["Change", "Task", "Author", "Commit", "Truth", "Asked for", *ARMS, "Re-based in D"],
           [[c, task(data, c), next((r["author"] for r in data["changes"][c].values() if "author" in r), ""),
-            next((r["commit"][:8] for r in data["changes"][c].values() if "commit" in r), ""), (truth(data, c) or "unknown") + (" (ruled)" if c in data["ruled"] else ""),
+            next((r["commit"][:8] for r in data["changes"][c].values() if "commit" in r), ""),
+            (truth(data, c) or "unknown") + (" (ruled)" if c in data["ruled"] else ""),
             data["changes"][c].get("truth", {}).get("requested", ""),
             *(cell(data["changes"][c].get(a)) for a in ARMS),
             rebased(data["changes"][c].get("D", {}))] for c in changes])
