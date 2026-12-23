@@ -22,6 +22,7 @@ public class ReflectiveCapture {
   private final @Nullable Gaps gaps;
   private int unsupported = -1;
   private final List<Integer> unread = new ArrayList<>();
+  private final Map<Integer, String> unsaved = new HashMap<>();
 
   ReflectiveCapture() {
     this(new FieldLayouts(), null);
@@ -40,6 +41,11 @@ public class ReflectiveCapture {
   /** The nodes of recorded lambdas that the replay has not read. */
   List<Integer> unreadLambdas() {
     return unread;
+  }
+
+  /** The nodes of unsaved objects that nobody numbered, and where they come from. */
+  Map<Integer, String> unsaved() {
+    return unsaved;
   }
 
   Object object(int node) {
@@ -64,7 +70,10 @@ public class ReflectiveCapture {
     for (Field f : statics) hold(f, value(f.getType(), f.get(null)));
     List<HeapNode> nodes = new ArrayList<>();
     for (int i = 0; i < objects.size(); i++) {
-      HeapNode node = known(objects.get(i));
+      Gaps.Known known = gaps == null ? null : gaps.known(objects.get(i));
+      HeapNode node = known == null ? null : again(known);
+      if (known != null && node instanceof HeapNode.Opaque && Resources.identity(node).isEmpty())
+        unsaved.put(i, Unsaved.place(known.gap(), known.number()));
       if (node == null) {
         node = node(objects.get(i));
         if (unsupported < 0 && node instanceof HeapNode.Opaque) unsupported = i;
@@ -142,9 +151,7 @@ public class ReflectiveCapture {
   }
 
   /** An unread gap still is what was recorded. Its stand-in has no content to look at. */
-  private @Nullable HeapNode known(Object object) throws IllegalAccessException {
-    Gaps.Known known = gaps == null ? null : gaps.known(object);
-    if (known == null) return null;
+  private HeapNode again(Gaps.Known known) throws IllegalAccessException {
     List<Value> held = new ArrayList<>();
     for (Value value : Snapshot.references(known.node()))
       held.add(

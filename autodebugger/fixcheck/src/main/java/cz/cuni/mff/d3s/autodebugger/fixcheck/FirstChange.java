@@ -50,6 +50,8 @@ final class FirstChange {
       HeapNode node = joint.nodes().get(ref.node());
       if (node instanceof HeapNode.Text text) return text.value();
       if (node instanceof HeapNode.EnumConstant e) return e.type() + "." + e.constant();
+      if (node instanceof HeapNode.Opaque unsaved)
+        return node.type() + " (" + unsaved.reason() + ")";
       return node.type() + " #" + ref.node();
     }
     Value.Primitive p = (Value.Primitive) value;

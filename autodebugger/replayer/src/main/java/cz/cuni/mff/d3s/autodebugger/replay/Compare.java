@@ -17,11 +17,8 @@ final class Compare {
   static Verdict judge(CallRecord expected, Observation.Observed observed) {
     Outcome actual = observed.outcome();
     Snapshot after = observed.after();
-    if (actual.getClass() != expected.outcome().getClass()) return new Verdict.Diverged("outcome");
-    if (actual instanceof Outcome.Threw a
-        && expected.outcome() instanceof Outcome.Threw e
-        && !a.type().equals(e.type())) return new Verdict.Diverged("outcome/type");
-    String path = actual instanceof Outcome.Threw ? "outcome/throw" : "outcome/return";
+    var other = otherEnd(expected.outcome(), actual);
+    if (other.isPresent()) return other.get();
     Snapshot result = state(expected.outcome());
     Snapshot seen = state(actual);
     boolean sameResult = Canonical.equivalent(result, seen);
@@ -36,11 +33,41 @@ final class Compare {
     sameResult = Canonical.equivalent(result, seen);
     if (sameResult && Canonical.equivalent(states.expected(), states.actual()))
       return new Verdict.Reproduced(observed.gaps().and(unread.lambdas()));
-    return difference(expected.outcome(), path, results, states);
+    return difference(expected.outcome(), results, states);
+  }
+
+  /**
+   * Compares two versions that started from one recorded state. No other thread is there to blame,
+   * so nothing is left out: what unread lambdas captured, and which unsaved object is where.
+   */
+  static Verdict versions(Observation.Observed old, Observation.Observed next) {
+    Observation.Observed left = old.named();
+    Observation.Observed right = next.named();
+    var other = otherEnd(left.outcome(), right.outcome());
+    if (other.isPresent()) return other.get();
+    var results = new UnreadLambdas.Pair(state(left.outcome()), state(right.outcome()));
+    var states = new UnreadLambdas.Pair(left.after(), right.after());
+    if (Canonical.equivalent(results.expected(), results.actual())
+        && Canonical.equivalent(states.expected(), states.actual()))
+      return new Verdict.Reproduced(right.gaps());
+    // Each replay may have picked its own lambda or unsaved object from a set.
+    var doubt = old.unsaved().doubt().or(() -> next.unsaved().doubt());
+    if (doubt.isPresent()) return new Verdict.NotComparable(doubt.get());
+    return difference(left.outcome(), results, states);
+  }
+
+  private static Optional<Verdict> otherEnd(Outcome expected, Outcome actual) {
+    if (actual.getClass() != expected.getClass())
+      return Optional.of(new Verdict.Diverged("outcome"));
+    if (actual instanceof Outcome.Threw a
+        && expected instanceof Outcome.Threw e
+        && !a.type().equals(e.type())) return Optional.of(new Verdict.Diverged("outcome/type"));
+    return Optional.empty();
   }
 
   private static Verdict difference(
-      Outcome outcome, String path, UnreadLambdas.Pair results, UnreadLambdas.Pair states) {
+      Outcome outcome, UnreadLambdas.Pair results, UnreadLambdas.Pair states) {
+    String path = outcome instanceof Outcome.Threw ? "outcome/throw" : "outcome/return";
     Snapshot result = results.expected();
     Snapshot seen = results.actual();
     Snapshot after = states.actual();

@@ -25,6 +25,9 @@ boundary can go undetected.
 
 * UNFAITHFUL means the old version produced a different outcome or state from its recording.
   This takes precedence over a problem running the new version.
+* The new version is compared with the replay of the old one, not with the recording. So a change of
+  what an unread lambda captured counts, and so does another unsaved object in the place of one. The
+  replayer lists [what stays invisible](../replayer/README.md#two-versions).
 * UNKNOWN means a comparison failed, including a reading of a gap. Reasons name the version.
 * UNCHANGED and CHANGED require two comparable executions and a faithful old version. We
   compare the outcome, then the state at exit, including recorded static fields and aliases.
@@ -59,7 +62,9 @@ call. The checker verifies a single `ChangesExactly` claim over precisely these 
 `WithGaps` when needed. The internal `Returns` rule labels trials and does not decide which
 calls changed. The checker compares both returned and thrown outcomes and the state at exit.
 If no pair qualifies, there is no claim. The checker and replayer must both support each
-reported comparison. Differences in their handling of JDK iteration order can yield UNKNOWN.
+reported comparison. There is one exception: if a call changed only in which unsaved object is where,
+the row says CHANGED and the evidence claims nothing about the call, because trials do not tell unsaved
+objects apart. The notes count such calls. Differences in their handling of JDK iteration order can yield UNKNOWN.
 
 Without class paths the checker takes the observations as testimony. Use both paths to rerun
 the trials, especially for untouched gaps. The claim does **not** certify selection, drops,

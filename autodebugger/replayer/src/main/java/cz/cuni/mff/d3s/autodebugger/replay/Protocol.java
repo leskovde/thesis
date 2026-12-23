@@ -43,6 +43,9 @@ final class Protocol {
       numbers(out, actual.unread().outcome());
       numbers(out, actual.unread().after());
       gaps(out, actual.unread().lambdas());
+      places(out, actual.unsaved().outcome());
+      places(out, actual.unsaved().after());
+      text(out, actual.unsaved().doubt().orElse(""));
     } else {
       var failure = (Observation.NotComparable) observation;
       failure(out, failure.reason());
@@ -92,6 +95,27 @@ final class Protocol {
     return numbers;
   }
 
+  private static void places(DataOutputStream out, Map<Integer, String> places) throws IOException {
+    out.writeInt(places.size());
+    for (var place : places.entrySet()) {
+      out.writeInt(place.getKey());
+      text(out, place.getValue());
+    }
+  }
+
+  private static Map<Integer, String> places(DataInputStream in, Snapshot graph)
+      throws IOException {
+    Map<Integer, String> places = new HashMap<>();
+    for (int i = in.readInt(); i > 0; i--) {
+      int node = in.readInt();
+      if (node < 0
+          || node >= graph.nodes().size()
+          || !(graph.nodes().get(node) instanceof HeapNode.Opaque)
+          || places.put(node, in.readUTF()) != null) throw new IOException("Not an unsaved object");
+    }
+    return places;
+  }
+
   private static Untouched gaps(DataInputStream in) throws IOException {
     int count = in.readInt();
     List<String> places = new ArrayList<>();
@@ -117,7 +141,12 @@ final class Protocol {
         Untouched gaps = gaps(in);
         var unread =
             new UnreadLambdas(numbers(in, Compare.state(outcome)), numbers(in, after), gaps(in));
-        yield new Observation.Observed(outcome, after, policy, gaps, unread);
+        var unsaved =
+            new Unsaved(
+                places(in, Compare.state(outcome)),
+                places(in, after),
+                Optional.of(in.readUTF()).filter(doubt -> !doubt.isEmpty()));
+        yield new Observation.Observed(outcome, after, policy, gaps, unread, unsaved);
       }
       case 1 -> new Observation.NotComparable(in.readUTF(), policy, gap(in));
       default -> throw new IOException("Unexpected worker response");
