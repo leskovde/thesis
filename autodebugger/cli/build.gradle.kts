@@ -8,8 +8,9 @@ dependencies {
     implementation(project(":condition"))
     implementation(project(":fixcheck"))
     implementation(project(":gate"))
+    implementation(project(":trace-store"))
     implementation(libs.picocli)
-    testImplementation(project(":trace-store"))
+    implementation("com.fasterxml.jackson.core:jackson-core:2.18.2")
     testImplementation(testFixtures(project(":contrast")))
 }
 tasks.test {

@@ -18,6 +18,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 class GeneratedTest {
   static class Example {
+    static int fails(int n) {
+      throw new IllegalArgumentException("Bad input " + n);
+    }
+
+    static int even(int n) {
+      if (n % 2 != 0) throw new IllegalArgumentException();
+      return n / 2;
+    }
+
     static int value(Object journal, int n) {
       return n;
     }
@@ -123,5 +132,95 @@ class GeneratedTest {
     var first = reads.verdict().objections().get(0);
     assertEquals("UNJUDGED", first.reason());
     assertTrue(first.detail().contains("before/arg[0]"), first::toString);
+  }
+
+  private static CallRecord example(int id, int n) {
+    return example(id, n, "even");
+  }
+
+  private static CallRecord example(int id, int n, String method) {
+    var input =
+        new Snapshot(
+            List.of(), List.of(new Value.Null(), new Value.Primitive(PrimitiveType.INT, n)));
+    var result = new Snapshot(List.of(), List.of(new Value.Primitive(PrimitiveType.INT, -1)));
+    return new CallRecord(
+        id,
+        OptionalLong.empty(),
+        new MethodRef(Example.class.getName(), method, "(I)I"),
+        1,
+        "test",
+        0,
+        0,
+        new CallSite("Test", "test", "", 0),
+        new Ambient("en", "UTC", Map.of()),
+        input,
+        List.of(),
+        new Outcome.Returned(result),
+        input,
+        List.of());
+  }
+
+  @Test
+  void drawsBeyondExamplesWithoutChargingOldFailures() throws Exception {
+    var rows = new ArrayList<CallRecord>();
+    for (int i = 1; i <= 32; i++) rows.add(example(i, i));
+    var timeout = Duration.ofSeconds(30);
+    var first =
+        CallGenerator.generate(new Recording(rows, Set.of(), 0, List.of()), PATH, timeout, 5, 1);
+    var stats = first.summary().methods().get(0);
+    assertEquals(List.of(1L, 2L, 3L, 4L, 5L), stats.examples());
+    assertTrue(stats.threw() >= 3);
+    assertEquals(stats.threw(), stats.discardedThrows());
+    assertEquals(0, stats.keptThrows());
+    assertEquals(32, stats.generated());
+    assertTrue(stats.novel() > 15, stats::toString);
+    for (int i = 5; i < rows.size(); i++) rows.set(i, example(i + 1, 50000 + i));
+    var second =
+        CallGenerator.generate(
+            new Recording(rows, Set.of(), 7, List.of("lost probe")), PATH, timeout, 5, 1);
+    assertEquals(first.read(), second.read());
+    var report =
+        new Gate(PATH, PATH, List.of(), timeout)
+            .check(first, new Contracts(List.of(), List.of(), List.of()))
+            .report();
+    assertEquals(
+        Policy.Vote.ACCEPT, report.verdict().decision(), () -> report.verdict().toString());
+    assertEquals(32, report.totals().unchanged());
+  }
+
+  @Test
+  void thrownInputsAreOrdinaryTrialsOnlyWhenRequested() throws Exception {
+    var timeout = Duration.ofSeconds(30);
+    var gate = new Gate(PATH, PATH, List.of(), timeout);
+    var rules = new Contracts(List.of(), List.of(), List.of());
+    var source =
+        new Recording(
+            List.of(example(1, 1, "fails"), example(2, 2), generated(3)),
+            Set.of(),
+            9,
+            List.of("probe failed"));
+    var without = CallGenerator.generate(source, PATH, timeout, 1, 1);
+    var stopped = gate.check(without, rules).report();
+    assertEquals(
+        List.of("GENERATION_SHORTFALL"),
+        stopped.verdict().objections().stream().map(Policy.Objection::reason).toList());
+    assertEquals(1, without.summary().methods().get(0).shortfall());
+    var with = CallGenerator.generate(source, PATH, timeout, 1, 1, true);
+    var results = with.summary().methods().get(0);
+    assertEquals(1, results.keptThrows());
+    assertEquals(0, results.discardedThrows());
+    assertEquals(0, results.shortfall());
+    assertInstanceOf(Outcome.Threw.class, with.read().calls().get(0).outcome());
+    assertEquals(generated(3).losses(), with.read().calls().get(2).losses());
+    var accepted = gate.check(with, rules).report();
+    assertEquals(
+        Policy.Vote.ACCEPT, accepted.verdict().decision(), () -> accepted.verdict().toString());
+    assertEquals(3, accepted.totals().unchanged());
+
+    var missing = new Recording(List.of(example(1, 1, "missing")), Set.of(), 0, List.of());
+    var rejected = CallGenerator.generate(missing, PATH, timeout, 1, 1, true);
+    assertTrue(rejected.read().calls().isEmpty());
+    assertTrue(rejected.summary().methods().get(0).unavailable() > 0);
+    assertEquals(1, rejected.shortfalls().size());
   }
 }

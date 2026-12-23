@@ -12,7 +12,18 @@ final class Containers {
 
   static Object build(Class<?> type, List<@Nullable Object> keys, List<@Nullable Object> values)
       throws ReflectiveOperationException {
-    if (Canonical.immutable(type.getName())) return immutable(type, keys, values);
+    if (Canonical.immutable(type.getName())) {
+      Object first = immutable(type, keys, values);
+      // A backward walk can list colliding keys in the opposite order to insertion.
+      // Retry only for strings so this cannot call application hashCode or equals again.
+      if (isOrdered(first, keys) || !keys.stream().allMatch(String.class::isInstance)) return first;
+      var backwards = new ArrayList<>(keys);
+      var paired = new ArrayList<>(values);
+      Collections.reverse(backwards);
+      Collections.reverse(paired);
+      Object other = immutable(type, backwards, paired);
+      return isOrdered(other, keys) ? other : first;
+    }
     Object first = filled(type.getConstructor().newInstance(), keys, values);
     if (isOrdered(first, keys)) return first;
     // A table keeps its size when it is cleared, or gets one from its creator. The size is not

@@ -222,7 +222,7 @@ do proves nothing, because calls can be dropped or not probed.
 ### What can still fool it
 
 * Initialisers that read what neither the catalogue nor the ambient settings cover: identity hash
-  codes, JVM properties such as `java.vendor`, thread names, the order of `Set.of`. Whether
+  codes, JVM properties such as `java.vendor`, thread names and unrecorded set order. Whether
   assertions are on is such a value, too.
 * The level of a logger. Loggers are known by name only.
 * Mutable fields of an enum constant reached by `valueOf` or `values` of the JDK, without a static
@@ -328,12 +328,25 @@ such as access order, declared reference field types and identity across separat
 snapshots. Lambdas created within the replay by JDK code, such as `Comparator.comparing(f)`, can
 execute, but a state after or an outcome that holds one yields NOT_COMPARABLE.
 
-`Map.of` and `Set.of` iterate in an order that every JVM draws at random. Contents are compared
-without it, and the worker fixes its own order, so replays repeat. If a restored one iterates in
-another order than the recorded one, or nobody can tell, only a result equal to the recorded one counts: anything else, and every result for a changed state,
-is NOT_COMPARABLE. The recorder saves `ImmutableCollections.SALT32L` and `REVERSE` in
-`SessionStarted.immutableOrder`; the worker does not use them yet. A
-collection that the method itself creates is not covered: a loop over it can still diverge.
+`Map.of` and `Set.of` iterate in an order that every JVM draws at random. The five-argument
+`Replayer` constructor takes `SessionStarted.immutableOrder()` as its last argument. Fixcheck
+and the gate pass that value to each worker. The worker sets `ImmutableCollections.SALT32L`
+and `REVERSE` once at startup, before any application code runs. It checks both static final
+fields and their exact types first. Offsets always come from the child's JDK. On HotSpot
+the child excludes the JDK's SetN and MapN iterators and Set12 classes from compilation.
+Otherwise the VM can compile their reads of the two constants before the worker starts,
+making the set and map observe different orders in the same JVM. An unknown
+layout leaves the JVM's own order alone. A missing order or a salt outside the unsigned
+32-bit range selects the previous repeatable fallback (zero and false) on a known layout.
+
+This also affects collections created during a call. A backwards walk can list colliding keys
+in reverse insertion order. For string keys the worker also tries inserting the entries in
+reverse and uses that result only if every key iterates in the recorded order. Other keys
+might run application code on a second insertion. The worker cannot guarantee the same iteration
+order for keys with different hash codes or after a change to the JDK's implementation.
+Contents are still compared without iteration order. If a restored collection iterates in a
+different order, or the order cannot be checked, only a replay equal to the recorded one
+counts. Changed behaviour or changed input in that case gives NOT_COMPARABLE.
 
 REPRODUCED requires both equivalent outcomes and equivalent after graphs using
 CanonicalForm. Differences use breadth-first paths, including alias and cycle changes.

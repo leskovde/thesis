@@ -19,6 +19,7 @@ public final class Replayer implements AutoCloseable {
   private final Set<MethodRef> boundary;
   private final Duration timeout;
   private final List<MethodRef> watched;
+  private final Optional<TraceEvent.ImmutableOrder> order;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private @Nullable Process process;
   private boolean closed;
@@ -29,18 +30,18 @@ public final class Replayer implements AutoCloseable {
 
   /** Explicit crossing methods extend the JDK catalogue. */
   public Replayer(List<Path> classPath, Set<MethodRef> boundary, Duration timeout) {
-    this(classPath, boundary, timeout, List.of(), Set.of());
+    this(classPath, boundary, timeout, List.of(), Set.of(), Optional.empty());
   }
 
   /** Only report entry into watched methods during invocation, never during restoration. */
   public Replayer(
       List<Path> classPath, Set<MethodRef> boundary, Duration timeout, Set<MethodRef> watched) {
-    this(classPath, boundary, timeout, List.of(), watched);
+    this(classPath, boundary, timeout, List.of(), watched, Optional.empty());
   }
 
   public Replayer(
       List<Path> classPath, Set<MethodRef> boundary, Duration timeout, List<Path> recordedPath) {
-    this(classPath, boundary, timeout, recordedPath, Set.of());
+    this(classPath, boundary, timeout, recordedPath, Set.of(), Optional.empty());
   }
 
   /**
@@ -52,13 +53,17 @@ public final class Replayer implements AutoCloseable {
    *     classPath}. Its classes are compared, not run
    * @param watched methods whose entry is reported, but only during the call, not while its state
    *     is restored
+   * @param order the order of immutable collections in the recorded session. It applies to every
+   *     call and every worker restart
    */
   public Replayer(
       List<Path> classPath,
       Set<MethodRef> boundary,
       Duration timeout,
       List<Path> recordedPath,
-      Set<MethodRef> watched) {
+      Set<MethodRef> watched,
+      Optional<TraceEvent.ImmutableOrder> order) {
+    this.order = order;
     this.watched = List.copyOf(watched);
     this.classPath = List.copyOf(classPath);
     this.recordedPath = List.copyOf(recordedPath);
@@ -208,6 +213,11 @@ public final class Replayer implements AutoCloseable {
     List<String> command = new ArrayList<>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
     command.add("-Xmx256m");
+    // HotSpot can fold the random salt and direction into these iterators during VM
+    // startup, before Worker.main can set the session values. Keep their reads live.
+    command.add("-XX:CompileCommand=quiet");
+    for (String type : List.of("SetN$SetNIterator", "MapN$MapNIterator", "Set12*"))
+      command.add("-XX:CompileCommand=exclude,java/util/ImmutableCollections$" + type + ".*");
     command.add("-Djava.security.manager=allow");
     for (String pkg :
         List.of(
@@ -251,6 +261,11 @@ public final class Replayer implements AutoCloseable {
       throws IOException {
     DataOutputStream out = new DataOutputStream(worker.getOutputStream());
     if (first) {
+      out.writeBoolean(order.isPresent());
+      if (order.isPresent()) {
+        out.writeLong(order.get().salt());
+        out.writeBoolean(order.get().isReversed());
+      }
       out.writeInt(watched.size());
       for (MethodRef ref : watched) {
         out.writeUTF(ref.className());

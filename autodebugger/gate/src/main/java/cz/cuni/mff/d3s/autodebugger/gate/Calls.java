@@ -3,6 +3,7 @@ package cz.cuni.mff.d3s.autodebugger.gate;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.Recording;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -10,6 +11,10 @@ import java.util.function.Predicate;
 @FunctionalInterface
 public interface Calls {
   Recording read();
+
+  default List<Policy.Shortfall> shortfalls() {
+    return List.of();
+  }
 
   default Optional<Path> trace() {
     return Optional.empty();
@@ -43,7 +48,8 @@ public interface Calls {
             all.calls().stream().filter(c -> selected.test(c.method())).toList(),
             all.crossings(),
             all.dropped(),
-            all.problems());
+            all.problems(),
+            all.immutableOrder());
       }
     };
   }

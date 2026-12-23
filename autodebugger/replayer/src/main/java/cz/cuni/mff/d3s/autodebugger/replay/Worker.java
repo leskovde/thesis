@@ -25,8 +25,11 @@ public final class Worker {
     DataOutputStream out = new DataOutputStream(System.out);
     System.setIn(InputStream.nullInputStream());
     System.setOut(new PrintStream(OutputStream.nullOutputStream()));
+    Memory.fixIterationOrder(
+        in.readBoolean()
+            ? Optional.of(new TraceEvent.ImmutableOrder(in.readLong(), in.readBoolean()))
+            : Optional.empty());
     EffectGuard guard = EffectGuard.install();
-    Memory.fixIterationOrder();
     Map<MethodRef, Integer> watched = new HashMap<>();
     int count = in.readInt();
     for (int i = 0; i < count; i++)

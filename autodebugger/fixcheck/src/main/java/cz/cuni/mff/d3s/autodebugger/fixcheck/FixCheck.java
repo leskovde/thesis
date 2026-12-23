@@ -33,9 +33,30 @@ public record FixCheck(
   public Result check(Recording recording, Set<MethodRef> watched, Listener listener) {
     var rows = new ArrayList<Row>();
     var proof = new Testimony();
-    try (var old = new Replayer(oldPath, recording.crossings(), timeout, oldPath);
-        var next = new Replayer(newPath, recording.crossings(), timeout, oldPath, watched);
-        var predicates = new Replayer(oldPath, recording.crossings(), timeout, oldPath)) {
+    try (var old =
+            new Replayer(
+                oldPath,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                Set.of(),
+                recording.immutableOrder());
+        var next =
+            new Replayer(
+                newPath,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                watched,
+                recording.immutableOrder());
+        var predicates =
+            new Replayer(
+                oldPath,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                Set.of(),
+                recording.immutableOrder())) {
       for (CallRecord call : recording.calls()) {
         var before = old.observe(call);
         var after = next.measure(call);

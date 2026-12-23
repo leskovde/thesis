@@ -15,7 +15,14 @@ class PolicyTest {
     var row = new Row(1, "key", FixReport.Status.UNFAITHFUL, "stale", Optional.empty(), List.of());
     var facts =
         new Facts(
-            List.of(row), 1, List.of("probe"), List.of(), List.of(), List.of(target), List.of());
+            List.of(row),
+            1,
+            List.of("probe"),
+            List.of(),
+            List.of(),
+            List.of(target),
+            List.of(),
+            List.of());
     var binding = new Binding("old", "new", "rules", "pre", "post", "allow", "trace", "v1", "v2");
     var history = new Gate.History("v0", List.of("missing"));
     var stopped = decide(facts, binding, history);
@@ -24,7 +31,8 @@ class PolicyTest {
         List.of(
             "DROPPED", "RECORDING", "UNEXERCISED", "NOT_ON_HEAD", "MISSING_CALL", "INCOMPARABLE"),
         stopped.objections().stream().map(Objection::reason).toList());
-    var empty = new Facts(List.of(), 0, List.of(), List.of(), List.of(), List.of(), List.of());
+    var empty =
+        new Facts(List.of(), 0, List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     assertEquals(Vote.STOP, decide(empty, binding, new Gate.History("v1", List.of())).decision());
   }
 }
