@@ -7,17 +7,22 @@ apps.json lists, and compares the old program with itself. From these rows (<tas
 
 - The calls of a method are counted over all tasks of its program together. If it was called and not one call is
   comparable, it is taken off the list for all these tasks. One comparable call in one task keeps it for all.
+- If not one call of a recording is comparable, the task is recorded again, at most RECORDINGS times in all. That is done
+  before anybody judges a contract, and each attempt is in the row.
 - A method that is not called in the recording of a task is ignored for this task.
 """
 import json
 import subprocess
 import sys
 import threading
+from collections import Counter
 
 from common import ENVIRONMENT, JAVA_HOME, MINUTE, Study, ToolFailure, classes, fresh, full_answer
 from common import gate, method_name, repository, sha256, side_by_side, task_dir, tool, write_json
 
 OPERATIONS = 1000
+RECORDINGS = 3
+COMPARED = ("CHANGED", "UNCHANGED")
 JAVA = str(JAVA_HOME / "bin/java")
 NO_RULES = {"contracts": [], "permissions": [], "classes": None}
 
@@ -61,6 +66,23 @@ def record(study, task, methods, out):
     result = {"seed": values["seed"], "operations": OPERATIONS, "methods": methods, **count(study, trace, methods)}
     write_json(out / "recording.json", result)
     return result
+
+
+def comparable_recording(study, task, methods, out, attempts):
+    """Records into <out>, again if no call is comparable with itself. Adds a line per recording to attempts. The
+    comparison without rules is in <out>/alone; if the last recording is no better, it is used all the same."""
+    for number in range(1, RECORDINGS + 1):
+        result = record(study, task, methods, fresh(out))
+        old = classes(study, task, task)
+        itself = gate(study, out / "trace.adbg", old, old, NO_RULES, out / "alone")
+        rows = full_answer(out / "alone")["report"]["facts"]["rows"]
+        comparable = sum(r["status"] in COMPARED for r in rows)
+        reasons = Counter(r["reason"][:300] for r in rows if r["status"] not in COMPARED)
+        attempts.append({"calls": len(rows), "comparable": comparable, "sha256": result["sha256"],
+                         "reason": reasons.most_common(1)[0][0] if reasons else None})
+        if comparable or not rows:
+            break
+    return {**result, "itself": itself}
 
 
 def attach(app, command, agent, trace, methods, log):
@@ -121,23 +143,24 @@ def survey(study, task):
     """What the recording of the listed methods is worth for this task."""
     def work(_):
         program, listed = program_of(study, task), app_of(study, task)["methods"]
-        out = fresh(study.root / "judged" / f"{task}.survey")
+        out, attempts = study.root / "judged" / f"{task}.survey", []
         try:
-            result = record(study, task, listed, out)
-            old = classes(study, task, task)
-            itself = gate(study, out / "trace.adbg", old, old, NO_RULES, out / "itself")
+            result = comparable_recording(study, task, listed, out, attempts)
+            itself = result.pop("itself")
         except ToolFailure as e:
-            return {"task": task, "program": program, "ok": False, "reason": "tool failure", "detail": str(e)}
+            return {"task": task, "program": program, "ok": False, "reason": "tool failure", "detail": str(e),
+                    "recordings": attempts}
         methods = {}
         names = json.loads((out / "calls.json").read_text())
-        rows = full_answer(out / "itself")["report"]["facts"]["rows"]
+        rows = full_answer(out / "alone")["report"]["facts"]["rows"]
         for name in listed:
             mine = [r for r in rows if is_method(name, names[r["id"]])]
-            bad = [r["reason"] for r in mine if r["status"] not in ("CHANGED", "UNCHANGED")]
+            bad = [r["reason"] for r in mine if r["status"] not in COMPARED]
             methods[name] = {"calls": result["per_method"][name], "comparable": len(mine) - len(bad),
                              "reason": bad[0][:300] if bad else None}
         (out / "trace.adbg").unlink()  # the contracts get recordings of their own
-        return {"task": task, "program": program, "ok": True, "methods": methods, "recording": result, "itself": itself}
+        return {"task": task, "program": program, "ok": True, "methods": methods, "recording": result, "itself": itself,
+                "recordings": attempts}
     return study.once(f"{task}.survey", work)
 
 

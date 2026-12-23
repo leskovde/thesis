@@ -56,6 +56,10 @@ public static boolean name(Object[] before, Object oldResult, Throwable oldThrow
 Return true if this change is one that the task asks for or clearly leaves open. Check both sides: that this is
 a call whose behaviour had to change, and that the new behaviour is the right one.
 
+Cover every input for which the task changes the behaviour, not only inputs that the simulated users happen to use. The tool may
+also try other inputs, and a difference that you do not allow there stops a correct solution. Such cases cost nothing if they do
+not occur.
+
 Each permission also lists the places where the difference may be. Everything else has to stay equal, and the tool
 checks that by itself.
 
@@ -96,7 +100,9 @@ cannot be named on its own; then name the object that holds it.
 11. Rules keep nothing in static fields but constants: numbers, strings, enums, and `List.of(...)` or records of these.
    A rule that reads any other static field, for example an array or a map, gives no answer. The same holds for
    the clock, random numbers and files.
-12. Rules cannot cover what no kept call shows. Leave it out.
+12. A contract needs kept calls that it could call wrong. If the simulated users never reach the case that a contract is about,
+   the tool stops every program. Leave such a contract out, and do not add a method for a case that they never reach. This is not
+   so for the permission of a kept method. It should cover all inputs for which the task changes that method.
 
 OPEN PLACE: what happens when a class has other private fields in the new program, or state has moved to another class.
 

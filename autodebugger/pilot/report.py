@@ -230,6 +230,7 @@ def show(data):
 
     show_methods(data)
     show_calls(data)
+    show_recordings(data)
     print("## Recordings and rules\n")
     lines = []
     for name, row in sorted(data["rules"].items()):
@@ -237,10 +238,11 @@ def show(data):
         seen = itself.get("counts", {})
         lines.append([name, "yes" if row["ok"] else row["reason"], len(row.get("refusals", [])),
                       "yes" if row.get("remarked") else "", ", ".join(row.get("always_wrong", [])),
+                      ", ".join(row.get("told", [])),
                       sum(row["tokens"].values()), rec.get("calls", ""),
                       rec.get("dropped", ""), rec.get("with_gaps", ""), rebased(itself), seen.get("unknown", 0) + seen.get("unfaithful", 0),
                       ", ".join(itself.get("reasons", {})) or itself.get("answer", "")])
-    table(["Task", "Rules", "Refused", "Sent back once", "Says always wrong", "Tokens", "Calls", "Dropped",
+    table(["Task", "Rules", "Refused", "Sent back once", "Says always wrong", "Told: not comparable", "Tokens", "Calls", "Dropped",
            "With gaps", "Re-based", "Not comparable", "Old program against itself"],
           lines)
 
@@ -277,6 +279,19 @@ def show_methods(data):
     failed = [f"{t}: {r['detail']}" for t, r in data["surveys"].items() if not r["ok"]]
     if failed:
         print("Surveys that failed:\n\n- " + "\n- ".join(failed) + "\n")
+
+
+def show_recordings(data):
+    print("## Recorded again (item 23)\n")
+    made = [(f"{t}, survey", r) for t, r in data["surveys"].items()] + [(f"{t}, rules", r) for t, r in data["rules"].items()]
+    made += [(f"{c}, D-author", arms["D-author"]["rules"]) for c, arms in data["changes"].items()
+             if "rules" in arms.get("D-author", {})]
+    attempts = [(name, n, a) for name, row in sorted(made, key=lambda m: m[0])
+                for n, a in enumerate(row.get("recordings", []), 1)]
+    lost = [[name, n, a["calls"], a["reason"]] for name, n, a in attempts if a["calls"] and not a["comparable"]]
+    print(f"{len(attempts)} recordings, {len(lost)} of them without a call that is comparable with itself.\n")
+    if lost:
+        table(["For", "Recording", "Calls", "Most frequent reason"], lost)
 
 
 def show_calls(data):
