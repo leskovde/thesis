@@ -1,6 +1,5 @@
 package cz.cuni.mff.d3s.autodebugger.replay;
 
-import java.lang.reflect.Constructor;
 import java.util.*;
 import org.jspecify.annotations.Nullable;
 
@@ -12,18 +11,7 @@ final class Containers {
 
   static Object build(Class<?> type, List<@Nullable Object> keys, List<@Nullable Object> values)
       throws ReflectiveOperationException {
-    if (Canonical.immutable(type.getName())) {
-      Object first = immutable(type, keys, values);
-      // A backward walk can list colliding keys in the opposite order to insertion.
-      // Retry only for strings so this cannot call application hashCode or equals again.
-      if (isOrdered(first, keys) || !keys.stream().allMatch(String.class::isInstance)) return first;
-      var backwards = new ArrayList<>(keys);
-      var paired = new ArrayList<>(values);
-      Collections.reverse(backwards);
-      Collections.reverse(paired);
-      Object other = immutable(type, backwards, paired);
-      return isOrdered(other, keys) ? other : first;
-    }
+    if (Canonical.immutable(type.getName())) return ImmutableTables.build(type, keys, values);
     Object first = filled(type.getConstructor().newInstance(), keys, values);
     if (isOrdered(first, keys)) return first;
     // A table keeps its size when it is cleared, or gets one from its creator. The size is not
@@ -34,19 +22,6 @@ final class Containers {
       if (isOrdered(other, keys)) return other;
     }
     return first;
-  }
-
-  private static Object immutable(
-      Class<?> type, List<@Nullable Object> keys, List<@Nullable Object> values)
-      throws ReflectiveOperationException {
-    List<@Nullable Object> contents = new ArrayList<>();
-    for (int i = 0; i < keys.size(); i++) {
-      contents.add(keys.get(i));
-      if (Map.class.isAssignableFrom(type)) contents.add(values.get(i));
-    }
-    Constructor<?> constructor = type.getDeclaredConstructor(Object[].class);
-    constructor.setAccessible(true);
-    return constructor.newInstance((Object) contents.toArray());
   }
 
   // The container is new and of an exact JDK class, so no typed view of it exists.

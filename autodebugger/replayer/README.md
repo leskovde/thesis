@@ -361,11 +361,12 @@ making the set and map observe different orders in the same JVM. An unknown
 layout leaves the JVM's own order alone. A missing order or a salt outside the unsigned
 32-bit range selects the previous repeatable fallback (zero and false) on a known layout.
 
-This also affects collections created during a call. A backwards walk can list colliding keys
-in reverse insertion order. For string keys the worker also tries inserting the entries in
-reverse and uses that result only if every key iterates in the recorded order. Other keys
-might run application code on a second insertion. The worker cannot guarantee the same iteration
-order for keys with different hash codes or after a change to the JDK's implementation.
+This also affects collections created during a call. A walk can start in the middle of a run of
+colliding keys and can go backwards, so inserting the keys in the recorded order does not always
+give the recorded table. The worker therefore puts the keys into the slots itself: which slots are
+taken does not depend on the order of insertion, and the recorded order says which key is in
+which of them. It asks each key once for its hash. It cannot do this for keys that have
+another hash code than in the recorded JVM, or after a change to the JDK's implementation.
 Contents are still compared without iteration order. If a restored collection iterates in a
 different order, or the order cannot be checked, only a replay equal to the recorded one
 counts. Changed behaviour or changed input in that case gives NOT_COMPARABLE.
