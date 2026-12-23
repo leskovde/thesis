@@ -158,3 +158,22 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     are in `pilot/changes.tsv`. In a first run a usage limit interrupted 19 authors before they had submitted
     anything; those started again from nothing, as item 9 says. No hidden check has been run on a change, and
     nobody who works on the gate has looked at one.
+18. **How the arms run, fixed on 2026-12-23 before any arm ran and before any hidden check ran on a change.**
+    - *Recording.* The unchanged program is recorded once per task, with 1,000 operations of its simulated users
+      and seed 9 + number of the task (T01: 10, T26: 35). Both changes of one bug use the same recording.
+    - *Methods.* Recorded are the public methods of the program's services that its simulated users call. An agent
+      that sees only the programs lists them once per program. The writer of the contracts may add methods
+      of the old code for its task, as a person who can attach to a running program would. C and D use the same.
+    - *Contract writer.* Claude Opus 5.6, medium effort, a new session per task, in the sandbox of the authors. It
+      sees the task, the old code and the instructions of the gate, and not that a change exists. It is told that a
+      permission alone cannot demand a repair. If its rules do not compile or the gate refuses their form, it gets
+      the message back, at most three tries; after that C and D stop with the reason "no contract".
+      One result per task serves both authors of a bug.
+    - *Arm B.* The same model and effort, a new session per change, with the task, the repository and the change. It
+      may write and run tests, and answers accept or stop with one concrete reason. It is not told about the gate.
+    - *Arm D with the contract of the author.* The author's model gets its own change and the same instructions.
+    - *C* runs with 5 examples and generator seed 1, without and with inputs that make the old program throw (item 8).
+    - *D* runs with calls re-based as in item 15, and reports the decision under the strict rule.
+    - No arm sees the result of another one or of a hidden check. Hidden checks run last.
+    - A crash of our own tools counts as a stop of that arm, with the reason "tool failure", and is not repaired
+      after the freeze. An interruption from outside (usage limit, machine) is repeated from nothing.
