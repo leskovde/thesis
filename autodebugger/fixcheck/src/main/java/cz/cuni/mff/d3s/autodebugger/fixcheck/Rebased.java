@@ -10,14 +10,27 @@ import java.util.Optional;
  * show takes the place of the recorded behaviour. It says nothing about the recorded run.
  *
  * @param call the record with the observed outcome and state after
+ * @param again what the second replay showed, in a JVM of its own
  * @param path where the old version first differs from the recording
  * @param difference the values there, as recorded and then as observed
+ * @param strict what the comparison with the recording says about the call
  */
-public record Rebased(CallRecord call, String path, FixReport.Change difference) {
-  /** Empty if the old version reproduced the call, or gave no answer, or two answers. */
-  static Optional<Rebased> of(CallRecord call, Observation first, Replayer another) {
-    if (!(Replayer.compare(call, first) instanceof Verdict.Diverged diverged)
-        || !(first instanceof Observation.Observed seen)) return Optional.empty();
+public record Rebased(
+    CallRecord call,
+    Observation.Observed again,
+    String path,
+    FixReport.Change difference,
+    FixReport.Row strict) {
+  /**
+   * Empty if the old version reproduced the call, or gave no answer, or two answers. Values behind
+   * a lambda that the call never read count as well, since the checker compares them.
+   */
+  static Optional<Rebased> of(
+      CallRecord call, Observation first, Replayer another, FixReport.Row strict) {
+    if (!(first instanceof Observation.Observed seen)) return Optional.empty();
+    Verdict verdict = Replayer.compare(call, seen);
+    if (verdict instanceof Verdict.Reproduced) verdict = Replayer.compareEntirely(call, seen);
+    if (!(verdict instanceof Verdict.Diverged diverged)) return Optional.empty();
     CallRecord observed =
         new CallRecord(
             call.id(),
@@ -39,6 +52,10 @@ public record Rebased(CallRecord call, String path, FixReport.Change difference)
     var recorded = new Observation.Observed(call.outcome(), call.after(), CrossingPolicy.STRICT);
     return Optional.of(
         new Rebased(
-            observed, diverged.path(), FirstChange.between(recorded, seen, diverged.path())));
+            observed,
+            second,
+            diverged.path(),
+            FirstChange.between(recorded, seen, diverged.path()),
+            strict));
   }
 }

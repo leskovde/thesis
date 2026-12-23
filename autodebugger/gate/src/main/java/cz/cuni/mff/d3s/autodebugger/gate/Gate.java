@@ -73,9 +73,21 @@ public record Gate(
    * Which rows compare the new version with replays of the old one, and not with the recording.
    *
    * @param underStrictRule the decision if these calls had stopped the change
+   * @param warnings signs of a wrong old version or an outdated recording. They stop nothing
    */
   public record Baseline(
-      boolean strictRecording, List<RebasedCalls> rebased, Verdict underStrictRule) {
+      boolean strictRecording,
+      List<RebasedCalls> rebased,
+      Verdict underStrictRule,
+      List<String> warnings) {
+    Baseline(boolean strictRecording, List<RebasedCalls> rebased, Verdict underStrictRule) {
+      this(
+          strictRecording,
+          rebased,
+          underStrictRule,
+          rebased.stream().filter(RebasedCalls::most).map(RebasedCalls::warning).toList());
+    }
+
     public int count() {
       return rebased.stream().mapToInt(m -> m.calls().size()).sum();
     }
@@ -86,7 +98,21 @@ public record Gate(
    *
    * @param compared all calls of the method in this check
    */
-  public record RebasedCalls(MethodRef method, int compared, List<RebasedCall> calls) {}
+  public record RebasedCalls(MethodRef method, int compared, List<RebasedCall> calls) {
+    private boolean most() {
+      return 2 * calls.size() > compared;
+    }
+
+    private String warning() {
+      return "The old version does not repeat most calls of "
+          + method
+          + " ("
+          + calls.size()
+          + " of "
+          + compared
+          + "). Check that it is the version that was recorded";
+    }
+  }
 
   /**
    * One re-based call.

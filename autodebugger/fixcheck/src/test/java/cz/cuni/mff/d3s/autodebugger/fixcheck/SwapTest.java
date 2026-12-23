@@ -51,6 +51,9 @@ class SwapTest {
       "Object[] c = new Object[2]; System.arraycopy(things, 0, c, 1, 1);"
           + " System.arraycopy(things, 1, c, 0, 1); things = c; return null;";
 
+  private static final String SET =
+      "held = java.util.Set.of(\"a\", \"b\", \"c\", \"d\", \"e\"); return null;";
+
   @TempDir static Path folder = Path.of("");
   private final Map<String, Path> compiled = new HashMap<>();
 
@@ -189,6 +192,21 @@ class SwapTest {
   }
 
   private FixReport.Row compare(String old, String next, CallRecord call) throws Exception {
+    var result = check(old, next, call, false);
+    assertEquals(List.of(), result.rebased());
+    return result.report().calls().get(0);
+  }
+
+  /** As the gate does it. The record is of no use, so two replays must stand for it. */
+  private FixReport.Row rebased(String old, String next, CallRecord call) throws Exception {
+    var result = check(old, next, call, true);
+    assertEquals(1, result.rebased().size());
+    assertEquals(compare(old, next, call), result.rebased().get(0).strict());
+    return result.report().calls().get(0);
+  }
+
+  private FixCheck.Result check(String old, String next, CallRecord call, boolean rebase)
+      throws Exception {
     var result =
         new FixCheck(
                 List.of(compile(old)),
@@ -202,17 +220,22 @@ class SwapTest {
                   // The gate looks for other changes than permitted ones in what it is given.
                   if (row.status() == CHANGED)
                     assertNotEquals(seen(before), seen(after.observation()));
-                });
+                },
+                rebase);
     var row = result.report().calls().get(0);
     // The checker cannot know which unsaved object is which.
     boolean hidden = row.difference().filter(d -> d.before().contains("(recorded at ")).isPresent();
     assertEquals(hidden, result.evidence().notes().contains("Changes not claimed"));
-    if (row.status() == UNKNOWN || hidden) assertEquals(List.of(), result.evidence().claims());
+    if (row.status() == UNKNOWN || row.status() == UNFAITHFUL || hidden)
+      assertEquals(List.of(), result.evidence().claims());
+    else if (!result.rebased().isEmpty())
+      assertEquals(
+          Report.Status.WITHOUT_PROOF, Checker.check(result.evidence()).rulings().get(0).status());
     else {
       var ruling = Checker.check(result.evidence()).rulings().get(0).status();
       assertTrue(ruling == Report.Status.ACCEPTED || ruling == Report.Status.WITH_GAPS);
     }
-    return row;
+    return result;
   }
 
   private static List<Snapshot> seen(Observation observation) {
@@ -241,6 +264,23 @@ class SwapTest {
     var change = row.difference().orElseThrow();
     assertTrue(change.path().startsWith(path), change::toString);
     assertNotEquals(change.before(), change.after());
+  }
+
+  /** Another thread called the shop meanwhile, which the recorded state after shows. */
+  @ParameterizedTest
+  @MethodSource("unseen")
+  void aSwapInADisturbedCallIsAChange(String kind, String old, String next, String path)
+      throws Exception {
+    var quiet = record(old, shop(kind, false), List.of());
+    var call = call(quiet.before(), List.of(), quiet.outcome(), counted(quiet.after(), 9));
+    assertEquals(UNFAITHFUL, compare(old, next, call).status());
+    var row = rebased(old, next, call);
+    assertEquals(CHANGED, row.status(), row::toString);
+    var change = row.difference().orElseThrow();
+    assertTrue(change.path().startsWith(path), change::toString);
+    assertNotEquals(change.before(), change.after());
+    var same = rebased(old, "int more = 1; " + old, call);
+    assertEquals(UNCHANGED, same.status(), same::toString);
   }
 
   @ParameterizedTest
@@ -299,18 +339,18 @@ class SwapTest {
             before,
             List.of(),
             new Outcome.Returned(new Snapshot(List.of(), List.of(NULL))),
-            counted(before));
+            counted(before, 1));
     assertEquals(UNCHANGED, compare(NOTHING, "int more = 1; " + NOTHING, call).status());
     var row = compare(NOTHING, HOLDERS, call);
     assertEquals(UNKNOWN, row.status(), row::toString);
     assertTrue(row.reason().contains("Old and new version: Every JVM"), row::toString);
   }
 
-  /** What a call leaves that only counts itself. The old version cannot say so when in doubt. */
-  private static Snapshot counted(Snapshot before) {
+  /** What calls leave that only count themselves. The old version cannot say so when in doubt. */
+  private static Snapshot counted(Snapshot before, int calls) {
     List<HeapNode> nodes = new ArrayList<>(before.nodes());
     var fields = new ArrayList<>(((HeapNode.Instance) nodes.get(0)).fields());
-    fields.replaceAll(f -> f.name().equals("calls") ? field("calls", number(1)) : f);
+    fields.replaceAll(f -> f.name().equals("calls") ? field("calls", number(calls)) : f);
     nodes.set(0, new HeapNode.Instance(SHOP_TYPE, fields));
     return new Snapshot(nodes, before.roots());
   }
@@ -323,12 +363,82 @@ class SwapTest {
       if (nodes.get(i) instanceof HeapNode.Lambda) nodes.set(i, fee("percent", "I", number(99)));
     var after = new Snapshot(nodes, call.after().roots());
     var disturbed = call(call.before(), List.of(), call.outcome(), after);
+    String same = "int more = 1; " + NOTHING;
+    // This one does itself what the other thread did, so it ends exactly as was recorded.
+    String imitation = "first.kept = percent(99); second.kept = percent(99); return null;";
     // The checker compares with the recording, so nobody vouches for either answer.
-    for (String next : List.of("int more = 1; " + NOTHING, HOLDERS)) {
+    for (String next : List.of(same, HOLDERS, imitation)) {
       var row = compare(NOTHING, next, disturbed);
       assertEquals(UNKNOWN, row.status(), row::toString);
       assertTrue(row.reason().contains("Independent checker"), row::toString);
+      var again = rebased(NOTHING, next, disturbed);
+      assertEquals(next.equals(same) ? UNCHANGED : CHANGED, again.status(), again::toString);
     }
+    var moved = check(NOTHING, same, disturbed, true).rebased().get(0);
+    assertTrue(moved.path().endsWith(".kept.arg$1"), moved::path);
+    assertEquals(
+        List.of("99", "5"), List.of(moved.difference().before(), moved.difference().after()));
+  }
+
+  private static Snapshot with(Snapshot graph, int node, HeapNode other) {
+    List<HeapNode> nodes = new ArrayList<>(graph.nodes());
+    nodes.set(node, other);
+    return new Snapshot(nodes, graph.roots(), graph.statics());
+  }
+
+  /** Whatever else the checker refuses is no sign of another thread. */
+  @Test
+  void onlyAnotherValueBehindALambdaReplacesTheRecord() throws Exception {
+    var gap = record(NOTHING, shop("lambda with unsaved", false), List.of());
+    var after = gap.after();
+    for (int i = 0; i < after.nodes().size(); i++)
+      if (after.nodes().get(i) instanceof HeapNode.Opaque)
+        after = with(after, i, new HeapNode.Instance(THREAD, List.of()));
+    var saved = call(gap.before(), List.of(), gap.outcome(), after);
+
+    var ordered = record(SET, shop("lambda", false), List.of());
+    var other = call(ordered.before(), List.of(), ordered.outcome(), shuffled(ordered.after()));
+
+    var calls = Map.of(NOTHING, saved, SET, other);
+    for (String old : calls.keySet()) {
+      var call = Objects.requireNonNull(calls.get(old));
+      var result = check(old, "int more = 1; " + old, call, true);
+      var row = result.report().calls().get(0);
+      assertEquals(UNKNOWN, row.status(), row::toString);
+      assertTrue(row.reason().contains("Independent checker"), row::toString);
+      assertEquals(List.of(), result.rebased());
+    }
+  }
+
+  /** JVMs only differ in where they start and in the direction, so none has this order. */
+  private static Snapshot shuffled(Snapshot graph) {
+    for (int i = 0; i < graph.nodes().size(); i++)
+      if (graph.nodes().get(i) instanceof HeapNode.Hashed set) {
+        List<HeapNode.Entry> entries = new ArrayList<>(set.entries());
+        Collections.swap(entries, 0, 1);
+        return with(graph, i, new HeapNode.Hashed(set.type(), entries));
+      }
+    throw new IllegalArgumentException("No set");
+  }
+
+  @Test
+  void theCheckerMustSeeTwoEqualReplays() throws Exception {
+    var record = record(SET, shop("lambda", false), List.of());
+    var call = call(record.before(), List.of(), record.outcome(), counted(record.after(), 9));
+    var first = new Observation.Observed(record.outcome(), record.after(), CrossingPolicy.STRICT);
+    var second =
+        new Observation.Observed(record.outcome(), shuffled(record.after()), CrossingPolicy.STRICT);
+    assertInstanceOf(
+        cz.cuni.mff.d3s.autodebugger.replay.Verdict.Reproduced.class,
+        Replayer.compare(first, second));
+    var agreeing = new Testimony(Optional.empty());
+    assertEquals(Optional.empty(), agreeing.include(call, Optional.of(first), first, first, false));
+    var disagreeing = new Testimony(Optional.empty());
+    var problem = disagreeing.include(call, Optional.of(second), first, first, false);
+    // To the checker they contradict each other.
+    assertTrue(problem.orElseThrow().contains("the trials are not credible"), problem::get);
+    var report = FixReport.of(List.of(), 0, List.of(), Optional.empty());
+    assertEquals(List.of(), disagreeing.finish(List.of(call), report).trials());
   }
 
   /** The checker does not credit a trial that ends with more unsaved objects than it started. */

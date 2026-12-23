@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import cz.cuni.mff.d3s.autodebugger.evidence.*;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.Condition;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.FixCheck;
+import cz.cuni.mff.d3s.autodebugger.fixcheck.Recording;
 import cz.cuni.mff.d3s.autodebugger.replay.*;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
@@ -154,7 +155,8 @@ class RebaseTest {
     Path old = program("old", CACHED);
     Path same =
         program("same", "int price = key * 10; cache.putIfAbsent(key, price); return price;");
-    var calls = Calls.recorded(record(old), PRICE::equals);
+    Path trace = record(old);
+    var calls = Calls.recorded(trace, PRICE::equals);
     var recorded = calls.read().calls();
 
     var result = gate(old, same, false).check(calls, NONE);
@@ -206,6 +208,30 @@ class RebaseTest {
     assertTrue(confirmed.allConfirmed(), confirmed::toString);
     assertFalse(confirmed.allAccepted());
     assertTrue(confirmed.toString().contains("what was recorded, but"), confirmed::toString);
+
+    // Both replays that ran are in the evidence, and not one of them twice.
+    var twoReplays = plain.check(calls.read(), Set.of(), (call, row, a, b) -> {}, true);
+    var again = twoReplays.rebased().get(0).again();
+    var written = twoReplays.evidence().trials();
+    var one = assertInstanceOf(Trial.Observed.class, written.get(2).result());
+    var other = assertInstanceOf(Trial.Observed.class, written.get(3).result());
+    assertEquals(List.of(0, 1, 0, 0, 1), written.stream().map(Trial::version).toList());
+    assertSame(again.after(), other.after());
+    assertSame(again.outcome(), other.outcome());
+    assertNotSame(again.after(), one.after());
+
+    // One of two calls is not most of them. If it is the only one, the report warns, and accepts.
+    assertEquals(List.of(), report.baseline().warnings());
+    var second =
+        new Recording(
+            recorded.subList(1, 2),
+            recording.crossings(),
+            recording.dropped(),
+            recording.problems(),
+            recording.immutableOrder());
+    var alone = gate(old, same, false).check(Calls.from(trace, second), NONE).report();
+    assertEquals(ACCEPT, alone.verdict().decision());
+    assertTrue(alone.baseline().warnings().get(0).contains("(1 of 1)"));
 
     var trials = evidence.trials();
     var honest = new Claim.ChangesRebased(0, 0, List.of(2L), List.of());
