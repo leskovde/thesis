@@ -236,12 +236,34 @@ do proves nothing, because calls can be dropped or not probed.
 * `sun.misc.Unsafe`, and JDK code not listed above that reads private fields by itself.
 * An array with a gap given to a method that an application class inherits from the JDK, such as
   `writeObject` of its own `ObjectOutputStream`. Calls are recognised by the class they name.
-* Two gaps of one type that swap places. Snapshots do not say which is which.
+* Two unsaved objects of one type that swap places, when a replay is compared with the recording.
+  Snapshots do not say which is which, unless the recorder numbered them. Two replays of one record
+  do know, see below.
 * An application static that the call writes and the record does not list. Nothing compares it.
 * An initialiser that first runs during the replay may change recorded state that it changed long
   before the call in the recorded JVM.
 * The table size of a hash container is guessed from its order of iteration. A key added during the
   replay can iterate elsewhere than in the recorded JVM.
+
+### Two versions
+
+`Replayer.compare(old, next)` compares two replays of one record with each other. The recording
+cannot tell what the call did from what another thread did, so a comparison with it leaves out what
+unread lambdas captured. Between two versions no other thread exists. They must agree on that too,
+and on which recorded object is in the place of each unsaved one. If either replay may have iterated
+a collection in an order of its own, a difference gives no answer.
+
+What two versions still do differently without anyone seeing it:
+
+* They swap two objects that look the same: same class, same contents. This includes lambdas of one
+  piece of code that captured equal values, and JDK objects that were left closed.
+* The result is, or is not, the same object as one in the state after. Outcome and state are two
+  snapshots.
+* What is inside an unsaved object, or reached only through one. The replay ends if the program reads
+  it, but not if a crossing or JDK code that nobody watches does.
+* They write an application static that the record does not list.
+* They call something that is neither a crossing nor in the snapshots, such as a logger.
+* The order of keys in `Map.of` and `Set.of`, and anything else under "What can still fool it".
 
 Capture looks for constants on the target, encountered types, their supertypes and enclosing
 classes. It checks which application classes have already loaded and skips uninitialized

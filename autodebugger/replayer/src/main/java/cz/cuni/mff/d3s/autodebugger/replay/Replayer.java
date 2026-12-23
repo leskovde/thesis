@@ -87,6 +87,16 @@ public final class Replayer implements AutoCloseable {
     return Compare.judge(call, actual);
   }
 
+  /**
+   * Compares what two versions did from one recorded state. This sees more than comparing each with
+   * the recording, which does not say what other threads did or which unsaved object is which.
+   */
+  public static Verdict compare(Observation.Observed old, Observation.Observed next) {
+    if (old.policy() != CrossingPolicy.STRICT || next.policy() != CrossingPolicy.STRICT)
+      throw new IllegalArgumentException("Only strict replays can be compared");
+    return Compare.versions(old, next);
+  }
+
   public Observation observe(CallRecord call) {
     return execute(call, null, CrossingPolicy.STRICT);
   }

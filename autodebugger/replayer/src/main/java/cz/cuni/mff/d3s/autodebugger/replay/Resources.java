@@ -56,7 +56,7 @@ final class Resources {
               restore.loader(),
               interfaces(type).toArray(new Class<?>[0]),
               (self, method, arguments) -> ask(crossings, gap, self, method, arguments));
-      gaps.add(made, new Resource(type, new Gaps.Known(node, List.of(), gap)));
+      gaps.add(made, new Resource(type, new Gaps.Known(node, List.of(), gap, 0)));
       byIdentity.put(identity, made);
       return made;
     } catch (ClassNotFoundException | LinkageError | IllegalArgumentException impossible) {

@@ -22,8 +22,8 @@ final class Canonical {
     // Contents usually follow their containers, so nested sets are sorted before outer ones.
     for (int i = nodes.size() - 1; i >= 0; i--) {
       HeapNode node = nodes.get(i);
-      if (node instanceof HeapNode.Opaque)
-        nodes.set(i, new HeapNode.Opaque(node.type(), Resources.identity(node).orElse("")));
+      if (node instanceof HeapNode.Opaque unsaved)
+        nodes.set(i, new HeapNode.Opaque(node.type(), Unsaved.identity(unsaved).orElse("")));
       else if (isNamedLambda(node)) {
         var constant = (HeapNode.StaticConstant) node;
         nodes.set(
