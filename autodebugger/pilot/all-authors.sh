@@ -15,14 +15,14 @@ plan() {
 }
 one() {
   dir="$out/$1-$2-$3"
-  [ ! -e "$dir/result.txt" ] || return 0
+  [ ! -e "$dir/result.txt" ] && [ ! -e "$out/stopped" ] || return 0
   # Interrupted from outside, for example by a usage limit: start this change again from nothing.
   [ ! -e "$dir" ] || mv "$dir" "$dir.interrupted.$(date +%s)"
   "$pilot/give-task.sh" "$2" "$dir" > /dev/null
-  "$here/author.sh" "$dir" "$3" > "$dir.out" 2>&1 || echo "$1 $2 $3 interrupted"
+  "$here/author.sh" "$dir" "$3" > "$dir.out" 2>&1 || { echo "$1 $2 $3 interrupted"; touch "$out/stopped"; }
 }
 export -f one; export here pilot out
 shift 2; wanted=$(IFS='|'; echo "${*:-astra|sonnet|haiku}")
-plan > "$out/plan.txt"
+plan > "$out/plan.txt"; rm -f "$out/stopped"
 xargs -P 2 -L 1 bash -c 'one "$@"' _ < <(grep -E " ($wanted)\$" "$out/plan.txt")
 cat "$out"/*/result.txt | cut -d' ' -f1-3 | sort | uniq -c
