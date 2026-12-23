@@ -220,3 +220,11 @@ that time; nobody working on the gate, the coordinator included, had seen a task
       also shows how many wrong changes were stopped because of a difference or a broken contract.
     - *The instructions for the contract writer* were written by somebody who knew the gate and the faults of our own
       programs. The task writer, who knows the pilot tasks, checks them for hints before the freeze.
+21. **The task writer read the instructions of the contract writer and of arm B, 2026-12-23**, before the freeze. It found
+    no rule that gives away a solution, and suggested neutral words where an example or a warning came close to the
+    programs. It also found three places where a fair reviewer in arm B could be counted as wrong only because the hidden checks judge
+    behaviour. All suggestions are taken over. The task writer now knows how the arms work. If a task or a
+    hidden check ever has to change, somebody else does it, or the change is reported here.
+    **A feature or a bug fix that also repairs a fault which its task does not mention** counts as right if the hidden check
+    passes it. If the gate stops it, that is a wrong stop, and counts against the gate. Such cases are also counted
+    separately. (For refactorings, item 10 stays.)
