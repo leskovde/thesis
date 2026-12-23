@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sandbox-test.py <study>: from inside a session's sandbox, what must be closed is closed. Uses no model."""
+"""sandbox-test.py <study> <changes.tsv>: from inside a session's sandbox, what must be closed is closed. Uses no model."""
 import sys
 from pathlib import Path
 
@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import HERE, Study, box, copy_program, fresh  # noqa: E402
 
 study = Study(sys.argv[1])
+study.start(sys.argv[2], 8)
 change = next(iter(study.changes.values()))
 other = fresh(study.root / "s/other")
 (other / "secret.txt").write_text("x")

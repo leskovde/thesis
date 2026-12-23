@@ -21,7 +21,8 @@
   "warm_up": 64,
   "methods": [
    "org.example.billing.TextOrderParser#parse",
-   "org.example.billing.VatTotalsCalculator#totals"
+   "org.example.billing.VatTotalsCalculator#totals",
+   "org.example.billing.BillingService#processInbox"
   ]
  },
  "shop": {
@@ -45,7 +46,8 @@
   },
   "warm_up": 64,
   "methods": [
-   "org.example.shop.CachingQuoteService#quote"
+   "org.example.shop.CachingQuoteService#quote",
+   "org.example.shop.PriceRule#toString"
   ]
  },
  "warehouse": {

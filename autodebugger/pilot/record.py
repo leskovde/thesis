@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""record.py <study> <task> [method ...]     tries a recording and prints what it is worth
+"""record.py <study> [task ...]     which of the listed methods can be checked at all?
 
-Runs the unchanged program with the operations and the seed of the protocol, records the listed methods
-of the program (apps.json) and any others that are named, and compares the old program with itself.
-Whatever is not comparable here stops every change in arm D.
+Runs the unchanged program of each task with the operations and the seed of the protocol, records the methods that
+apps.json lists, and compares the old program with itself. From these rows (<task>.survey) follows one row,
+`methods`, by a rule that was fixed before any recording of the pilot:
+
+- The calls of a method are counted over all tasks of its program together. If it was called and not one call is
+  comparable, it is taken off the list for all these tasks. One comparable call in one task keeps it for all.
+- A method that is not called in the recording of a task is ignored for this task.
 """
-import collections
 import json
 import subprocess
 import sys
 import threading
 
-from common import ENVIRONMENT, JAVA_HOME, MINUTE, Study, ToolFailure, classes, fresh, gate, repository
-from common import sha256, task_dir, tool, write_json
+from common import ENVIRONMENT, JAVA_HOME, MINUTE, Study, ToolFailure, classes, fresh, full_answer
+from common import gate, method_name, repository, sha256, side_by_side, task_dir, tool, write_json
 
 OPERATIONS = 1000
 JAVA = str(JAVA_HOME / "bin/java")
@@ -23,15 +26,22 @@ def seed(task):
     return 9 + int(task[1:])
 
 
+def program_of(study, task):
+    return repository(task_dir(study, task)).name
+
+
 def app_of(study, task):
-    name = repository(task_dir(study, task)).name
-    return study.apps[name]
+    return study.apps[program_of(study, task)]
 
 
-def record(study, task, extra, out):
+def is_method(listed, method):
+    """Whether a name from a list, with or without a descriptor, means this method."""
+    return listed in (method, method.split("(")[0])
+
+
+def record(study, task, methods, out):
     """Records into <out>/trace.adbg. Returns counts, and the methods that could not be recorded."""
     app, old = app_of(study, task), classes(study, task, task)
-    methods = list(dict.fromkeys(app["methods"] + extra))
     data = out / "data"
     data.mkdir()
     values = {"seed": seed(task), "operations": OPERATIONS, "directory": data}
@@ -87,10 +97,6 @@ def attach(app, command, agent, trace, methods, log):
             program.kill()
 
 
-def name(method):
-    return f"{method['className']}#{method['name']}{method['descriptor']}"
-
-
 def count(study, trace, methods):
     calls, offset = [], 0
     while True:
@@ -103,22 +109,72 @@ def count(study, trace, methods):
         if offset >= page["total"]:
             break
     coverage = page["coverage"]
-    recorded = collections.Counter(c["method"].split("(")[0] for c in calls)
+    write_json(trace.with_name("calls.json"), {c["id"]: c["method"] for c in calls})
     return {"calls": len(calls), "with_gaps": sum(not c["complete"] for c in calls),
             "dropped": int(coverage["dropped"]), "ended": coverage["ended"],
-            "per_method": {m: recorded[m.split("(")[0]] for m in methods},
-            "failed": [f"{name(g['method'])}: {g['reason']}" for g in coverage["gaps"] if g["tag"] == "ProbeFailed"],
+            "per_method": {m: sum(is_method(m, c["method"]) for c in calls) for m in methods},
+            "failed": [f"{method_name(g['method'])}: {g['reason']}" for g in coverage["gaps"] if g["tag"] == "ProbeFailed"],
             "bytes": trace.stat().st_size, "sha256": sha256(trace)}
 
 
+def survey(study, task):
+    """What the recording of the listed methods is worth for this task."""
+    def work(_):
+        program, listed = program_of(study, task), app_of(study, task)["methods"]
+        out = fresh(study.root / "judged" / f"{task}.survey")
+        try:
+            result = record(study, task, listed, out)
+            old = classes(study, task, task)
+            itself = gate(study, out / "trace.adbg", old, old, NO_RULES, out / "itself")
+        except ToolFailure as e:
+            return {"task": task, "program": program, "ok": False, "reason": "tool failure", "detail": str(e)}
+        methods = {}
+        names = json.loads((out / "calls.json").read_text())
+        rows = full_answer(out / "itself")["report"]["facts"]["rows"]
+        for name in listed:
+            mine = [r for r in rows if is_method(name, names[r["id"]])]
+            bad = [r["reason"] for r in mine if r["status"] not in ("CHANGED", "UNCHANGED")]
+            methods[name] = {"calls": result["per_method"][name], "comparable": len(mine) - len(bad),
+                             "reason": bad[0][:300] if bad else None}
+        (out / "trace.adbg").unlink()  # the contracts get recordings of their own
+        return {"task": task, "program": program, "ok": True, "methods": methods, "recording": result, "itself": itself}
+    return study.once(f"{task}.survey", work)
+
+
+def method_list(study):
+    """The methods to record for each task, from the rows of the survey."""
+    rows = [study.row(f"{task}.survey") for task in study.tasks]
+    removed, recorded, ignored = {}, {}, {}
+    for program in sorted({r["program"] for r in rows}):
+        good = [r["methods"] for r in rows if r["program"] == program and r["ok"]]
+        for name in study.apps[program]["methods"]:
+            calls, comparable = (sum(m[name][k] for m in good) for k in ("calls", "comparable"))
+            if calls and not comparable:
+                reason = next(m[name]["reason"] for m in good if m[name]["reason"])
+                removed.setdefault(program, {})[name] = {"calls": calls, "tasks": len(good), "reason": reason}
+    for row in rows:
+        left = [m for m in study.apps[row["program"]]["methods"] if m not in removed.get(row["program"], {})]
+        silent = [m for m in left if row["ok"] and not row["methods"][m]["calls"]]
+        recorded[row["task"]] = [m for m in left if m not in silent]
+        ignored[row["task"]] = silent
+    return {"removed": removed, "recorded": recorded, "ignored": ignored}
+
+
+def survey_all(study):
+    """All surveys and the list; True if nothing interrupted them."""
+    if not side_by_side(study, [lambda t=t: survey(study, t) for t in study.tasks]):
+        return False
+    return side_by_side(study, [lambda: study.once("methods", lambda _: method_list(study))])
+
+
 def main():
-    study, task, extra = Study(sys.argv[1]), sys.argv[2], sys.argv[3:]
-    out = fresh(study.root / "tries" / task)
-    result = record(study, task, extra, out)
-    print(json.dumps(result, indent=1))
-    old = classes(study, task, task)
-    itself = gate(study, out / "trace.adbg", old, old, NO_RULES, out / "itself")
-    print("the old program against itself:", json.dumps(itself, indent=1))
+    study = Study(sys.argv[1])
+    if sys.argv[2:]:
+        sys.exit(0 if side_by_side(study, [lambda t=t: survey(study, t) for t in sys.argv[2:]]) else 3)
+    done = survey_all(study)
+    if done:
+        print(json.dumps({k: study.row("methods")[k] for k in ("removed", "ignored")}, indent=1))
+    sys.exit(0 if done else 3)
 
 
 if __name__ == "__main__":

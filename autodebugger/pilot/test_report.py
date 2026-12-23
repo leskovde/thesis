@@ -31,7 +31,7 @@ def rows():
             stop = change in stops.split()
             reasons = (D_REASONS[change] if arm == "D" else {"reviewer": 1}) if stop else {}
             row = {**about, "key": f"{change}.{arm}", "arm": arm, "answer": "stop" if stop else "accept",
-                   "reasons": reasons, "first": {"call": "7" if arm == "D" else None} if stop else None, "seconds": 30}
+                   "reasons": reasons, "first": None, "shown": {"name": "x"} if stop and arm == "D" else None, "seconds": 30}
             if arm == "B":
                 row["own"] = {"tokens": {"input": 5, "cached": 50, "output": 5}, "dollars": 0.1}
             if arm not in ("A", "B"):
@@ -61,6 +61,39 @@ class ReportTest(unittest.TestCase):
         self.assertEqual((3, 5, 0, 3, 2), self.errors("C-throws"))  # accepts 02 04 08
         self.assertEqual((2, 5, 1, 3, 4), self.errors("D"))         # accepts 03 04, stops 06
         self.assertEqual((2, 5, 2, 3, 5), self.errors("D-strict"))  # stops 06 and 07
+
+    def test_behaviour_or_only_technical(self):
+        changed = rows()
+        for row in changed:
+            if row["key"] == "02.D":
+                row["reasons"] = {"INCOMPARABLE": 7}
+            if row["key"] == "08.D":  # one reason about behaviour is enough
+                row["reasons"] = {"INCOMPARABLE": 7, "UNEXPLAINED": 1}
+        s = report.score(report.load(changed), "D", self.all)
+        # Of five wrong ones 03 and 04 are accepted, 01 and 08 stopped for behaviour, 02 only technically.
+        self.assertEqual((2, 2), (s["wrong accepted"], s["wrong, by behaviour"]))
+        self.assertEqual(3, report.score(self.data, "B", self.all)["wrong, by behaviour"])
+
+    def test_shown_calls(self):
+        # D stops 01, 02, 06 and 08, and shows a call each time.
+        shown = [{"key": f"{c}.shown.x", "change": c, "name": "x", "answer": answer, "comment": "a | b\nc", "seconds": 1,
+                  "own": {"tokens": {"input": 1}}} for c, answer in [("01", "decides"), ("02", "unclear"), ("06", "unclear")]]
+        data = report.load(rows() + shown, [("call", "02.shown.x", "decides"), ("call", "06.shown.x", "does not decide")])
+        s = report.score(data, "D", self.all)
+        self.assertEqual((4, 2), (s["with a call"], s["decided by it"]))
+        self.assertEqual("not judged", report.settles(data, "08", data["changes"]["08"]["D"]))
+        self.assertEqual(0, report.score(data, "B", self.all)["with a call"])
+        self.assertIn("| 02.shown.x | D, D-strict | unclear | decides         | a \\| b c |", self.shown(data))
+
+    def test_methods_and_unmentioned_repairs(self):
+        methods = {"key": "methods", "recorded": {}, "ignored": {"T02": ["b.B#n"], "T03": ["b.B#n"]},
+                   "removed": {"app": {"a.A#m": {"calls": 250, "tasks": 2, "reason": "a gap"}}}}
+        text = self.shown(report.load(rows() + [methods], [("change", "06", "also-repairs")]))
+        self.assertIn("| app     | a.A#m  | 250   | 2        | a gap |", text)
+        self.assertIn("| b.B#n  | T02 T03  |", text)
+        # Change 06 is right although it repairs more, so stopping it stays an error of the gate.
+        part = text.split("(item 21)")[1].split("##")[0]
+        self.assertRegex(part, r"\| D +\| 1 +\| 0 of 0 +\| 0 +\| 0 +\| 1 of 1 ")
 
     def test_shared_rules_cost_once(self):
         tokens, seconds, dollars = report.cost(self.data, "D", ["01", "02", "03"])
@@ -107,12 +140,15 @@ class ReportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             report.load(changed)
 
-    def test_whole_report(self):
+    def shown(self, data):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            report.show(self.data)
-        self.assertIn("**Provisional.**", out.getvalue())
-        self.assertIn("without them", out.getvalue().lower())
+            report.show(data)
+        return out.getvalue()
+
+    def test_whole_report(self):
+        self.assertIn("**Provisional.**", self.shown(self.data))
+        self.assertIn("without them", self.shown(self.data).lower())
 
 
 if __name__ == "__main__":
