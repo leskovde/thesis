@@ -154,3 +154,7 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     for six tasks. The set and its hash stay as in item 13. For a refactoring, a hidden check alone also passes an
     author who did nothing. We count that as right for the gate, because nothing got worse, and report it as not
     done. The sandbox also hides the changes of the other authors. The 20 changes of Sonnet and Haiku start now.
+17. **The 20 changes of Sonnet and Haiku exist since 2026-12-23, 05:13**, each from the first try. Their commits
+    are in `pilot/changes.tsv`. In a first run a usage limit interrupted 19 authors before they had submitted
+    anything; those started again from nothing, as item 9 says. No hidden check has been run on a change, and
+    nobody who works on the gate has looked at one.
