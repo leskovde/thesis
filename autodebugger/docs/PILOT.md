@@ -140,3 +140,12 @@ that time; nobody working on the gate, the coordinator included, had seen a task
 14. GPT-6.3 Astra cannot be used until 2026-12-28 (usage limit). The plan of item 9 stays: the other two
     authors make their 20 changes, and Astra makes its 10 when it is available. Nobody who builds the gate looks
     at a change before the gate is frozen.
+15. **Calls that other threads disturbed, 2026-12-23, before any change existed.** Found in our own shop with seed 1:
+    in 16 of 64 recorded calls another thread filled the shared price cache during the call. A replay of the call
+    alone cannot give the recorded state, so the call was "not faithful", and by item 1 one such call stops every
+    change. Any server that shares state between threads has such calls. New rule for D: if the old version,
+    replayed twice on the recorded input, gives the same behaviour both times without touching a gap, that
+    behaviour replaces the recorded one as the baseline, as arm C has always done it. Such calls are marked and
+    counted. They say what both versions do on an input that really occurred, and nothing about the recorded
+    run. A call that reads a gap, meets an unknown crossing or gives two different replays still stops.
+    **This helps D.** So we also report how D would have decided under the old rule.
