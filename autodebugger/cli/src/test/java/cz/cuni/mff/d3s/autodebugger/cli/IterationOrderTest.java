@@ -78,7 +78,8 @@ class IterationOrderTest {
     Path trace = dir.resolve(name);
     var nothing = new Outcome.Returned(new Snapshot(List.of(), List.of(new Value.Null())));
     try (var worker =
-            new Replayer(List.of(dir), Set.of(), Duration.ofSeconds(30), Set.of(), order);
+            new Replayer(
+                List.of(dir), Set.of(), Duration.ofSeconds(30), List.of(dir), Set.of(), order);
         var sink = TraceFile.create(trace)) {
       sink.accept(new TraceEvent.SessionStarted(TraceFile.VERSION, "test", 1, false, order));
       for (int i = 0; i < 3; i++) {

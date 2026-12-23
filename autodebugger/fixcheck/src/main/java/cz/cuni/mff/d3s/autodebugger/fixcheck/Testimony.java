@@ -33,7 +33,7 @@ final class Testimony {
   Optional<String> include(
       CallRecord call, Observation.Observed old, Observation.Observed next, boolean differs) {
     var pair = List.of(trial(0, call, old), trial(1, call, next));
-    int gaps = old.gaps().count();
+    int gaps = Claim.WithGaps.in(call.before());
     var one = List.of(call.id());
     // The checker uses the wire graph, while replay can normalize JDK iteration order
     // and opaque descriptions. Require support under both semantics for every claim.

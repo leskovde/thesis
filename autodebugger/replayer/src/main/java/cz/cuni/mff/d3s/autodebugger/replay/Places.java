@@ -51,6 +51,7 @@ final class Places {
   /** The shortest way to a node. */
   String of(int node) {
     Deque<String> path = new ArrayDeque<>();
+    if (node < 0) return where;
     for (int at = node; at >= 0; at = parents[at]) path.push(steps[at]);
     return where + "/" + String.join("", path);
   }
@@ -127,6 +128,7 @@ final class Places {
       return "." + instance.fields().get(position).name();
     if (node instanceof HeapNode.Hashed)
       return (position % 2 == 0 ? ".key[" : ".value[") + position / 2 + "]";
+    if (node instanceof HeapNode.Lambda) return ".arg$" + (position + 1);
     return "[" + position + "]";
   }
 }

@@ -31,6 +31,12 @@ cat > "$log/sandbox.sb" <<P
   (subpath "$HOME/.codex/memories")
   (regex #"^$HOME/\.claude/projects/.*diploma")
   (regex #"^/private/tmp/claude-[0-9]+/.*diploma"))
+; Nor the changes of the other authors, or what they said while making them.
+(deny file-read* file-write* (subpath "$(dirname "$work")"))
+(allow file-read-metadata (subpath "$(dirname "$work")"))
+(allow file-read* file-write* (subpath "$work"))
+(deny file-read* file-write* (regex #"^$HOME/\.claude/projects/.*maintenance"))
+(allow file-read* file-write* (subpath "$HOME/.claude/projects/$(printf %s "$repo" | sed 's/[^A-Za-z0-9]/-/g')"))
 P
 
 # A Gradle daemon of its own: one started outside would build outside the sandbox.

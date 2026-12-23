@@ -41,6 +41,7 @@ final class Graph {
           + (field.declaringClass().equals(instance.type()) ? "" : field.declaringClass() + "::")
           + field.name();
     }
+    if (node instanceof HeapNode.Lambda) return ".arg$" + (slot + 1);
     if (node instanceof HeapNode.Hashed) {
       return "[" + (slot / 2) + "]" + (slot % 2 == 0 ? ".key" : ".value");
     }
@@ -68,6 +69,9 @@ final class Graph {
         entries.add(new HeapNode.Entry(slots.get(i), slots.get(i + 1)));
       return new HeapNode.Hashed(map.type(), entries);
     }
+    if (node instanceof HeapNode.Lambda lambda)
+      return new HeapNode.Lambda(
+          lambda.createdIn(), lambda.interfaces(), lambda.implementation(), slots);
     return node;
   }
 
@@ -83,6 +87,10 @@ final class Graph {
       }
       return true;
     }
+    if (a instanceof HeapNode.Lambda left && b instanceof HeapNode.Lambda right)
+      return left.interfaces().equals(right.interfaces())
+          && left.implementation().equals(right.implementation())
+          && left.captured().size() == right.captured().size();
     return a instanceof HeapNode.Array
         || a instanceof HeapNode.Hashed
         || a instanceof HeapNode.Text

@@ -88,6 +88,18 @@ public final class Difference {
         patch.added());
   }
 
+  /**
+   * Whether an edit would change what a lambda captured. That describes a difference, but no
+   * experiment may do it: the code that made the lambda never captured such a value.
+   */
+  boolean editsLambda() {
+    return patches.stream().anyMatch(patch -> editsLambda(patch.owner()));
+  }
+
+  boolean editsLambda(int owner) {
+    return owner >= 0 && base.nodes().get(owner) instanceof HeapNode.Lambda;
+  }
+
   public List<Integer> indices() {
     return IntStream.range(0, edits.size()).boxed().toList();
   }

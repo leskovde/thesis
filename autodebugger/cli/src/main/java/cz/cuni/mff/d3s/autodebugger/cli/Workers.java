@@ -96,7 +96,8 @@ final class Workers implements AutoCloseable {
     throw new IllegalArgumentException("The evidence does not refute a condition");
   }
 
-  private Replayer start(Main.Execution options, List<Path> path, Set<MethodRef> observed) {
+  private Replayer start(Main.Execution options, List<Path> path, Set<MethodRef> observed)
+      throws IOException {
     Replayer worker = options.worker(path, observed, order);
     all.add(worker);
     return worker;

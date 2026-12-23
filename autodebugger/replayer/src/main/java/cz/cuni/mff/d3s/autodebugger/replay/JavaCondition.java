@@ -81,7 +81,8 @@ public record JavaCondition(String source, MethodRef method, Map<String, byte[]>
                 new Snapshot(
                     List.of(),
                     List.of(new Value.Primitive(PrimitiveType.BOOLEAN, answer.holds() ? 1 : 0))));
-    return new Observation.Observed(outcome, before, CrossingPolicy.STRICT, restore.untouched());
+    return new Observation.Observed(
+        outcome, before, CrossingPolicy.STRICT, restore.untouched(), UnreadLambdas.NONE);
   }
 
   void write(DataOutputStream out) throws IOException {

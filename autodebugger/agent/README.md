@@ -98,8 +98,30 @@ copies of the state before and after agree on every node. Recordings that do not
 - The contents of a `static final` JDK collection are recorded, but the replayer does not refill it.
 - A constructor recorded as the `super(...)` of another diverges, since replay makes an object of
   its own class.
-- Anything that reaches a lambda or a handle such as a connection is incomplete. It replays if the
-  call does not read the lambda, and only calls methods of the handle that are crossings.
+- Anything that reaches a handle such as a connection is incomplete. It replays if the call only
+  calls methods of the handle that are crossings.
+- Anything that reads an `Opaque` lambda; see below.
+
+## Lambdas
+
+The class of a lambda exists only in its JVM, but it calls the method behind the lambda, so its
+constant pool names that method, also for lambdas made before attaching. `capture.LambdaClass` reads
+it. The pool does not say which entry is the one, so the lambda is `Opaque` unless all others are
+accounted for as boxing. On 17 and 21, `LambdaTest` records 27 kinds and makes 22 of them again in
+another JVM, with the same answers. Opaque remain: `Integer::intValue` or `Integer::valueOf` between
+boxed types, `Object::new`, an `Integer` passed to a method that takes `long`, and classes with a
+method handle as class data, which `javac` did not make in any case we tried.
+
+What it takes to make one again is in `RebuiltLambda`, a test helper:
+
+- `LambdaMetafactory` wants all rights of the class in `createdIn`. For classes of the JDK, e.g.
+  `Comparator.comparing(..)`, only `Lookup.IMPL_LOOKUP` has them, with `java.lang.invoke` opened.
+- The record does not say whether the method is static; no class has both with one descriptor.
+- Captured objects must be allocated, not filled, before the lambda that holds them.
+- Names such as `lambda$identity$2` are private to one build of the JDK or program. With another
+  build they can mean another method.
+- A lambda without captured values is usually one object per place in the code. One made again is
+  not `==` to what that place yields during the replay.
 
 ## Limits
 

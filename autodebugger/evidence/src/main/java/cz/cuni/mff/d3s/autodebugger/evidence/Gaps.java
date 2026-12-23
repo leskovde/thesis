@@ -57,6 +57,9 @@ final class Gaps {
           .filter(field -> isJdk(field.declaringClass()))
           .map(HeapNode.Field::value)
           .toList();
+    // It passes what it captured to the method behind it, and nothing else reads that.
+    if (node instanceof HeapNode.Lambda lambda && !isJdk(lambda.implementation().className()))
+      return List.of();
     return Snapshot.references(node);
   }
 

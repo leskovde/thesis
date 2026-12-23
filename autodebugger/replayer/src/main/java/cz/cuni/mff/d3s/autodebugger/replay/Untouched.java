@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.replay;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -11,6 +12,12 @@ import java.util.List;
 public record Untouched(int count, List<String> places) {
   static final int SHOWN = 20;
   public static final Untouched NONE = new Untouched(0, List.of());
+
+  Untouched and(Untouched more) {
+    List<String> all = new ArrayList<>(places);
+    all.addAll(more.places);
+    return new Untouched(count + more.count, all);
+  }
 
   public Untouched {
     places = places.stream().limit(SHOWN).toList();

@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 
 import static net.bytebuddy.jar.asm.Opcodes.*;
 
+import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import java.util.HashMap;
 import java.util.Map;
 import net.bytebuddy.jar.asm.*;
@@ -10,12 +11,14 @@ import net.bytebuddy.jar.asm.*;
  * Weaves a check into every instruction of one method through which application code can get hold
  * of a gap. Once it has a reference, nothing tells a harmless use (passing it on, comparing it)
  * from a harmful one, so getting it already counts as a read. Only arguments of the replayed method
- * are there from the start, and are read when they are first used.
+ * are there from the start, and are read when they are first used. So are those of the methods
+ * behind recorded lambdas, which get what the lambda captured.
  */
 final class GapReads extends Peephole {
   private static final String GAPS = Type.getInternalName(Gaps.class);
 
   private final StaticReads statics;
+  private final Lambdas lambdas;
   private final String self;
   private final int arguments;
   private final int free;
@@ -24,20 +27,15 @@ final class GapReads extends Peephole {
   private final int first;
 
   /**
-   * @param arguments local variables that hold arguments of the replayed method, 0 if this is
-   *     another method
+   * @param arguments local variables that hold arguments of the replayed method or of one behind a
+   *     recorded lambda, 0 if this is another method
    * @param free the first unused local variable
    */
   GapReads(
-      MethodVisitor out,
-      StaticReads statics,
-      String self,
-      int access,
-      String name,
-      int arguments,
-      int free) {
+      MethodVisitor out, Gaps gaps, String self, int access, String name, int arguments, int free) {
     super(out);
-    this.statics = statics;
+    statics = gaps.statics;
+    lambdas = gaps.lambdas;
     this.self = self;
     this.arguments = arguments;
     this.free = free;
@@ -140,6 +138,20 @@ final class GapReads extends Peephole {
     for (Object arg : args)
       if (arg instanceof Handle handle && readsArrays(handle)) call("handedReader", "()V");
     super.visitInvokeDynamicInsn(name, descriptor, bootstrap, args);
+    if (bootstrap.getOwner().equals("java/lang/invoke/LambdaMetafactory")
+        && args[1] instanceof Handle method) {
+      Type functional = Type.getReturnType(descriptor);
+      mv.visitLdcInsn(
+          lambdas.number(
+              new Lambdas.Site(
+                  self.replace('/', '.'),
+                  functional.getClassName(),
+                  new MethodRef(
+                      method.getOwner().replace('/', '.'), method.getName(), method.getDesc()),
+                  !descriptor.startsWith("()"))));
+      call("madeLambda", "(Ljava/lang/Object;I)Ljava/lang/Object;");
+      mv.visitTypeInsn(CHECKCAST, functional.getInternalName());
+    }
     if (crossing && isReference(Type.getReturnType(descriptor))) loaded();
   }
 

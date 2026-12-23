@@ -165,7 +165,8 @@ public record IsolatedRerun(
     List<Path> program = Stream.of(args[1].split(File.pathSeparator, -1)).map(Path::of).toList();
     Report report;
     try (Replayer worker =
-        new Replayer(program, Set.of(), Duration.ofSeconds(15), Set.of(), evidence.order())) {
+        new Replayer(
+            program, Set.of(), Duration.ofSeconds(15), program, Set.of(), evidence.order())) {
       report =
           Checker.check(evidence, new IsolatedRerun(Map.of(evidence.versions().get(0), worker)));
     }

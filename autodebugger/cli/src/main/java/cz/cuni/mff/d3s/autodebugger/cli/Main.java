@@ -94,11 +94,13 @@ public final class Main {
       return files;
     }
 
+    /** The recording is always of the program with {@link #path}. */
     Replayer worker(
-        List<Path> path, Set<MethodRef> observed, Optional<TraceEvent.ImmutableOrder> order) {
+        List<Path> path, Set<MethodRef> observed, Optional<TraceEvent.ImmutableOrder> order)
+        throws IOException {
       var boundary = new HashSet<>(observed);
       boundary.addAll(methods());
-      return new Replayer(path, boundary, Duration.ofSeconds(10), Set.of(), order);
+      return new Replayer(path, boundary, Duration.ofSeconds(10), files(), Set.of(), order);
     }
 
     private Set<MethodRef> methods() {
@@ -385,8 +387,10 @@ public final class Main {
         throw new IllegalArgumentException("Use --old and --new together, and no other option");
       Set<MethodRef> observed = new HashSet<>();
       for (var call : evidence.calls()) call.interactions().forEach(i -> observed.add(i.method()));
-      try (var old = rerun(oldPath, observed, evidence);
-          var next = rerun(newPath, observed, evidence)) {
+      // The calls were recorded in the old version.
+      var recorded = Execution.files(oldPath);
+      try (var old = rerun(recorded, observed, recorded, evidence);
+          var next = rerun(Execution.files(newPath), observed, recorded, evidence)) {
         report = Checker.check(evidence, new IsolatedRerun(Map.of("old", old, "new", next)));
       }
     } else if (!options.path.isEmpty())
@@ -397,10 +401,10 @@ public final class Main {
     return report.allAccepted() || report.allConfirmed() ? 0 : 4;
   }
 
-  private static Replayer rerun(String path, Set<MethodRef> observed, Evidence evidence)
-      throws IOException {
+  private static Replayer rerun(
+      List<Path> path, Set<MethodRef> observed, List<Path> recorded, Evidence evidence) {
     return new Replayer(
-        Execution.files(path), observed, Duration.ofSeconds(15), Set.of(), evidence.order());
+        path, observed, Duration.ofSeconds(15), recorded, Set.of(), evidence.order());
   }
 
   @Command(

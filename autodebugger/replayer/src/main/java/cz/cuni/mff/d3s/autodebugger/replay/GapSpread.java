@@ -96,6 +96,17 @@ final class GapSpread {
   }
 
   private boolean cannotBeRestored(HeapNode node) throws ReflectiveOperationException {
+    if (node instanceof HeapNode.Lambda lambda)
+      return restore.lambdas().isPostponed() || restore.lambdas().refusal(lambda).isPresent();
+    try {
+      return isClosed(node);
+    } catch (ClassNotFoundException | NoSuchFieldException missing) {
+      // Fails when it is restored, if it is.
+      return false;
+    }
+  }
+
+  private boolean isClosed(HeapNode node) throws ReflectiveOperationException {
     if (node instanceof HeapNode.Hashed)
       return !ReflectiveCapture.hashed(restore.type(node.type()));
     if (node instanceof HeapNode.StaticConstant constant)
@@ -118,14 +129,20 @@ final class GapSpread {
   }
 
   private boolean isReadByJdk(HeapNode node, int position) throws ReflectiveOperationException {
+    if (node instanceof HeapNode.Lambda lambda)
+      return !restore.lambdas().passesToApplication(lambda, restore);
     return !(node instanceof HeapNode.Instance instance)
         || isPlatform(instance.fields().get(position).declaringClass());
   }
 
-  private boolean isPlatform(String type) throws ReflectiveOperationException {
+  private boolean isPlatform(String type) {
     Boolean known = platform.get(type);
     if (known == null) {
-      known = Catalogue.isPlatform(restore.type(type));
+      try {
+        known = Catalogue.isPlatform(restore.type(type));
+      } catch (ClassNotFoundException missing) {
+        known = false;
+      }
       platform.put(type, known);
     }
     return known;

@@ -21,7 +21,7 @@ public record Experiments(Session session, List<Path> classpath, Set<MethodRef> 
     Set<MethodRef> boundary = new HashSet<>(session.crossings());
     boundary.addAll(catalogue);
     return new Replayer(
-        classpath, boundary, Duration.ofSeconds(10), Set.of(), session.immutableOrder());
+        classpath, boundary, Duration.ofSeconds(10), classpath, Set.of(), session.immutableOrder());
   }
 
   private static final String PROGRAM = "the given class path";

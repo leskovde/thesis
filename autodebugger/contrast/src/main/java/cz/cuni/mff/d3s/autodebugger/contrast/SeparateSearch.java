@@ -36,7 +36,11 @@ final class SeparateSearch {
     this.available = available;
     this.run = run;
     this.refuse = refuse;
-    plans = donors.stream().map(d -> new Plan(d.call())).toList();
+    plans =
+        donors.stream()
+            .map(d -> new Plan(d.call()))
+            .filter(plan -> !plan.diff.editsLambda())
+            .toList();
   }
 
   private final class Plan {

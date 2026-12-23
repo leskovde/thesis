@@ -35,13 +35,28 @@ public record FixCheck(
     var proof = new Testimony(recording.immutableOrder());
     try (var old =
             new Replayer(
-                oldPath, recording.crossings(), timeout, Set.of(), recording.immutableOrder());
+                oldPath,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                Set.of(),
+                recording.immutableOrder());
         var next =
             new Replayer(
-                newPath, recording.crossings(), timeout, watched, recording.immutableOrder());
+                newPath,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                watched,
+                recording.immutableOrder());
         var predicates =
             new Replayer(
-                oldPath, recording.crossings(), timeout, Set.of(), recording.immutableOrder())) {
+                oldPath,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                Set.of(),
+                recording.immutableOrder())) {
       for (CallRecord call : recording.calls()) {
         var before = old.observe(call);
         var after = next.measure(call);

@@ -81,6 +81,13 @@ final class State {
             .allMatch(v -> !(v instanceof Value.Ref ref) || ref.node() < base.nodes().size());
   }
 
+  /** Whether an edit changes what a lambda captured. Nobody has said yet what that would mean. */
+  boolean changesLambda(List<Edit> edits) {
+    return edits.stream()
+        .map(edit -> owner(edit.owner()))
+        .anyMatch(owner -> owner >= 0 && base.nodes().get(owner) instanceof HeapNode.Lambda);
+  }
+
   /** The model has no types. This refuses edits that no Java object could take. */
   boolean keepsShapes(List<Edit> edits) {
     return edits.stream()
@@ -173,6 +180,9 @@ final class State {
         entries.add(new HeapNode.Entry(values.get(i), values.get(i + 1)));
       return new HeapNode.Hashed(map.type(), entries);
     }
+    if (node instanceof HeapNode.Lambda lambda)
+      return new HeapNode.Lambda(
+          lambda.createdIn(), lambda.interfaces(), lambda.implementation(), values);
     return node;
   }
 }

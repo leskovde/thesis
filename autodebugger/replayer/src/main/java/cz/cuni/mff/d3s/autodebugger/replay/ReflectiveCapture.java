@@ -6,7 +6,7 @@ import java.util.*;
 import org.jspecify.annotations.Nullable;
 
 /** One breadth-first walk per snapshot. Root declarations distinguish primitives from boxes. */
-public final class ReflectiveCapture {
+public class ReflectiveCapture {
   private final IdentityHashMap<Object, Integer> ids = new IdentityHashMap<>();
   private final List<Object> objects = new ArrayList<>();
   private final IdentityHashMap<Object, HeapNode> constants = new IdentityHashMap<>();
@@ -21,6 +21,7 @@ public final class ReflectiveCapture {
   private final FieldLayouts layouts;
   private final @Nullable Gaps gaps;
   private int unsupported = -1;
+  private final List<Integer> unread = new ArrayList<>();
 
   ReflectiveCapture() {
     this(new FieldLayouts(), null);
@@ -34,6 +35,11 @@ public final class ReflectiveCapture {
   /** The first object that is no recorded gap and still cannot be captured, or -1. */
   int unsupported() {
     return unsupported;
+  }
+
+  /** The nodes of recorded lambdas that the replay has not read. */
+  List<Integer> unreadLambdas() {
+    return unread;
   }
 
   Object object(int node) {
@@ -62,7 +68,8 @@ public final class ReflectiveCapture {
       if (node == null) {
         node = node(objects.get(i));
         if (unsupported < 0 && node instanceof HeapNode.Opaque) unsupported = i;
-      }
+      } else if (node instanceof HeapNode.Lambda && gaps != null && gaps.isUnread(objects.get(i)))
+        unread.add(i);
       nodes.add(node);
     }
     return new Snapshot(nodes, values, List.copyOf(held.values()));
@@ -147,6 +154,14 @@ public final class ReflectiveCapture {
     return Canonical.holding(known.node(), held);
   }
 
+  /** The lambda without what it captured, or null if nobody knows what it calls. */
+  HeapNode.@Nullable Lambda describe(Object object) {
+    if (gaps == null) return null;
+    HeapNode.Lambda lambda = gaps.lambdas.describe(object);
+    if (lambda != null && layouts.fields(object.getClass()).isEmpty()) gaps.notUnread(lambda);
+    return lambda;
+  }
+
   private HeapNode node(Object o) throws IllegalAccessException {
     Class<?> type = o.getClass();
     String name = type.getName();
@@ -156,6 +171,12 @@ public final class ReflectiveCapture {
       return new HeapNode.EnumConstant(e.getDeclaringClass().getName(), e.name());
     HeapNode constant = constants.get(o);
     if (constant != null) return constant;
+    HeapNode.Lambda lambda = type.isHidden() ? describe(o) : null;
+    if (lambda != null) {
+      List<Value> captured = new ArrayList<>();
+      for (Field f : layouts.fields(type)) captured.add(value(f.getType(), f.get(o)));
+      return Canonical.holding(lambda, captured);
+    }
     if (type.isHidden()
         || o instanceof Thread
         || o instanceof ClassLoader
