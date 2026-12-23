@@ -233,3 +233,17 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     so there it lists the public service methods behind these requests. Getters that the users call are listed too.
     One listed method of the warehouse is not called within 1,064 operations. It has not been tried whether each
     method can be recorded; item 20 says what happens if not.
+23. **Further decisions about the scripts, 2026-12-23**, before the freeze.
+    - *Recording again.* In a trial with our own shop, 2 of 7 recordings of the unchanged program had no comparable call. The
+      cause is being looked for first. If no call of a recording is comparable with itself, the task is recorded
+      again, at most three recordings in all, before any contract is judged. Each attempt is noted and reported. A user would do the same,
+      but **this helps D**.
+    - A method stays on the list if at least one of its calls is comparable, counted over all tasks of its program.
+    - The contract writer is told if a method that it added has no comparable call.
+    - The instructions say that a permission should cover every input for which the task changes the behaviour, not only inputs that the
+      users happened to use. Otherwise arm C, which also tries other inputs, would be stopped wrongly.
+    - If several arms show the same call for a change, it is judged once.
+24. **Output to files and sockets, 2026-12-23.** In our own shop, 40 of 64 calls write to a log file and could not be
+    replayed. A stand-in for such writers is being built, which also compares what two versions write. It is used in
+    C and D if it is merged and checked before the freeze. **This helps C and D.** The reason was our own shop; nobody who
+    works on it knows whether the pilot programs do this.
