@@ -41,6 +41,11 @@ final class Restore {
     return gaps.lambdas;
   }
 
+  /** Which unsaved objects the replay ended with. */
+  Unsaved unsaved(ReflectiveCapture outcome, ReflectiveCapture after) {
+    return new Unsaved(outcome.unsaved(), after.unsaved(), doubt());
+  }
+
   /** Which recorded lambdas the replay left alone. */
   UnreadLambdas unread(ReflectiveCapture outcome, ReflectiveCapture after) {
     return new UnreadLambdas(outcome.unreadLambdas(), after.unreadLambdas(), untouchedLambdas);
@@ -295,7 +300,7 @@ final class Restore {
     lambdas()
         .restored(
             objects[id],
-            new Gaps.Known(lambda, Arrays.asList(objects), new Gap.Unread(places.of(id))));
+            new Gaps.Known(lambda, Arrays.asList(objects), new Gap.Unread(places.of(id)), id));
   }
 
   private StandIns standIns(Snapshot graph, List<Field> statics, Class<?>[] types, GapSpread spread)
@@ -340,7 +345,7 @@ final class Restore {
     gapAt.forEach(
         (i, gap) -> {
           if (spread.isGap(i) || beyond.get(i)) {
-            unread.put(objects[i], new Gaps.Known(nodes.get(i), all, gap));
+            unread.put(objects[i], new Gaps.Known(nodes.get(i), all, gap, i));
             resources.held(nodes.get(i), objects[i]);
           } else if (near.get(i)) holders.put(objects[i], gap);
         });

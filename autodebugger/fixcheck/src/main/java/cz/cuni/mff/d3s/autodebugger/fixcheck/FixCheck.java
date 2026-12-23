@@ -66,6 +66,12 @@ public record FixCheck(
                 .orElse(new Condition.Result(Answer.NOT_REQUESTED, ""));
         Row row = compare(call, before, after.observation(), answer, proof);
         rows.add(row);
+        if (row.status() == Status.CHANGED) {
+          // Whoever judges a change must see all of it.
+          before = ((Observation.Observed) before).named();
+          var seen = (Observation.Observed) after.observation();
+          after = new Replayer.Execution(seen.named(), after.entered());
+        }
         listener.compared(call, row, before, after);
       }
     }
@@ -96,12 +102,16 @@ public record FixCheck(
           answer);
     var left = (Observation.Observed) old;
     var right = (Observation.Observed) next;
-    boolean changed = proposed instanceof Verdict.Diverged;
+    // The recording cannot tell a change from what another thread did. The old version can.
+    Verdict versions = Replayer.compare(left, right);
+    if (versions instanceof Verdict.NotComparable failure)
+      return failed(call, Status.UNKNOWN, "Old and new version: " + failure.reason(), answer);
+    boolean changed = versions instanceof Verdict.Diverged;
     var problem = proof.include(call, left, right, changed);
     if (problem.isPresent()) return failed(call, Status.UNKNOWN, problem.get(), answer);
     var difference =
-        proposed instanceof Verdict.Diverged d
-            ? Optional.of(FirstChange.between(left, right, d.path()))
+        versions instanceof Verdict.Diverged d
+            ? Optional.of(FirstChange.between(left.named(), right.named(), d.path()))
             : Optional.<Change>empty();
     return new Row(
         call.id(),

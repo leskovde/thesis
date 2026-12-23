@@ -72,7 +72,12 @@ final class Invocation {
       return unsupported(new Places(after, "after").of(end.unsupported()), policy);
     var seen =
         new Observation.Observed(
-            actual, after, policy, restore.untouched(), restore.unread(ending, end));
+            actual,
+            after,
+            policy,
+            restore.untouched(),
+            restore.unread(ending, end),
+            restore.unsaved(ending, end));
     // The doubt may be about the result, unless the result is the recorded one.
     if (restore.doubt().isPresent()
         && !(before.equals(call.before())

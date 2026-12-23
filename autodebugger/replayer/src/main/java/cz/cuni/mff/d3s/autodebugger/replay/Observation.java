@@ -9,10 +9,29 @@ public sealed interface Observation {
   CrossingPolicy policy();
 
   record Observed(
-      Outcome outcome, Snapshot after, CrossingPolicy policy, Untouched gaps, UnreadLambdas unread)
+      Outcome outcome,
+      Snapshot after,
+      CrossingPolicy policy,
+      Untouched gaps,
+      UnreadLambdas unread,
+      Unsaved unsaved)
       implements Observation {
     public Observed(Outcome outcome, Snapshot after, CrossingPolicy policy) {
-      this(outcome, after, policy, Untouched.NONE, UnreadLambdas.NONE);
+      this(outcome, after, policy, Untouched.NONE, UnreadLambdas.NONE, Unsaved.NONE);
+    }
+
+    /**
+     * The same, but each unsaved object says which recorded one it is. Good for a comparison with
+     * another replay of the record, not with the record itself.
+     */
+    public Observed named() {
+      Outcome named = outcome;
+      if (outcome instanceof Outcome.Returned r)
+        named = new Outcome.Returned(Unsaved.named(r.result(), unsaved.outcome()));
+      if (outcome instanceof Outcome.Threw t)
+        named = new Outcome.Threw(t.type(), Unsaved.named(t.throwable(), unsaved.outcome()));
+      return new Observed(
+          named, Unsaved.named(after, unsaved.after()), policy, gaps, unread, unsaved);
     }
   }
 

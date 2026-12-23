@@ -15,8 +15,9 @@ public final class Gaps {
   /**
    * @param node what the recorder knew. Nobody can have changed it, so the state after shows it too
    * @param objects what the node's references mean
+   * @param number of the node in its graph, which is the same in every replay of the record
    */
-  record Known(HeapNode node, List<Object> objects, Gap gap) {}
+  record Known(HeapNode node, List<Object> objects, Gap gap, int number) {}
 
   // A worker runs one replay at a time.
   private static volatile @Nullable Gaps current;
