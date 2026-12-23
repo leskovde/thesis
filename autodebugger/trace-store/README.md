@@ -25,7 +25,7 @@ zero-based in the following frozen order
   CallsDropped, ProbeRemoved, SessionEnded
 * Outcome — Returned, Threw, Unfinished
 * HeapNode — Instance, Array, Text, Hashed, EnumConstant, ClassLiteral,
-  StaticConstant, Opaque
+  StaticConstant, Opaque; Lambda has tag 9
 * Value — Null, Ref, Primitive
 
 Integers and longs occupy 4 and 8 bytes. Booleans are bytes 0/1. OptionalLong

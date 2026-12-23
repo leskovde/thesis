@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 /** Serial, reusable child JVM. Always close after the last replay. */
 public final class Replayer implements AutoCloseable {
   private final List<Path> classPath;
+  private final List<Path> recordedPath;
   private final Set<MethodRef> boundary;
   private final Duration timeout;
   private final List<MethodRef> watched;
@@ -29,25 +30,43 @@ public final class Replayer implements AutoCloseable {
 
   /** Explicit crossing methods extend the JDK catalogue. */
   public Replayer(List<Path> classPath, Set<MethodRef> boundary, Duration timeout) {
-    this(classPath, boundary, timeout, Set.of());
+    this(classPath, boundary, timeout, List.of(), Set.of(), Optional.empty());
   }
 
   /** Only report entry into watched methods during invocation, never during restoration. */
   public Replayer(
       List<Path> classPath, Set<MethodRef> boundary, Duration timeout, Set<MethodRef> watched) {
-    this(classPath, boundary, timeout, watched, Optional.empty());
+    this(classPath, boundary, timeout, List.of(), watched, Optional.empty());
   }
 
-  /** The session's immutable collection order applies to every call and every worker restart. */
+  public Replayer(
+      List<Path> classPath, Set<MethodRef> boundary, Duration timeout, List<Path> recordedPath) {
+    this(classPath, boundary, timeout, recordedPath, Set.of(), Optional.empty());
+  }
+
+  /**
+   * Compilers number the methods behind lambdas, so a recorded name says nothing about another
+   * version of the program. Without {@code recordedPath}, calls that use a recorded lambda whose
+   * method has no name in the source have no verdict.
+   *
+   * @param recordedPath the class path that the recorded program ran with, which may be {@code
+   *     classPath}. Its classes are compared, not run
+   * @param watched methods whose entry is reported, but only during the call, not while its state
+   *     is restored
+   * @param order the order of immutable collections in the recorded session. It applies to every
+   *     call and every worker restart
+   */
   public Replayer(
       List<Path> classPath,
       Set<MethodRef> boundary,
       Duration timeout,
+      List<Path> recordedPath,
       Set<MethodRef> watched,
       Optional<TraceEvent.ImmutableOrder> order) {
     this.order = order;
     this.watched = List.copyOf(watched);
     this.classPath = List.copyOf(classPath);
+    this.recordedPath = List.copyOf(recordedPath);
     this.boundary = Set.copyOf(boundary);
     this.timeout = timeout;
     if (timeout.isNegative() || timeout.isZero())
@@ -204,6 +223,7 @@ public final class Replayer implements AutoCloseable {
         List.of(
             "jdk.internal.misc",
             "java.lang",
+            "java.lang.invoke",
             "java.util",
             "java.util.concurrent",
             "java.util.concurrent.atomic",
@@ -218,10 +238,14 @@ public final class Replayer implements AutoCloseable {
             "java.nio",
             "sun.nio.ch",
             "sun.nio.cs")) command.add("--add-opens=java.base/" + pkg + "=ALL-UNNAMED");
+    // Programs pass a Timestamp to their database, and it keeps its nanoseconds in a field.
+    command.add("--add-opens=java.sql/java.sql=ALL-UNNAMED");
     command.add("-cp");
     command.add(cp.toString());
     command.add(Worker.class.getName());
+    command.add(Integer.toString(classPath.size()));
     classPath.forEach(p -> command.add(p.toAbsolutePath().toString()));
+    recordedPath.forEach(p -> command.add(p.toAbsolutePath().toString()));
     return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
   }
 

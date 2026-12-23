@@ -28,7 +28,8 @@ final class StandIns {
   void heldBy(Class<?> type, Value value) {
     if (value instanceof Value.Ref ref
         && type != Object.class
-        && nodes.get(ref.node()) instanceof HeapNode.Opaque)
+        && (nodes.get(ref.node()) instanceof HeapNode.Opaque
+            || nodes.get(ref.node()) instanceof HeapNode.Lambda))
       holders.computeIfAbsent(ref.node(), k -> new LinkedHashSet<>()).add(type);
   }
 
@@ -47,9 +48,21 @@ final class StandIns {
     }
   }
 
+  private Set<Class<?>> types(int id) {
+    Set<Class<?>> held = holders.getOrDefault(id, Set.of());
+    if (!(nodes.get(id) instanceof HeapNode.Lambda lambda)) return held;
+    Set<Class<?>> types = new LinkedHashSet<>();
+    try {
+      for (String name : lambda.interfaces()) types.add(restore.type(name));
+      return types;
+    } catch (ClassNotFoundException missing) {
+      return held;
+    }
+  }
+
   // A lambda's class exists only in the recorded JVM, but its interface is enough to hold it.
   private Object proxy(int id, Gap gap) {
-    Class<?>[] types = holders.getOrDefault(id, Set.of()).toArray(new Class<?>[0]);
+    Class<?>[] types = types(id).toArray(new Class<?>[0]);
     try {
       return Proxy.newProxyInstance(
           restore.loader(),

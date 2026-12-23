@@ -47,6 +47,10 @@ element that leads to an `Opaque` object, or to an object of the JDK that reache
 only (fields declared by JDK classes, entries of maps and sets, arrays inside those). One object in two
 places is two gaps. What only gaps lead to is not counted.
 
+A `Lambda` passes what it captured to the method behind it, so each captured gap is a place. If that is
+a method of the JDK, the lambda itself is the gap. Edits must not change what a lambda captured: the
+code that made it never captured such a value. Replacing the whole lambda is allowed.
+
 With gaps, the checker also refuses
 
 - records with more losses than `Opaque` marks, or with an error of the recorder: something is missing

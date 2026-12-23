@@ -19,6 +19,8 @@ public final class EventCodec {
   /** A node tag used only in files. */
   private static final int PACKED = 8;
 
+  private static final int LAMBDA = 9;
+
   private static final VarHandle INT =
       MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.BIG_ENDIAN);
   private static final VarHandle LONG =
@@ -370,6 +372,13 @@ public final class EventCodec {
         text(a.type());
         text(a.declaringClass());
         text(a.field());
+      } else if (n instanceof HeapNode.Lambda a) {
+        writeByte(LAMBDA);
+        text(a.createdIn());
+        count(a.interfaces().size());
+        for (String each : a.interfaces()) text(each);
+        method(a.implementation());
+        values(a.captured());
       } else {
         HeapNode.Opaque a = (HeapNode.Opaque) n;
         writeByte(7);
@@ -565,6 +574,7 @@ public final class EventCodec {
           if (shared == null) throw new IOException("Unknown heap node");
           yield packed(first);
         }
+        case LAMBDA -> new HeapNode.Lambda(first, list(this::text), method(), list(this::value));
         default -> throw new IOException("Unknown heap node");
       };
     }

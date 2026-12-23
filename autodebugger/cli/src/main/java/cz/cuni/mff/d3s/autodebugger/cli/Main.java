@@ -93,10 +93,11 @@ public final class Main {
       return files;
     }
 
-    Replayer worker(List<Path> path, Set<MethodRef> observed) {
+    /** The recording is always of the program with {@link #path}. */
+    Replayer worker(List<Path> path, Set<MethodRef> observed) throws IOException {
       var boundary = new HashSet<>(observed);
       boundary.addAll(methods());
-      return new Replayer(path, boundary, Duration.ofSeconds(10));
+      return new Replayer(path, boundary, Duration.ofSeconds(10), files());
     }
 
     private Set<MethodRef> methods() {
@@ -383,8 +384,11 @@ public final class Main {
         throw new IllegalArgumentException("Use --old and --new together, and no other option");
       Set<MethodRef> observed = new HashSet<>();
       for (var call : evidence.calls()) call.interactions().forEach(i -> observed.add(i.method()));
-      try (var old = new Replayer(Execution.files(oldPath), observed, Duration.ofSeconds(15));
-          var next = new Replayer(Execution.files(newPath), observed, Duration.ofSeconds(15))) {
+      // The calls were recorded in the old version.
+      var recorded = Execution.files(oldPath);
+      var limit = Duration.ofSeconds(15);
+      try (var old = new Replayer(recorded, observed, limit, recorded);
+          var next = new Replayer(Execution.files(newPath), observed, limit, recorded)) {
         report = Checker.check(evidence, new IsolatedRerun(Map.of("old", old, "new", next)));
       }
     } else if (!options.path.isEmpty())

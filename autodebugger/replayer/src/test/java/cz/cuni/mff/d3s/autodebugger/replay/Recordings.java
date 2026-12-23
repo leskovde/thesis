@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.Supplier;
 import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
 
@@ -62,6 +63,16 @@ final class Recordings {
   static CallRecord captureWithStatics(
       List<Field> statics, Executable method, @Nullable Object receiver, Object... args)
       throws Exception {
+    return captureWith(ReflectiveCapture::new, statics, method, receiver, args);
+  }
+
+  static CallRecord captureWith(
+      Supplier<ReflectiveCapture> capture,
+      List<Field> statics,
+      Executable method,
+      @Nullable Object receiver,
+      Object... args)
+      throws Exception {
     Class<?> owner = method.getDeclaringClass();
     Class<?> result = method instanceof Method m ? m.getReturnType() : void.class;
     MethodType type = MethodType.methodType(result, method.getParameterTypes());
@@ -74,7 +85,7 @@ final class Recordings {
     Object[] roots = new Object[args.length + 1];
     roots[0] = receiver;
     System.arraycopy(args, 0, roots, 1, args.length);
-    Snapshot before = new ReflectiveCapture().knowing(owner).capture(types, roots, statics);
+    Snapshot before = capture.get().knowing(owner).capture(types, roots, statics);
     Outcome outcome;
     try {
       Object returned;
@@ -83,12 +94,11 @@ final class Recordings {
         roots[0] = ((Constructor<?>) method).newInstance(args);
         returned = null;
       }
-      outcome = new ReflectiveCapture().knowing(owner).result(result, returned);
+      outcome = capture.get().knowing(owner).result(result, returned);
     } catch (InvocationTargetException e) {
-      outcome =
-          new ReflectiveCapture().knowing(owner).failure(Objects.requireNonNull(e.getCause()));
+      outcome = capture.get().knowing(owner).failure(Objects.requireNonNull(e.getCause()));
     }
-    Snapshot after = new ReflectiveCapture().knowing(owner).capture(types, roots, statics);
+    Snapshot after = capture.get().knowing(owner).capture(types, roots, statics);
     List<Loss> losses = new ArrayList<>();
     declare(before, new Places(before, "before"), losses);
     declare(Compare.state(outcome), new Places(outcome, "outcome"), losses);

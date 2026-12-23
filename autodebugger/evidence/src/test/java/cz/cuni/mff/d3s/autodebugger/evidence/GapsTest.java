@@ -1,9 +1,11 @@
 package cz.cuni.mff.d3s.autodebugger.evidence;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
+import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.util.ArrayList;
@@ -69,6 +71,28 @@ class GapsTest {
     var entry = new HeapNode.Entry(new Value.Ref(2), new Value.Null());
     HeapNode set = new HeapNode.Hashed("java.util.HashSet", List.of(entry, entry));
     assertEquals(1, gaps(app(1), set, SOCKET), "a set");
+  }
+
+  private static HeapNode lambda(String behind, int... held) {
+    return new HeapNode.Lambda(
+        "shop.Order",
+        List.of("java.util.function.Supplier"),
+        new MethodRef(behind, "get", "()V"),
+        Snapshot.references(array(held)));
+  }
+
+  @Test
+  void twoLambdasWithTheSameCodeAreTheSamePlace() {
+    HeapNode header = State.header(lambda("shop.Order", 1));
+    assertEquals(header, State.header(lambda("shop.Order", 2)));
+    assertNotEquals(header, State.header(lambda("shop.Shelf", 1)));
+  }
+
+  @Test
+  void aLambdaGivesWhatItCapturedToTheMethodBehindIt() {
+    assertEquals(0, gaps(app(1), lambda("shop.Order", 2), app()));
+    assertEquals(2, gaps(app(1), lambda("shop.Order", 2, 2), SOCKET), "read by application code");
+    assertEquals(1, gaps(app(1), lambda("java.util.Map", 2, 2), SOCKET), "read by JDK code");
   }
 
   @Test

@@ -53,6 +53,11 @@ public sealed interface Claim {
    * @param gaps the most that one state had
    */
   record WithGaps(int gaps, Claim claim) implements Claim {
+    /** How many gaps the checker counts in a state. */
+    public static int in(Snapshot state) {
+      return Gaps.count(CanonicalForm.of(state));
+    }
+
     public WithGaps {
       if (gaps < 1 || claim instanceof WithGaps)
         throw new IllegalArgumentException("gaps are declared once, and only if there are any");
@@ -60,7 +65,7 @@ public sealed interface Claim {
 
     /** Wraps a claim about this state if the state has gaps. */
     public static Claim ifAny(Snapshot state, Claim claim) {
-      int gaps = Gaps.count(CanonicalForm.of(state));
+      int gaps = in(state);
       return gaps == 0 ? claim : new WithGaps(gaps, claim);
     }
   }

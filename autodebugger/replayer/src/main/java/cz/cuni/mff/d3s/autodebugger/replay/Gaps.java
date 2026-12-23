@@ -27,9 +27,14 @@ public final class Gaps {
   private volatile IdentityHashMap<Object, Resources.Resource> resources = new IdentityHashMap<>();
   private volatile @Nullable GapTouched first;
   private volatile @Nullable Gap touched;
+  // Gaps only until somebody needs them: the record has these lambdas.
+  private final Set<Gap> postponed = new HashSet<>();
+  private final Map<Gap, String> reasons = new HashMap<>();
   final StaticReads statics;
+  final Lambdas lambdas;
 
-  Gaps(ClassLoader application) {
+  Gaps(ClassLoader application, Lambdas lambdas) {
+    this.lambdas = lambdas;
     statics = new StaticReads(application, this);
     current = this;
   }
@@ -46,7 +51,37 @@ public final class Gaps {
 
   @Nullable Known known(Object object) {
     Resources.Resource resource = resources.get(object);
-    return resource == null ? unread.get(object) : resource.known();
+    if (resource != null) return resource.known();
+    Known gap = unread.get(object);
+    return gap == null ? lambdas.restored(object) : gap;
+  }
+
+  boolean isUnread(Object object) {
+    return unread.containsKey(object);
+  }
+
+  /**
+   * The replayed code has made this lambda, which captures nothing. It may be the same object as a
+   * recorded one that nobody has made again.
+   */
+  void notUnread(HeapNode.Lambda lambda) {
+    for (Known known : unread.values())
+      if (lambda.equals(known.node))
+        throw touch(known.gap, "The replayed code may have made the same lambda as the one at");
+  }
+
+  /** This gap is a recorded lambda, and another replay can make it. */
+  synchronized void postpone(Gap gap) {
+    postponed.add(gap);
+  }
+
+  /** Whether the replay ended only because it did not make the recorded lambdas. */
+  synchronized boolean needsLambdas() {
+    return touched != null && postponed.contains(touched);
+  }
+
+  synchronized void explain(Gap gap, String reason) {
+    reasons.put(gap, reason);
   }
 
   void add(Object standIn, Resources.Resource resource) {
@@ -62,7 +97,8 @@ public final class Gaps {
   synchronized GapTouched touch(Gap gap, String reason) {
     GapTouched failure = first;
     if (failure == null) {
-      failure = new GapTouched(reason + " " + gap.path());
+      String why = reasons.get(gap);
+      failure = new GapTouched(reason + " " + gap.path() + (why == null ? "" : ": " + why));
       first = failure;
       touched = gap;
     }
@@ -86,9 +122,17 @@ public final class Gaps {
   /** Application code has just got hold of this reference. */
   public static void loaded(@Nullable Object value) {
     Gaps gaps = current;
-    if (value == null || gaps == null || gaps.unread.isEmpty()) return;
+    if (value == null || gaps == null) return;
+    gaps.lambdas.returned(value, gaps);
+    if (gaps.unread.isEmpty()) return;
     Known known = gaps.unread.get(value);
     if (known != null) throw gaps.touch(known.gap, "Read a gap in the recording:");
+  }
+
+  /** Application code has just made a lambda. Returns the one to go on with. */
+  public static Object madeLambda(Object lambda, int site) {
+    Gaps gaps = current;
+    return gaps == null ? lambda : gaps.lambdas.made(lambda, site, gaps);
   }
 
   /** Application code is about to give this reference to JDK code. */

@@ -75,6 +75,12 @@ class ResourceTest {
           && same[0] == connection;
     }
 
+    static boolean stamps() throws SQLException {
+      Connection connection = DriverManager.getConnection("db");
+      connection.prepareStatement("first").setTimestamp(1, new Timestamp(5));
+      return true;
+    }
+
     // Each of these would get an answer from the stand-in, and hides that there is none.
     static int hash() throws SQLException {
       Connection it = DriverManager.getConnection("db");
@@ -191,6 +197,31 @@ class ResourceTest {
         "(Ljava/lang/String;)Ljava/sql/Connection;",
         graph(null, "db"),
         connection);
+  }
+
+  /** The same moment, but for a few nanoseconds, is another argument. */
+  @Test
+  void aTimestampReachesTheDatabaseAsItWas() throws Exception {
+    Timestamp later = new Timestamp(5);
+    later.setNanos(5_000_001);
+    for (Timestamp recorded : List.of(new Timestamp(5), later)) {
+      Snapshot seen =
+          new ReflectiveCapture()
+              .capture(new Class<?>[] {Object.class}, new Object[] {recorded}, List.of());
+      var tape =
+          List.of(
+              connect(CONNECTION),
+              asked(Driver.class, "prepareStatement", STATEMENT, graph(CONNECTION, "first"), FIRST),
+              asked(
+                  Query.class,
+                  "setTimestamp",
+                  "(ILjava/sql/Timestamp;)V",
+                  graph(FIRST, 1, seen.nodes().get(0))));
+      Snapshot none = new Snapshot(List.of(), List.of(new Value.Null()));
+      var verdict = replay(call("stamps", none, tape, new Outcome.Returned(graph(true)), none));
+      if (recorded.equals(later)) assertInstanceOf(Verdict.NotComparable.class, verdict);
+      else assertEquals(new Verdict.Reproduced(), verdict);
+    }
   }
 
   private static final HeapNode CONNECTION = resource(Driver.class, 1);

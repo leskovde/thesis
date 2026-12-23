@@ -81,10 +81,20 @@ public record Gate(
     proposal.addAll(predicatePath);
     try (var predicates =
             new Replayer(
-                proposal, recording.crossings(), timeout, Set.of(), recording.immutableOrder());
+                proposal,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                Set.of(),
+                recording.immutableOrder());
         var baseline =
             new Replayer(
-                paths, recording.crossings(), timeout, Set.of(), recording.immutableOrder());
+                paths,
+                recording.crossings(),
+                timeout,
+                oldPath,
+                Set.of(),
+                recording.immutableOrder());
         var code = new StableCode(paths, proposal, binding)) {
       var survey = new Survey(contracts, predicates, baseline, recording.immutableOrder());
       long start = System.nanoTime();

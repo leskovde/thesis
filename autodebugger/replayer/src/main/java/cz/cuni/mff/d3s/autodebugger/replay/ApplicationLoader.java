@@ -4,6 +4,8 @@ import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
 import java.net.*;
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import net.bytebuddy.jar.asm.*;
 import org.jspecify.annotations.Nullable;
 
@@ -12,9 +14,10 @@ final class ApplicationLoader extends URLClassLoader {
   private final Set<MethodRef> boundary;
   private final Crossings crossings;
   private final MethodRef target;
+  private final Set<MethodRef> behindLambdas;
   private final Map<MethodRef, Integer> watched;
   private final BitSet entered;
-  final Gaps gaps = new Gaps(this);
+  final Gaps gaps;
   final Restore restore;
   private Map<String, byte[]> hosted = Map.of();
   private @Nullable MethodRef forbidden;
@@ -25,6 +28,7 @@ final class ApplicationLoader extends URLClassLoader {
       Set<MethodRef> boundary,
       List<Interaction> interactions,
       CrossingPolicy policy,
+      Function<Predicate<MethodRef>, Lambdas> lambdas,
       Map<MethodRef, Integer> watched,
       BitSet entered)
       throws ReflectiveOperationException {
@@ -33,6 +37,8 @@ final class ApplicationLoader extends URLClassLoader {
     this.entered = entered;
     this.target = target;
     this.boundary = boundary;
+    gaps = new Gaps(this, lambdas.apply(method -> isCrossing(method, true)));
+    behindLambdas = gaps.lambdas.implementations();
     restore = new Restore(this, gaps);
     crossings = new Crossings(interactions, restore, gaps, policy);
   }
@@ -102,6 +108,7 @@ final class ApplicationLoader extends URLClassLoader {
               @Nullable String signature,
               String @Nullable [] exceptions) {
             var self = new MethodRef(reader.getClassName().replace('/', '.'), method, type);
+            boolean isGiven = self.equals(target) || behindLambdas.contains(self);
             int index = watched.getOrDefault(self, -1);
             int arguments = Type.getArgumentsAndReturnSizes(type) >> 2;
             if ((access & Opcodes.ACC_STATIC) != 0) arguments--;
@@ -109,11 +116,11 @@ final class ApplicationLoader extends URLClassLoader {
             var checked =
                 new GapReads(
                     destination,
-                    gaps.statics,
+                    gaps,
                     reader.getClassName(),
                     access,
                     method,
-                    self.equals(target) ? arguments : 0,
+                    isGiven ? arguments : 0,
                     variables.getOrDefault(method + type, 0));
             return new MethodVisitor(Opcodes.ASM9, checked) {
               @Override
@@ -198,13 +205,10 @@ final class ApplicationLoader extends URLClassLoader {
               private void check(Object value) {
                 if (value instanceof Handle h && h.getDesc().startsWith("(")) {
                   var ref = new MethodRef(h.getOwner().replace('/', '.'), h.getName(), h.getDesc());
-                  if (boundary.contains(ref)
-                      || Catalogue.direct(ref)
-                      || JdkCalls.adapts(ref)
-                      || ((h.getTag() == Opcodes.H_INVOKEINTERFACE
-                              || h.getTag() == Opcodes.H_INVOKEVIRTUAL)
-                          && Catalogue.virtual(ref))
-                      || indirect(h.getOwner(), h.getName()))
+                  if (isCrossing(
+                      ref,
+                      h.getTag() == Opcodes.H_INVOKEINTERFACE
+                          || h.getTag() == Opcodes.H_INVOKEVIRTUAL))
                     throw crossings.blocked("Unsupported crossing handle " + h);
                 }
               }
@@ -213,6 +217,14 @@ final class ApplicationLoader extends URLClassLoader {
         },
         0);
     return writer.toByteArray();
+  }
+
+  private boolean isCrossing(MethodRef method, boolean isVirtual) {
+    return boundary.contains(method)
+        || Catalogue.direct(method)
+        || JdkCalls.adapts(method)
+        || (isVirtual && !method.isConstructor() && Catalogue.virtual(method))
+        || indirect(method.className().replace('.', '/'), method.name());
   }
 
   /** How many local variables each method uses. */

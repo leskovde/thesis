@@ -14,7 +14,7 @@ public final class MemoryAccess {
     instrumentation.redefineModule(
         Object.class.getModule(),
         Set.of(),
-        Map.of("jdk.internal.misc", us),
+        Map.of("jdk.internal.access", us, "jdk.internal.misc", us, "jdk.internal.reflect", us),
         Map.of("java.lang", us),
         Set.of(),
         Map.of());

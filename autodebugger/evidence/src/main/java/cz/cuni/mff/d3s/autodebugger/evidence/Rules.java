@@ -181,6 +181,7 @@ final class Rules {
         "the change does not start from the recorded state");
     State state = new State(joint);
     require(state.fits(change.edits()), "an edit does not fit the recorded state");
+    require(!state.changesLambda(change.edits()), "an edit changes what a lambda captured");
     Gaps missing = new Gaps(joint);
     for (Edit edit : change.edits())
       require(

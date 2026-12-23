@@ -29,6 +29,8 @@ class CodecProperties {
                 new HeapNode.EnumConstant("E", raw),
                 new HeapNode.ClassLiteral(raw),
                 new HeapNode.StaticConstant("T", "D", raw),
+                new HeapNode.Lambda(
+                    "L", List.of("F", raw), new MethodRef("L", "m", "()V"), List.of(ref)),
                 new HeapNode.Opaque("O", raw)),
             List.of(
                 ref,

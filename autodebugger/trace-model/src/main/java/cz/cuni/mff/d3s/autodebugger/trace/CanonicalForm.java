@@ -76,6 +76,10 @@ public final class CanonicalForm {
       }
       return new HeapNode.Hashed(hashed.type(), entries);
     }
+    if (node instanceof HeapNode.Lambda lambda) {
+      return new HeapNode.Lambda(
+          lambda.createdIn(), lambda.interfaces(), lambda.implementation(), values);
+    }
     return node;
   }
 }

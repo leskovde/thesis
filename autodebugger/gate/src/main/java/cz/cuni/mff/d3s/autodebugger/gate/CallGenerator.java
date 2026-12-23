@@ -83,7 +83,8 @@ public final class CallGenerator {
     try (var path =
             new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
         var old =
-            new Replayer(oldPath, source.crossings(), timeout, Set.of(), source.immutableOrder())) {
+            new Replayer(
+                oldPath, source.crossings(), timeout, oldPath, Set.of(), source.immutableOrder())) {
       for (var entry : budgets.entrySet()) {
         var method = entry.getKey();
         var summary =

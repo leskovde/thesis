@@ -60,7 +60,8 @@ public final class Neighbours {
       for (List<Integer> unit : plan.units()) {
         List<Edit> edits = unit.stream().map(plan.edits()::get).toList();
         // Changing recording coverage is not a state intervention.
-        if (edits.get(0) instanceof Edit.StaticField) continue;
+        if (edits.get(0) instanceof Edit.StaticField
+            || unit.stream().anyMatch(i -> plan.editsLambda(plan.sites().get(i).owner()))) continue;
         Observed observation = new Observed(call, unit, edits);
         // Equal reference numbers in different plans can name different imports.
         if (edits.stream().anyMatch(edit -> importsNode(edit, base.nodes().size())))
@@ -117,6 +118,7 @@ public final class Neighbours {
     List<Mutation> choices = new ArrayList<>();
     Internals internals = new Internals(base);
     for (int owner = Graph.STATICS; owner < base.nodes().size(); owner++) {
+      if (owner >= 0 && base.nodes().get(owner) instanceof HeapNode.Lambda) continue;
       if (internals.of(owner) >= 0
           && !(isBox(base.nodes().get(owner)) && internals.isAlone(owner))) {
         if (listSize(base.nodes().get(owner)) > 0)
