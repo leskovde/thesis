@@ -54,15 +54,19 @@ final class Testimony {
 
   Optional<String> include(
       CallRecord call,
-      boolean moved,
+      Optional<Observation.Observed> again,
       Observation.Observed old,
       Observation.Observed next,
       boolean differs) {
+    boolean moved = again.isPresent();
     var group = moved ? rebased : recorded;
     var before = trial(0, call, old);
     var after = trial(1, call, next);
-    // The two replays of a re-based call showed the same, so one of them stands for both.
-    var pair = moved ? List.of(before, before, after) : List.of(before, after);
+    // The checker sees more than the replayer, so it must see for itself that two replays agree.
+    var replays =
+        again
+            .map(second -> List.of(before, trial(0, call, second), after))
+            .orElse(List.of(before, after));
     // Only the replayer knows that unsaved objects changed places. The checker can still tell that
     // all else is as recorded, but nothing may be claimed.
     boolean hidden = differs && looksLike(old, next);
@@ -71,7 +75,7 @@ final class Testimony {
     // The checker uses the wire graph, while replay can normalize JDK iteration order
     // and opaque descriptions. Require support under both semantics for every claim.
     var claim = group.claim(one, differs && !hidden ? one : List.of(), gaps);
-    var report = Checker.check(evidence(List.of(call), pair, List.of(claim), ""));
+    var report = Checker.check(evidence(List.of(call), replays, List.of(claim), ""));
     var ruling = report.rulings().get(0);
     boolean supported =
         moved
@@ -85,7 +89,7 @@ final class Testimony {
       unclaimed++;
       return Optional.empty();
     }
-    trials.addAll(pair);
+    trials.addAll(replays);
     group.compared.add(call.id());
     if (differs) group.changed.add(call.id());
     group.mostGaps = Math.max(group.mostGaps, gaps);

@@ -36,6 +36,18 @@ final class Compare {
     return difference(expected.outcome(), results, states);
   }
 
+  /** The same, but another thread's changes behind unread lambdas count too. */
+  static Verdict entirely(CallRecord expected, Observation.Observed observed) {
+    var other = otherEnd(expected.outcome(), observed.outcome());
+    if (other.isPresent()) return other.get();
+    var results = new UnreadLambdas.Pair(state(expected.outcome()), state(observed.outcome()));
+    var states = new UnreadLambdas.Pair(expected.after(), observed.after());
+    if (Canonical.equivalent(results.expected(), results.actual())
+        && Canonical.equivalent(states.expected(), states.actual()))
+      return new Verdict.Reproduced(observed.gaps());
+    return difference(expected.outcome(), results, states);
+  }
+
   /**
    * Compares two versions that started from one recorded state. No other thread is there to blame,
    * so nothing is left out: what unread lambdas captured, and which unsaved object is where.

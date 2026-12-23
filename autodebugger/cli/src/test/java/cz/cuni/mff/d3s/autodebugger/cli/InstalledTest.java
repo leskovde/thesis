@@ -446,7 +446,7 @@ class InstalledTest {
             old,
             "--output",
             dir.resolve("text.adce").toString());
-    assertTrue(text.contains("Under the strict rule  STOP  1 calls UNFAITHFUL"), text);
+    assertTrue(text.contains("Under the strict rule  STOP  1 calls INCOMPARABLE"), text);
     assertTrue(text.contains("Re-based 1 of 5 calls of Batch#process"), text);
     assertTrue(text.contains("#4 differs first at outcome/return  recorded -1, replayed 4"), text);
     expect(2, "gate", mixed, "--old", old, "--new", old, "--generate", "1", "--strict-recording");
