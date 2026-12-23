@@ -281,7 +281,8 @@ class RefuterTest {
   }
 
   private static Evidence with(Evidence e, Rule rule, List<Trial> trials, Claim claim) {
-    return new Evidence(e.versions(), e.calls(), rule, trials, List.of(claim), e.notes());
+    return new Evidence(
+        e.versions(), e.order(), e.calls(), rule, trials, List.of(claim), e.notes());
   }
 
   @Test

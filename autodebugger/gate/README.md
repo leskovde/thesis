@@ -199,9 +199,8 @@ no offending execution to display.
 
 The gate passes the order saved in a version 4 trace to both application workers, the
 contract and permission workers, and the generator. See the [worker checks](../replayer/README.md#state-and-comparison).
-A new recording with a different order can therefore fail a history check. The evidence
-format contains calls without the session header. A standalone rerun of evidence can disagree
-on an order-dependent program even when both class paths are unchanged.
+A new recording with a different order can therefore fail a history check. The evidence carries the
+order, and `check` starts its workers with it.
 
 ## Limits of the evidence
 

@@ -71,6 +71,7 @@ class SeparateEvidenceTest {
       var incomplete =
           new Evidence(
               evidence.versions(),
+              evidence.order(),
               evidence.calls(),
               evidence.rule(),
               trials,

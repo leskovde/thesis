@@ -53,6 +53,7 @@ public final class Session {
   private final BasicFileAttributes indexedFile;
   private final List<Row> rows = new ArrayList<>();
   private final Coverage coverage;
+  private final Optional<ImmutableOrder> immutableOrder;
   private final Set<MethodRef> crossings = new HashSet<>();
 
   public Session(Path path) throws IOException {
@@ -63,6 +64,7 @@ public final class Session {
     int failed = 0;
     boolean ended = false;
     boolean started = false;
+    Optional<ImmutableOrder> order = Optional.empty();
     List<TraceEvent> gaps = new ArrayList<>();
     Map<String, String> names = new HashMap<>();
     Set<Long> ids = new HashSet<>();
@@ -70,10 +72,11 @@ public final class Session {
       var iterator = events.iterator();
       while (iterator.hasNext()) {
         var event = iterator.next();
-        if (event instanceof SessionStarted) {
+        if (event instanceof SessionStarted session) {
           if (started || !rows.isEmpty())
             throw new IllegalArgumentException("Expected one session");
           started = true;
+          order = session.immutableOrder();
         } else if (event instanceof CallRecorded c) {
           CallRecord call = c.call();
           if (!ids.add(call.id()))
@@ -106,6 +109,7 @@ public final class Session {
       }
     }
     checkFile();
+    immutableOrder = order;
     coverage =
         new Coverage(
             file.getFileName().toString(), rows.size(), dropped, failed, ended, List.copyOf(gaps));
@@ -136,6 +140,11 @@ public final class Session {
 
   public Set<MethodRef> crossings() {
     return Set.copyOf(crossings);
+  }
+
+  /** How the recorded JVM iterated {@code Set.of} and {@code Map.of}, for every replay. */
+  public Optional<ImmutableOrder> immutableOrder() {
+    return immutableOrder;
   }
 
   public Page page(Filter filter, int offset, int limit) {

@@ -19,6 +19,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
@@ -102,7 +103,13 @@ class DeclaredGapsTest {
 
   private static Evidence evidence(CallRecord call, List<Trial> trials, Claim claim) {
     return new Evidence(
-        List.of("shop"), List.of(call), new Rule.Returns(), trials, List.of(claim), "");
+        List.of("shop"),
+        Optional.empty(),
+        List.of(call),
+        new Rule.Returns(),
+        trials,
+        List.of(claim),
+        "");
   }
 
   private static Report check(CallRecord call, List<Trial> trials, Claim claim) {

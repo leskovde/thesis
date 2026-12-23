@@ -15,13 +15,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.zip.CRC32C;
 import java.util.zip.CheckedInputStream;
 
-/** Reads ADCE version 4, described in {@code README.md}. Any malformed input is an IOException. */
+/** Reads ADCE version 5, described in {@code README.md}. Any malformed input is an IOException. */
 public final class EvidenceReader {
   public static final int MAGIC = 0x41444345;
-  public static final int VERSION = 4;
+  public static final int VERSION = 5;
   public static final int MAX_ITEMS = 500_000;
   public static final int MAX_DEPTH = 64;
 
@@ -53,7 +54,21 @@ public final class EvidenceReader {
 
   private Evidence evidence() throws IOException {
     return new Evidence(
-        list(this::text), list(this::call), rule(), list(this::trial), list(this::claim), text());
+        list(this::text),
+        order(),
+        list(this::call),
+        rule(),
+        list(this::trial),
+        list(this::claim),
+        text());
+  }
+
+  private Optional<TraceEvent.ImmutableOrder> order() throws IOException {
+    return switch (in.readUnsignedByte()) {
+      case 0 -> Optional.empty();
+      case 1 -> Optional.of(new TraceEvent.ImmutableOrder(in.readLong(), in.readBoolean()));
+      default -> throw unknown();
+    };
   }
 
   private CallRecord call() throws IOException {

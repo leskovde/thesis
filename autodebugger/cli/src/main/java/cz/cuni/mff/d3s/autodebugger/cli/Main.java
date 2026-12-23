@@ -1,6 +1,7 @@
 package cz.cuni.mff.d3s.autodebugger.cli;
 
 import cz.cuni.mff.d3s.autodebugger.evidence.Checker;
+import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
 import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.experiment.*;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.*;
@@ -93,10 +94,11 @@ public final class Main {
       return files;
     }
 
-    Replayer worker(List<Path> path, Set<MethodRef> observed) {
+    Replayer worker(
+        List<Path> path, Set<MethodRef> observed, Optional<TraceEvent.ImmutableOrder> order) {
       var boundary = new HashSet<>(observed);
       boundary.addAll(methods());
-      return new Replayer(path, boundary, Duration.ofSeconds(10));
+      return new Replayer(path, boundary, Duration.ofSeconds(10), Set.of(), order);
     }
 
     private Set<MethodRef> methods() {
@@ -383,8 +385,8 @@ public final class Main {
         throw new IllegalArgumentException("Use --old and --new together, and no other option");
       Set<MethodRef> observed = new HashSet<>();
       for (var call : evidence.calls()) call.interactions().forEach(i -> observed.add(i.method()));
-      try (var old = new Replayer(Execution.files(oldPath), observed, Duration.ofSeconds(15));
-          var next = new Replayer(Execution.files(newPath), observed, Duration.ofSeconds(15))) {
+      try (var old = rerun(oldPath, observed, evidence);
+          var next = rerun(newPath, observed, evidence)) {
         report = Checker.check(evidence, new IsolatedRerun(Map.of("old", old, "new", next)));
       }
     } else if (!options.path.isEmpty())
@@ -393,6 +395,12 @@ public final class Main {
       }
     report.toString().lines().forEach(line -> System.out.println(safe(line)));
     return report.allAccepted() || report.allConfirmed() ? 0 : 4;
+  }
+
+  private static Replayer rerun(String path, Set<MethodRef> observed, Evidence evidence)
+      throws IOException {
+    return new Replayer(
+        Execution.files(path), observed, Duration.ofSeconds(15), Set.of(), evidence.order());
   }
 
   @Command(

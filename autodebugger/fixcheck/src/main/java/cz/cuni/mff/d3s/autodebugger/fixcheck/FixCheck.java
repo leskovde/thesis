@@ -32,7 +32,7 @@ public record FixCheck(
   /** Also expose unsuccessful observations, for which the evidence contains no trial. */
   public Result check(Recording recording, Set<MethodRef> watched, Listener listener) {
     var rows = new ArrayList<Row>();
-    var proof = new Testimony();
+    var proof = new Testimony(recording.immutableOrder());
     try (var old =
             new Replayer(
                 oldPath, recording.crossings(), timeout, Set.of(), recording.immutableOrder());

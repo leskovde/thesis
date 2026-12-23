@@ -118,16 +118,24 @@ does not matter. A trial holds its state and says nothing about edits.
 Left out compared with version 1: the calls that were only searched (they support no claim), best
 index, status, strength, limits (now a free-text note) and paths as text (the report renders them).
 
-## ADCE version 4
+## ADCE version 5
 
 Integers are big-endian; `i` has 32 bits, `l` 64, `b` 8. `text` is an `i` count of UTF-16 units, then the
 units. `list(T)` is an `i` count up to 500,000, then the items. `blob(T)` is an `i` length up to
 16,777,216, then a self-contained [trace-store payload](../trace-store/README.md). The second number
-of the file is the version of the trace format. A file with another one is refused.
+of the file is the version of the trace format. A file with another number in either place is refused,
+so evidence of version 4 has to be made again.
+
+New in version 5 is `order`: how the JVM of the recording iterated `Set.of` and `Map.of`, copied from
+the trace. All trials ran under it, and `IsolatedRerun` needs workers that use it, too. Without
+it, a program whose behaviour depends on such an order can look different in a rerun, and true claims are
+rejected. The order comes from the file, so like the calls it is only as good as the recorder. Every
+claim is about this order and says nothing about others.
 
 ```text
-file    = "ADCE" i(4) i(3) list(text version) list(blob(Call)) rule list(trial) list(claim)
-          text(notes) i(CRC32C of all bytes before it) EOF
+file    = "ADCE" i(5) i(4) list(text version) order list(blob(Call)) rule list(trial)
+          list(claim) text(notes) i(CRC32C of all bytes before it) EOF
+order   = b(0) not known | b(1) l(salt) b(reversed)
 trial   = i(version) l(call) blob(Snapshot state) text(policy) result text(verdict) text(note)
 result  = b(0) blob(Outcome) blob(Snapshot after) | b(1) text(reason)
 claim   = b(0) i(version) l(call)                         reproduces

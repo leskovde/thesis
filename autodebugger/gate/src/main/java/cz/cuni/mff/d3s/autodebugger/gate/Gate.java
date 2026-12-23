@@ -151,6 +151,7 @@ public record Gate(
           report,
           new Evidence(
               proof.versions(),
+              proof.order(),
               proof.calls(),
               proof.rule(),
               proof.trials(),

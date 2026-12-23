@@ -3,15 +3,21 @@ package cz.cuni.mff.d3s.autodebugger.fixcheck;
 import cz.cuni.mff.d3s.autodebugger.evidence.*;
 import cz.cuni.mff.d3s.autodebugger.replay.Observation;
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
+import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import java.util.*;
 
 /** ChangesExactly speaks only about the IDs listed in it. Never claim anything for the others. */
 final class Testimony {
+  private final Optional<TraceEvent.ImmutableOrder> order;
   private static final Rule RULE = new Rule.Returns();
   private final List<Trial> trials = new ArrayList<>();
   private final List<Long> compared = new ArrayList<>();
   private final List<Long> changed = new ArrayList<>();
   private int mostGaps;
+
+  Testimony(Optional<TraceEvent.ImmutableOrder> order) {
+    this.order = order;
+  }
 
   private static Trial trial(int version, CallRecord call, Observation.Observed seen) {
     return new Trial(
@@ -62,8 +68,8 @@ final class Testimony {
     return evidence(calls, trials, claims, notes);
   }
 
-  private static Evidence evidence(
+  private Evidence evidence(
       List<CallRecord> calls, List<Trial> trials, List<Claim> claims, String notes) {
-    return new Evidence(List.of("old", "new"), calls, RULE, trials, claims, notes);
+    return new Evidence(List.of("old", "new"), order, calls, RULE, trials, claims, notes);
   }
 }

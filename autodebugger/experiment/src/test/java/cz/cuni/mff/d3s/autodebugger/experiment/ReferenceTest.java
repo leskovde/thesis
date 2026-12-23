@@ -10,6 +10,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,6 +25,7 @@ class ReferenceTest {
     Evidence evidence =
         new Evidence(
             List.of("current"),
+            Optional.empty(),
             List.of(call),
             rule,
             List.of(trial),

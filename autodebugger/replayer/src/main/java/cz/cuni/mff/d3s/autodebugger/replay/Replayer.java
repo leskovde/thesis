@@ -54,6 +54,11 @@ public final class Replayer implements AutoCloseable {
       throw new IllegalArgumentException("Timeout must be positive");
   }
 
+  /** How the worker iterates {@code Set.of} and {@code Map.of}. Empty for an unknown session. */
+  public Optional<TraceEvent.ImmutableOrder> immutableOrder() {
+    return order;
+  }
+
   public Verdict replay(CallRecord call) {
     return compare(call, observe(call));
   }

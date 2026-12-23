@@ -66,6 +66,7 @@ public record Counterexample(
             before, new Claim.Refutes(0, change, condition.pinned(), kind == Kind.TOO_WIDE));
     return new Evidence(
         List.of(program.version()),
+        program.worker().immutableOrder(),
         List.of(call),
         program.rule(),
         trials,
