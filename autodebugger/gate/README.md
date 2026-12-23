@@ -64,12 +64,17 @@ another JVM. If both replays agree in outcome and state after, they become the b
 reads a gap, misses or adds a crossing, times out or differs from the other one still stops the change.
 The second replay runs only for calls that diverge. `fixcheck` never re-bases.
 
+A call also counts as disturbed if the old version replays it as recorded except for values that a lambda
+captured, where the call never used that lambda. The replayer alone would accept such a call, the checker
+does not. No other refusal of the checker leads to re-basing.
+
 `baseline.rebased` in the JSON report gives for each method the number of compared calls and the re-based
 ones, with their IDs and the first difference: its path, the recorded value (`before`) and the replayed one
-(`after`). `baseline.underStrictRule` is the decision if the same calls had stopped the change, as
-`INCOMPARABLE` with the detail `UNFAITHFUL`. Trials of predicates may have used re-based calls, so under
-the strict rule other objections could differ, but any re-based call means STOP. The text output shows
-both decisions. `--strict-recording`, or `"strictRecording": true`, switches re-basing off.
+(`after`). `baseline.warnings` names each method where more than half of the compared calls are re-based.
+A warning stops nothing. `baseline.underStrictRule` is the decision if the same calls had stopped the
+change, as `INCOMPARABLE` with the detail `UNFAITHFUL`, or `UNKNOWN` for values behind an unread lambda.
+Trials of predicates may have used re-based calls, so under the strict rule other objections could differ,
+but any re-based call means STOP. The text output shows both decisions. `--strict-recording`, or `"strictRecording": true`, switches re-basing off.
 Generated calls are always strict: no other thread took part in them.
 
 What a re-based row says is less than it seems:
@@ -81,9 +86,9 @@ What a re-based row says is less than it seems:
   method are re-based, or `outcome` differs where only a cache should, look at the class path first.
 - An old recording therefore passes after an accepted change of behaviour, where the strict rule asks
   for a new one.
-- If the disturbance shows only through what an unread lambda captured, the replayer calls the call
-  reproduced. It is then not re-based. The checker does not accept its trials, so the row is UNKNOWN and
-  the change stops.
+- The evidence holds both replays of the old version. The checker compares them more strictly than the
+  replayer, for example with the order of `Set.of`. If they differ there, the row is UNKNOWN and the change
+  stops, though the call is still listed as re-based.
 
 ## Generated calls for arm C
 

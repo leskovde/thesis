@@ -115,21 +115,23 @@ public final class Policy {
 
     /** The same findings if the old version had to show the recorded behaviour of every call. */
     Facts strict(List<Rebased> rebased) {
-      Map<Long, String> paths = new HashMap<>();
-      rebased.forEach(r -> paths.put(r.call().id(), r.path()));
+      Map<Long, FixReport.Row> refused = new HashMap<>();
+      rebased.forEach(r -> refused.put(r.strict().id(), r.strict()));
       return new Facts(
           rows.stream()
               .map(
-                  r ->
-                      paths.containsKey(r.id())
-                          ? new Row(
-                              r.id(),
-                              r.key(),
-                              FixReport.Status.UNFAITHFUL,
-                              "Old version differs from recording at " + paths.get(r.id()),
-                              Optional.empty(),
-                              List.of())
-                          : r)
+                  r -> {
+                    var strict = refused.get(r.id());
+                    return strict == null
+                        ? r
+                        : new Row(
+                            r.id(),
+                            r.key(),
+                            strict.status(),
+                            strict.reason(),
+                            Optional.empty(),
+                            List.of());
+                  })
               .toList(),
           dropped,
           problems,

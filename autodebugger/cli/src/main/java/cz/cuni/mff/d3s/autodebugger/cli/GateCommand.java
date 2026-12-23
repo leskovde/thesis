@@ -276,7 +276,8 @@ final class GateCommand implements Callable<Integer> {
             + baseline.underStrictRule().decision()
             + "  "
             + baseline.count()
-            + " calls UNFAITHFUL");
+            + " calls INCOMPARABLE");
+    for (String warning : baseline.warnings()) System.out.println(Main.safe("WARNING  " + warning));
     for (var method : baseline.rebased()) {
       var first = method.calls().get(0);
       System.out.println(

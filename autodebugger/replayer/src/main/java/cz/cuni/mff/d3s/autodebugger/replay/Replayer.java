@@ -93,6 +93,16 @@ public final class Replayer implements AutoCloseable {
   }
 
   /**
+   * Compares also what unread lambdas captured. A difference that only this comparison finds is no
+   * fault of the replay: the call cannot have made it, so another thread did.
+   */
+  public static Verdict compareEntirely(CallRecord call, Observation.Observed result) {
+    if (result.policy() != CrossingPolicy.STRICT)
+      throw new IllegalArgumentException("Only a strict replay can reproduce a call");
+    return Compare.entirely(call, result);
+  }
+
+  /**
    * Compares what two versions did from one recorded state. This sees more than comparing each with
    * the recording, which does not say what other threads did or which unsaved object is which.
    */
