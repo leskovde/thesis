@@ -185,3 +185,38 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     wrong old version, or uses a recording of an earlier one, such calls are re-based too, as long as two replays
     agree. In the pilot the scripts choose the old version. For use outside, a recording has to say which code it
     was made with.
+20. **Decisions after a trial of the scripts, 2026-12-23**, before any arm ran on a change of the pilot. The trial used
+    8 changes to our own billing, shop and warehouse programs, which are not part of the pilot.
+    - *Added fields.* A correct change added a field to a recorded class, and then no call was comparable. Old
+      recordings cannot know the value of such a field. New rule for C and D: a call is compared as long as the
+      new version does not read an added field of a recorded object before writing it. If it reads one, the
+      call stops as "unknown". Added fields are listed in the answer, and their values are not compared, because
+      the old version has nothing to compare them with. A fault that shows only in such a value is therefore invisible
+      without a contract. **This helps C and D.**
+    - *Code that the compiler generates for a record* (accessors, `equals`, `hashCode`, `toString`) no longer has to be
+      executed when only the list of components changed. A changed method that somebody wrote still has to be.
+    - *Methods that cannot be checked.* The program is recorded and compared with itself before the contracts are
+      written. A listed method of which no call is comparable is taken off the list for all tasks of that program,
+      and named in the results. A user would see the same on the first day. If a change touches the code of such a
+      method and nothing else runs it, C and D still stop with "never executed". Methods with some calls that are not
+      comparable stay, and those calls stop the change. **This helps D.**
+    - *Warm-up.* The recorder attaches after 64 operations, as to a server that is already running.
+    - *Contracts* judge the call they are given. They must not run the program on inputs of their own. The instructions
+      say so, and a contract that calls every comparable call of its method wrong in the old program, with at least 20 such
+      calls, is sent back once with this remark. If the writer keeps it, it stays.
+    - *What the writer hears* also includes rules that give no answer on the old program, with the message. It does not
+      hear which calls the gate would stop.
+    - *Listed methods without calls* are ignored and named. A rule for a method without calls still stops.
+    - *D with the contract of the author* uses its own recording with the same seed, since its rules may add methods.
+    - *Freeze.* Gate, scripts, instructions and list of methods are frozen once. The table of changes is not part of that
+      hash; each change is bound by its own commit. Contracts and recordings may be made after the freeze. **The arms
+      run only when all 30 changes exist**, so that nobody knows a result while changes are still being made.
+      If GPT-6.3 Astra is not available by 2026-12-30, the arms run on the 20 changes and this is reported.
+    - *Arm B* is told how to start the program with its simulated users.
+    - *Does the shown call decide the matter?* A session of Claude Opus 5.6 judges each stop that shows a call. It sees the
+      task, the change and the call, but not the arm or the hidden result. The author of the thesis settles what it
+      calls unclear.
+    - *Technical stops.* A stop only because nothing could be compared counts as a stop, but the main table
+      also shows how many wrong changes were stopped because of a difference or a broken contract.
+    - *The instructions for the contract writer* were written by somebody who knew the gate and the faults of our own
+      programs. The task writer, who knows the pilot tasks, checks them for hints before the freeze.
