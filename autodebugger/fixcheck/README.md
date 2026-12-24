@@ -28,6 +28,11 @@ boundary can go undetected.
 * The new version is compared with the replay of the old one, not with the recording. So a change of
   what an unread lambda captured counts, and so does another unsaved object in the place of one. The
   replayer lists [what stays invisible](../replayer/README.md#two-versions).
+* Fields that the new version added to recorded classes are not compared. The report lists them in
+  `added`: class, field, and the number of compared calls with such an object in the outcome or the state
+  after. A call that reads one on a recorded object is UNKNOWN. Where the hash of a key may depend on one, the
+  order of a `HashMap`, `HashSet` or `ConcurrentHashMap` is not compared either. See
+  [the replayer](../replayer/README.md#fields-that-another-version-added).
 * UNKNOWN means a comparison failed, including a reading of a gap. Reasons name the version.
 * UNCHANGED and CHANGED require two comparable executions and a faithful old version. We
   compare the outcome, then the state at exit, including recorded static fields and aliases.
@@ -65,6 +70,7 @@ The existing ADCE writer stores the selected records and two strict trials for e
 call. The checker verifies a single `ChangesExactly` claim over precisely these IDs, wrapped in
 `WithGaps` when needed. The internal `Returns` rule labels trials and does not decide which
 calls changed. The checker compares both returned and thrown outcomes and the state at exit.
+Calls with added fields get a claim of their own, `LeavingOut`, which names these fields and has no proof.
 If no pair qualifies, there is no claim. The checker and replayer must both support each
 reported comparison. There is one exception: if a call changed only in which unsaved object is where,
 the row says CHANGED and the evidence claims nothing about the call, because trials do not tell unsaved

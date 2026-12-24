@@ -3,13 +3,34 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import java.lang.reflect.*;
 import java.util.*;
+import java.util.function.Function;
 
 /** One field order per type for an entire replay, including crossing arguments. */
 final class FieldLayouts {
   private final Map<Class<?>, List<Field>> known = new HashMap<>();
+  private final Map<Class<?>, List<AddedField>> added = new HashMap<>();
+  private final Function<Class<?>, List<Field>> isNew;
 
+  FieldLayouts() {
+    this(type -> List.of());
+  }
+
+  /**
+   * @param isNew the fields that this version added to a class, which are in no recording
+   */
+  FieldLayouts(Function<Class<?>, List<Field>> isNew) {
+    this.isNew = isNew;
+  }
+
+  /** All fields but the added ones. */
   List<Field> fields(Class<?> owner) {
-    return known.computeIfAbsent(owner, FieldLayouts::discover);
+    return known.computeIfAbsent(owner, this::discover);
+  }
+
+  /** The added fields of objects of this class, which are neither restored nor captured. */
+  List<AddedField> added(Class<?> owner) {
+    fields(owner);
+    return added.getOrDefault(owner, List.of());
   }
 
   List<Field> validate(Class<?> owner, HeapNode.Instance instance) {
@@ -38,11 +59,14 @@ final class FieldLayouts {
     return true;
   }
 
-  private static List<Field> discover(Class<?> type) {
+  private List<Field> discover(Class<?> type) {
     List<Field> fields = new ArrayList<>();
     for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+      List<Field> more = isNew.apply(c);
+      for (Field f : more)
+        added.computeIfAbsent(type, key -> new ArrayList<>()).add(UnknownFields.name(f));
       for (Field f : c.getDeclaredFields()) {
-        if (Modifier.isStatic(f.getModifiers())) continue;
+        if (Modifier.isStatic(f.getModifiers()) || more.contains(f)) continue;
         if (c == Throwable.class
             && Set.of("stackTrace", "backtrace", "depth").contains(f.getName())) continue;
         if (c == java.util.regex.Pattern.class && !Set.of("pattern", "flags").contains(f.getName()))

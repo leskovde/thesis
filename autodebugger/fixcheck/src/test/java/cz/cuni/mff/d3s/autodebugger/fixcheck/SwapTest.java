@@ -437,7 +437,7 @@ class SwapTest {
     var problem = disagreeing.include(call, Optional.of(second), first, first, false);
     // To the checker they contradict each other.
     assertTrue(problem.orElseThrow().contains("the trials are not credible"), problem::get);
-    var report = FixReport.of(List.of(), 0, List.of(), Optional.empty());
+    var report = FixReport.of(List.of(), 0, List.of(), Optional.empty(), List.of());
     assertEquals(List.of(), disagreeing.finish(List.of(call), report).trials());
   }
 

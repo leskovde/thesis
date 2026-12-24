@@ -25,6 +25,7 @@ final class Programs {
   private static final class Version {
     final URLClassLoader files;
     final Map<String, Optional<String>> known = new HashMap<>();
+    final Map<String, Optional<Shape>> shapes = new HashMap<>();
 
     Version(URL[] urls) {
       files = new URLClassLoader(urls, null);
@@ -82,6 +83,90 @@ final class Programs {
       if (code.equals(code(owner, name, method.descriptor(), to)))
         found.add(new MethodRef(method.className(), name, method.descriptor()));
     return found;
+  }
+
+  /** The instance fields of a class file, in order, and the class above it. */
+  private record Shape(Map<String, String> fields, @Nullable String parent) {}
+
+  private final Map<String, Map<String, String>> added = new HashMap<>();
+
+  /**
+   * The instance fields, with descriptors, that the replayed version added to a class. None if it
+   * also removed, renamed, reordered or retyped one: then nobody can say which is which. A numbered
+   * class may be another one now.
+   */
+  synchronized Map<String, String> added(String type) {
+    Map<String, String> known = added.get(type);
+    if (known == null) {
+      known = findAdded(type.replace('.', '/'));
+      added.put(type, known);
+    }
+    return known;
+  }
+
+  private Map<String, String> findAdded(String owner) {
+    if (isSame || recorded == null || isNumbered(owner)) return Map.of();
+    Shape before = shape(owner, recorded);
+    Shape now = shape(owner, replayed);
+    if (before == null || now == null) return Map.of();
+    Map<String, String> kept = new LinkedHashMap<>(now.fields);
+    kept.keySet().retainAll(before.fields.keySet());
+    if (!List.copyOf(kept.entrySet()).equals(List.copyOf(before.fields.entrySet())))
+      return Map.of();
+    Map<String, String> more = new LinkedHashMap<>(now.fields);
+    more.keySet().removeAll(before.fields.keySet());
+    return more;
+  }
+
+  /** The added field that this instruction reads or writes, if it is one. */
+  Optional<AddedField> added(String owner, String name, String descriptor) {
+    for (String type = owner; type != null; ) {
+      Shape shape = shape(type, replayed);
+      if (shape == null) break;
+      if (descriptor.equals(shape.fields.get(name))) {
+        String declaring = type.replace('/', '.');
+        return added(declaring).containsKey(name)
+            ? Optional.of(new AddedField(declaring, name))
+            : Optional.empty();
+      }
+      type = shape.parent;
+    }
+    return Optional.empty();
+  }
+
+  /** Whether the replayed program may have fields that the recorded one did not have. */
+  boolean mayAdd() {
+    return !isSame && recorded != null;
+  }
+
+  private static @Nullable Shape shape(String owner, Version version) {
+    Optional<Shape> known = version.shapes.get(owner);
+    if (known == null) {
+      byte[] bytes = read(owner, version);
+      known = bytes == null ? Optional.empty() : Optional.of(shape(bytes));
+      version.shapes.put(owner, known);
+    }
+    return known.orElse(null);
+  }
+
+  private static Shape shape(byte[] bytes) {
+    Map<String, String> fields = new LinkedHashMap<>();
+    ClassReader reader = new ClassReader(bytes);
+    reader.accept(
+        new ClassVisitor(Opcodes.ASM9) {
+          @Override
+          public @Nullable FieldVisitor visitField(
+              int access,
+              String name,
+              String descriptor,
+              @Nullable String signature,
+              @Nullable Object value) {
+            if ((access & Opcodes.ACC_STATIC) == 0) fields.put(name, descriptor);
+            return null;
+          }
+        },
+        ClassReader.SKIP_CODE);
+    return new Shape(fields, reader.getSuperName());
   }
 
   private static List<String> names(String owner, String descriptor, Version version) {

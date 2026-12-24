@@ -46,6 +46,11 @@ final class Protocol {
       places(out, actual.unsaved().outcome());
       places(out, actual.unsaved().after());
       text(out, actual.unsaved().doubt().orElse(""));
+      out.writeInt(actual.added().size());
+      for (AddedField field : actual.added()) {
+        out.writeUTF(field.declaringClass());
+        out.writeUTF(field.name());
+      }
     } else {
       var failure = (Observation.NotComparable) observation;
       failure(out, failure.reason());
@@ -146,7 +151,10 @@ final class Protocol {
                 places(in, Compare.state(outcome)),
                 places(in, after),
                 Optional.of(in.readUTF()).filter(doubt -> !doubt.isEmpty()));
-        yield new Observation.Observed(outcome, after, policy, gaps, unread, unsaved);
+        List<AddedField> added = new ArrayList<>();
+        for (int i = in.readInt(); i > 0; i--)
+          added.add(new AddedField(in.readUTF(), in.readUTF()));
+        yield new Observation.Observed(outcome, after, policy, gaps, unread, unsaved, added);
       }
       case 1 -> new Observation.NotComparable(in.readUTF(), policy, gap(in));
       default -> throw new IOException("Unexpected worker response");

@@ -13,6 +13,12 @@ import org.jspecify.annotations.Nullable;
 final class Bytecode {
   private Bytecode() {}
 
+  /**
+   * What differs.
+   *
+   * @param changed methods that have to run. The code that the compiler writes for a record is only
+   *     in the structure
+   */
   record Delta(List<MethodRef> changed, List<String> structure) {}
 
   static Delta compare(List<Path> oldPath, List<Path> newPath) throws IOException {
@@ -50,8 +56,15 @@ final class Bytecode {
           (method, writer) -> {
             ClassWriter previous = left.methods.get(method);
             if (previous == null) structure.add("Added signature " + method);
-            if (previous == null || !Arrays.equals(previous.toByteArray(), writer.toByteArray()))
-              changed.add(method);
+            if (previous != null && Arrays.equals(previous.toByteArray(), writer.toByteArray()))
+              return;
+            // Whoever removes an equals of their own changes the behaviour, too.
+            boolean replaced =
+                a != null
+                    && (!left.isRecord || (previous != null && !left.generated.contains(method)));
+            if (right.generated.contains(method) && !replaced)
+              structure.add("Changed code that the compiler wrote for a record " + method);
+            else changed.add(method);
           });
     }
     changed.sort(Comparator.comparing(MethodRef::toString));
@@ -104,6 +117,10 @@ final class Bytecode {
     private final Map<MethodRef, ClassWriter> methods = new LinkedHashMap<>();
     private final Set<String> fields = new TreeSet<>();
     private final List<String> parents = new ArrayList<>();
+    private final Map<MethodRef, List<String>> bodies = new HashMap<>();
+    private final Map<String, String> components = new LinkedHashMap<>();
+    private final Set<MethodRef> generated = new HashSet<>();
+    private boolean isRecord;
     private String owner = "";
 
     Definition(byte[] bytes) {
@@ -121,8 +138,27 @@ final class Bytecode {
         @Nullable String parent,
         String[] interfaces) {
       owner = name.replace('/', '.');
+      isRecord = "java/lang/Record".equals(parent);
       if (parent != null) parents.add(parent);
       parents.addAll(Arrays.asList(interfaces));
+    }
+
+    @Override
+    public @Nullable RecordComponentVisitor visitRecordComponent(
+        String name, String descriptor, @Nullable String signature) {
+      components.put(name, descriptor);
+      return null;
+    }
+
+    @Override
+    public void visitEnd() {
+      if (!isRecord) return;
+      String self = owner.replace('.', '/');
+      bodies.forEach(
+          (method, body) -> {
+            if (body.equals(GeneratedCode.expected(self, components, method)))
+              generated.add(method);
+          });
     }
 
     @Override
@@ -148,8 +184,13 @@ final class Bytecode {
       // of the other methods, fields or constants in either compilation.
       var writer = new ClassWriter(0);
       writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "Method", null, "java/lang/Object", null);
-      methods.put(new MethodRef(owner, name, descriptor), writer);
-      return writer.visitMethod(access, name, descriptor, signature, exceptions);
+      var method = new MethodRef(owner, name, descriptor);
+      methods.put(method, writer);
+      var body =
+          new GeneratedCode(
+              access, writer.visitMethod(access, name, descriptor, signature, exceptions));
+      bodies.put(method, body.seen);
+      return body;
     }
   }
 }
