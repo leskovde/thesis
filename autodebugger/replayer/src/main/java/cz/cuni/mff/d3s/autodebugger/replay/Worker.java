@@ -180,6 +180,7 @@ public final class Worker {
               property == null && condition == null ? call.interactions() : List.of(),
               policy,
               recorded::lambdas,
+              recorded.programs,
               watched,
               entered)) {
         Thread.currentThread().setContextClassLoader(loader);
