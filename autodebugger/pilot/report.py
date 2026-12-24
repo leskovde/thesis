@@ -255,6 +255,18 @@ def show(data):
             *(cell(data["changes"][c].get(a)) for a in ARMS),
             rebased(data["changes"][c].get("D", {}))] for c in changes])
 
+    limits = []
+    for change in changes:
+        for arm in ("C", "C-throws", "D", "D-author"):
+            row = data["changes"][change].get(arm, {})
+            limits.extend([change, arm, f"{f['class']}::{f['field']}", f["calls"], "Added field left out"]
+                          for f in row.get("added_fields", []))
+            limits.extend([change, arm, path, calls, "Output compared between replays"]
+                          for path, calls in sorted(row.get("replayed_writes", {}).items()))
+    if limits:
+        print("## Added fields and file or socket writes\n")
+        table(["Change", "Arm", "Field or output", "Calls", "Comparison"], limits)
+
 
 def rebased(row):
     methods = row.get("rebased")

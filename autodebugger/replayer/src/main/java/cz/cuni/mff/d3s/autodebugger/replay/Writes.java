@@ -13,7 +13,7 @@ public record Writes(List<Part> parts) {
   public static final Writes NONE = new Writes(List.of());
   private static final int SHOWN = 80;
 
-  enum Kind {
+  public enum Kind {
     TEXT,
     /** Bytes that no character set made here, one character each. */
     BYTES,
@@ -24,9 +24,11 @@ public record Writes(List<Part> parts) {
   }
 
   /**
+   * One part of the output, also shown in JSON call witnesses.
+   *
    * @param sink a path that a permission can name, empty for a crossing
    */
-  record Part(String sink, Kind kind, String content) {}
+  public record Part(String sink, Kind kind, String content) {}
 
   /** The first difference in one sink. */
   public record Difference(String path, String before, String after) {}

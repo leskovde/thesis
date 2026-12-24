@@ -347,7 +347,7 @@ def gate(study, recording, old, new, rules, out, **options):
 
 
 def summary(response):
-    """What a row keeps of the answer of the gate. New fields of the gate are picked up here."""
+    """Keep the verdict, counts and comparison limits from a gate answer."""
     report = response["report"]
     objections = report["verdict"]["objections"]
     baseline = report["baseline"]
@@ -360,6 +360,9 @@ def summary(response):
             "first": first(objections[0]) if objections else None,
             "gate_seconds": {k: round(int(v) / 1e9, 1) for k, v in report["timingsNanos"].items() if k != "tag"},
             "strict": decision(baseline["underStrictRule"]),
+            "added_fields": [{"class": f["declaringClass"], "field": f["field"], "calls": int(f["calls"])}
+                             for f in report.get("addedFields", [])],
+            "replayed_writes": {w["path"]: len(w["calls"]) for w in baseline.get("written", [])},
             "rebased": {method_name(m["method"]): {"rebased": len(m["calls"]), "compared": m["compared"]}
                         for m in baseline["rebased"]}}
 

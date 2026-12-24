@@ -8,6 +8,8 @@ import cz.cuni.mff.d3s.autodebugger.evidence.EvidenceReader;
 import cz.cuni.mff.d3s.autodebugger.evidence.Trial;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.Condition;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.FixCheck;
+import cz.cuni.mff.d3s.autodebugger.replay.Writes;
+import cz.cuni.mff.d3s.autodebugger.server.Json;
 import cz.cuni.mff.d3s.autodebugger.store.TraceFile;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
@@ -46,6 +48,16 @@ class InstalledTest {
     } finally {
       process.destroyForcibly();
     }
+  }
+
+  @Test
+  void aCallWitnessCanShowCapturedWrites() {
+    var writes =
+        new Writes(List.of(new Writes.Part("writes/receiver.log", Writes.Kind.TEXT, "line")));
+    assertEquals(
+        "{\"tag\":\"Writes\",\"parts\":[{\"tag\":\"Part\",\"sink\":\"writes/receiver.log\","
+            + "\"kind\":\"TEXT\",\"content\":\"line\"}]}",
+        Json.encode(writes));
   }
 
   @Test

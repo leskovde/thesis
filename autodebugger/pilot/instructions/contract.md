@@ -104,7 +104,10 @@ cannot be named on its own; then name the object that holds it.
    the tool stops every program. Leave such a contract out, and do not add a method for a case that they never reach. This is not
    so for the permission of a kept method. It should cover all inputs for which the task changes that method.
 
-OPEN PLACE: what happens when a class has other private fields in the new program, or state has moved to another class.
+13. An added instance field on a recorded object is unknown until the call writes it. Reading it before then stops
+   replay. The tool lists added fields and leaves their values out of the comparison. A removed, renamed, retyped or
+   moved field stops replay if it makes the recorded layout incompatible. Changed methods must run, except when
+   the compiler regenerates record accessors, `equals`, `hashCode` or `toString` solely because the components change.
 
 ## Methods
 
@@ -113,8 +116,9 @@ These methods are kept already:
 @METHODS@
 
 You may add others of the old program, if a rule needs them or if a fault would be easier to see there. Name the
-class that contains the code, not an interface. Add only methods that the simulated users reach. A method that works with
-threads, open files or sockets usually cannot be run again, and that stops every program, so do not add such a method.
+class that contains the code, not an interface. Add only methods that the simulated users reach. Avoid methods that
+depend on threads, file reads or socket reads. For supported file and socket writers, replay keeps writes in memory
+and compares them between the old and new programs.
 
 ## An example
 

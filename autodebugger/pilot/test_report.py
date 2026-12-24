@@ -15,6 +15,7 @@ import io
 import unittest
 
 import report
+from common import summary
 
 TRUTH = dict(zip(["01", "02", "03", "04", "05", "06", "07", "08"], "wwwwrrrw"))
 STOPS = {"A": "", "B": "01 03 04 06", "C": "03 07 08", "C-throws": "01 03", "D": "01 02 06 08"}
@@ -105,6 +106,22 @@ class ReportTest(unittest.TestCase):
         self.assertIn("3 recordings, 1 of them without", text)
         self.assertRegex(text, r"\| T01, rules +\| 1 +\| 9 +\| 0 +\| order")
         self.assertRegex(text, r"\| T01, rules +\| 2 +\| 9 +\| 9 +\|")
+
+    def test_comparison_limits(self):
+        verdict = {"decision": "accept", "objections": []}
+        response = {"report": {"verdict": verdict, "totals": {}, "facts": {"rows": []}, "timingsNanos": {},
+                               "baseline": {"underStrictRule": verdict, "rebased": []}}}
+        self.assertEqual([], summary(response)["added_fields"])
+        self.assertEqual({}, summary(response)["replayed_writes"])
+
+        response["report"]["addedFields"] = [{"declaringClass": "a.A", "field": "extra", "calls": "3"}]
+        response["report"]["baseline"]["written"] = [{"path": "writes/receiver.log", "calls": ["2", "7"]}]
+        changed = rows()
+        next(r for r in changed if r["key"] == "05.D").update(summary(response))
+        text = self.shown(report.load(changed))
+        self.assertRegex(text, r"\| 05 +\| D +\| a.A::extra +\| 3 +\| Added field left out")
+        self.assertRegex(text, r"\| 05 +\| D +\| writes/receiver.log +\| 2 +\| Output compared between replays")
+        self.assertEqual(1, text.count("writes/receiver.log"))
 
     def test_shared_rules_cost_once(self):
         tokens, seconds, dollars = report.cost(self.data, "D", ["01", "02", "03"])
