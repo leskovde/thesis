@@ -115,25 +115,23 @@ public record JavaProperty(MethodRef method, String sha256) {
   }
 
   /** For whoever wrote the rule: what it threw and in which of its lines. */
-  private String cause(Throwable thrown) {
-    String text = thrown.getClass().getName();
-    try {
-      if (thrown.getMessage() != null) text += ": " + thrown.getMessage();
-    } catch (RuntimeException | StackOverflowError unreadable) {
-      // The exception can be one of the program. Its type has to do.
+  private String cause(Throwable thrown) throws NoSuchMethodException {
+    Class<?> type = thrown.getClass();
+    String text = type.getName();
+    // The rule has finished. Only use the JDK's getters, which cannot run code from the rule.
+    if (type.getMethod("getMessage").getDeclaringClass() == Throwable.class) {
+      String message = thrown.getMessage();
+      if (message != null) text += ": " + message;
     }
     // An address differs in each run, and a report should not.
     text = text.replaceAll("@[0-9a-f]+\\b", "@...");
     if (text.length() > LONGEST_CAUSE) text = text.substring(0, LONGEST_CAUSE) + "...";
-    for (var frame : thrown.getStackTrace())
-      if (frame.getClassName().equals(method.className()))
-        return "The rule threw "
-            + text
-            + ", at "
-            + frame.getFileName()
-            + ":"
-            + frame.getLineNumber();
-    return "The rule threw " + text;
+    String reason = "The rule threw " + text;
+    if (type.getMethod("getStackTrace").getDeclaringClass() == Throwable.class)
+      for (var frame : thrown.getStackTrace())
+        if (frame.getClassName().equals(method.className()))
+          return reason + ", at " + frame.getFileName() + ":" + frame.getLineNumber();
+    return reason;
   }
 
   // Keep the two graphs independent, even when both mention a static field.

@@ -41,6 +41,26 @@ class RelationTest {
       return true;
     }
 
+    static boolean brokenDiagnostic(
+        Object[] before, Object result, Throwable thrown, Object[] after) {
+      if (before.length > 0) throw new DiagnosticException();
+      return true;
+    }
+
+    private static final class DiagnosticException extends RuntimeException {
+      private static final long serialVersionUID = 1L;
+
+      @Override
+      public String getMessage() {
+        throw new AssertionError("diagnostics must not call application code");
+      }
+
+      @Override
+      public StackTraceElement[] getStackTrace() {
+        throw new AssertionError("diagnostics must not call application code");
+      }
+    }
+
     static boolean cast(Object[] before, Object result, Throwable thrown, Object[] after) {
       return ((String) before[1]).isEmpty();
     }
@@ -69,6 +89,11 @@ class RelationTest {
       String reason = Condition.judge(call, contract, worker).reason();
       assertTrue(reason.startsWith("The rule threw java.lang.ClassCastException: "), reason);
       assertTrue(reason.matches("(?s).*, at RelationTest.java:\\d+"), reason);
+
+      var custom = Condition.pin(cp, Rules.class.getName() + "#brokenDiagnostic");
+      assertEquals(
+          "The rule threw " + Rules.DiagnosticException.class.getName(),
+          Condition.judge(call, custom, worker).reason());
 
       var permission = Condition.pin(cp, Rules.class.getName() + "#broken");
       var scope = Optional.of(new Scope(List.of("outcome/return")));

@@ -10,6 +10,7 @@ import json
 import re
 import shutil
 import sys
+from pathlib import Path
 
 from common import JAVA_HOME, GateRefused, Study, ToolFailure, ask, box, classes, copy_program, fresh, full_answer
 from common import gate, instructions, run, side_by_side, total
@@ -58,30 +59,40 @@ def write_rules(study, work, task, model, change=None):
         return {"task": task, "refusals": refusals, "remarked": remarked, "told": told, "recordings": attempts,
                 "session_seconds": sum(u["seconds"] for u in uses), **total(uses), **more}
 
+    pending_notice = []
     while len(refusals) < TRIES:
         number = len(uses) + 1
         uses.append(ask(study, work, model, number, prompt))
+        told.extend(pending_notice)
+        pending_notice = []
+        lost = []
         try:
             rules = compiled(study, task, handed_in, judged / f"try{number}")
             if recording is None or recording["extra"] != rules["methods"]:
                 recording = recorded(study, task, rules["methods"], judged / f"recording{number}", attempts)
+            alone = Path(recording["trace"]).parent / "alone"
+            lost = [m for m in incomparable(rules["methods"], recording, alone) if m not in told]
+            if lost and len(uses) >= MOST_PROMPTS:
+                raise Refused("The rules still add methods without comparable calls.")
             itself = compare_with_itself(study, task, recording, rules, judged / f"itself{number}")
             answers = contract_answers(recording, judged / f"itself{number}")
             refuse_silence(answers, judged / f"itself{number}")
         except Refused as e:
             refusals.append(str(e))
             prompt = f"The rules cannot be used. Please correct the files. The message:\n\n{str(e)[-6000:]}\n"
+            if lost:
+                prompt += "\n" + LOST.format(names=", ".join(lost))
+                pending_notice = lost
             continue
         except ToolFailure as e:
             return result(ok=False, reason="tool failure", detail=str(e))
         everywhere = always_wrong(answers)
-        lost = [m for m in incomparable(rules["methods"], recording, judged / f"itself{number}") if m not in told]
         remarks = []
         if everywhere and not remarked:
             remarked += everywhere
             remarks.append(REMARK.format(names=", ".join(everywhere)))
         if lost:
-            told += lost
+            pending_notice = lost
             remarks.append(LOST.format(names=", ".join(lost)))
         if remarks and len(uses) < MOST_PROMPTS:
             prompt = "\n".join(remarks)

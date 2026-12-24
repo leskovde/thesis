@@ -288,10 +288,13 @@ def show_recordings(data):
              if "rules" in arms.get("D-author", {})]
     attempts = [(name, n, a) for name, row in sorted(made, key=lambda m: m[0])
                 for n, a in enumerate(row.get("recordings", []), 1)]
-    lost = [[name, n, a["calls"], a["reason"]] for name, n, a in attempts if a["calls"] and not a["comparable"]]
-    print(f"{len(attempts)} recordings, {len(lost)} of them without a call that is comparable with itself.\n")
-    if lost:
-        table(["For", "Recording", "Calls", "Most frequent reason"], lost)
+    lost = sum(a["comparable"] == 0 for _, _, a in attempts)
+    print(f"{len(attempts)} recordings, {lost} of them without a call that is comparable with itself.\n")
+    if attempts:
+        table(["For", "Recording", "Calls", "Comparable", "Reason"],
+              [[name, n, a["calls"] if a["calls"] is not None else "",
+                a["comparable"] if a["comparable"] is not None else "", a["reason"] or ""]
+               for name, n, a in attempts])
 
 
 def show_calls(data):

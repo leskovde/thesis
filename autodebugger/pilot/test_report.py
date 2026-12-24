@@ -103,7 +103,8 @@ class ReportTest(unittest.TestCase):
                         "seconds": 1, "rules": {"recordings": [good]}})
         text = self.shown(report.load(changed))
         self.assertIn("3 recordings, 1 of them without", text)
-        self.assertIn("| T01, rules | 1         | 9     | order", text)
+        self.assertRegex(text, r"\| T01, rules +\| 1 +\| 9 +\| 0 +\| order")
+        self.assertRegex(text, r"\| T01, rules +\| 2 +\| 9 +\| 9 +\|")
 
     def test_shared_rules_cost_once(self):
         tokens, seconds, dollars = report.cost(self.data, "D", ["01", "02", "03"])

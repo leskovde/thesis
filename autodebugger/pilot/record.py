@@ -72,15 +72,21 @@ def comparable_recording(study, task, methods, out, attempts):
     """Records into <out>, again if no call is comparable with itself. Adds a line per recording to attempts. The
     comparison without rules is in <out>/alone; if the last recording is no better, it is used all the same."""
     for number in range(1, RECORDINGS + 1):
-        result = record(study, task, methods, fresh(out))
-        old = classes(study, task, task)
-        itself = gate(study, out / "trace.adbg", old, old, NO_RULES, out / "alone")
+        attempt = {"calls": None, "comparable": None, "sha256": None, "reason": None}
+        attempts.append(attempt)
+        try:
+            result = record(study, task, methods, fresh(out))
+            attempt.update(calls=result["calls"], sha256=result["sha256"])
+            old = classes(study, task, task)
+            itself = gate(study, out / "trace.adbg", old, old, NO_RULES, out / "alone")
+        except ToolFailure as e:
+            attempt["reason"] = str(e)[:300]
+            raise
         rows = full_answer(out / "alone")["report"]["facts"]["rows"]
         comparable = sum(r["status"] in COMPARED for r in rows)
         reasons = Counter(r["reason"][:300] for r in rows if r["status"] not in COMPARED)
-        attempts.append({"calls": len(rows), "comparable": comparable, "sha256": result["sha256"],
-                         "reason": reasons.most_common(1)[0][0] if reasons else None})
-        if comparable or not rows:
+        attempt.update(comparable=comparable, reason=reasons.most_common(1)[0][0] if reasons else None)
+        if comparable:
             break
     return {**result, "itself": itself}
 
