@@ -178,6 +178,28 @@ class ReportTest(unittest.TestCase):
         self.assertIn("**Provisional.**", self.shown(self.data))
         self.assertIn("without them", self.shown(self.data).lower())
 
+    def test_call_text_handles_omitted_arraylist_backing_array(self):
+        from call_text import Graph
+
+        snapshot = {
+            "nodes": [
+                {
+                    "tag": "Instance",
+                    "type": "java.util.ArrayList",
+                    "fields": [
+                        {"name": "elementData", "value": {"tag": "Ref", "node": 1}},
+                        {"name": "size", "value": {"tag": "Primitive", "type": "INT", "bits": 2}},
+                    ],
+                },
+                {"tag": "Omitted", "type": "[Ljava.lang.Object;", "reason": "depth"},
+            ],
+            "roots": [{"tag": "Ref", "node": 0}],
+            "statics": [],
+        }
+        rendered = "\n".join(Graph(snapshot).roots())
+        self.assertIn("java.util.ArrayList #1", rendered)
+        self.assertIn("Omitted", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

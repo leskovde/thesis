@@ -69,8 +69,9 @@ class Graph:
             fields = {f["name"]: f["value"] for f in node["fields"]}
             if node["type"] == "java.util.ArrayList" and fields["elementData"]["tag"] == "Ref":
                 array = self.snapshot["nodes"][fields["elementData"]["node"]]
-                size = int(fields["size"]["bits"])
-                return [(f"[{i}]", e) for i, e in enumerate(array["elements"][:size])]
+                if array["tag"] == "Array":
+                    size = int(fields["size"]["bits"])
+                    return [(f"[{i}]", e) for i, e in enumerate(array["elements"][:size])]
             return [(f["name"], f["value"]) for f in node["fields"]]
         if node["tag"] == "Array":
             return [(f"[{i}]", e) for i, e in enumerate(node["elements"])]

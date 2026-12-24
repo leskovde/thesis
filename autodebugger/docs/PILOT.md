@@ -253,3 +253,7 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     (medium effort) instead of Claude Opus 5.6. Because GPT-6.3 Astra is also one of the three change authors (10 of the
     30 changes), results are reported both overall and split by author (Astra's 10 changes vs. Sonnet and Haiku's 20
     changes) so any same-model effect is visible. `D-author` for Sonnet and Haiku changes waits until Claude is available.
+26. **Display formatter fix and re-freeze, 2026-12-24**, during the initial method survey (`T01.survey` of the unchanged
+    program) and before any arm judged a change. `pilot/call_text.py` assumed an `ArrayList`'s `elementData` node was
+    always an `Array` snapshot node and raised `KeyError: 'elements'` when it was omitted/opaque. Fixed to fall back to
+    normal field rendering, added a regression test, and re-froze the study directory with no change to the gate.
