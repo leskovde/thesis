@@ -25,7 +25,7 @@ def truth(study, change):
     def work(directory):
         repo = copy_program(study, change["task"], directory, change)
         codes = {script: hidden(study, script, change["task"], repo) for script in ANSWERS}
-        return {"change": change["number"], "arm": "truth", "task": change["task"], "exit": codes,
+        return {"change": change["number"], "arm": "truth", "task": change["task"], "commit": change["head"], "exit": codes,
                 **{s: ANSWERS[s].get(code, "could not run") for s, code in codes.items()}}
     return study.once(f"{change['number']}.truth", work)
 

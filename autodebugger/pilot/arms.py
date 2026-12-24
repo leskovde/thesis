@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""arms.py <study> [--only arm,arm] [change ...]     lets every arm judge the changes, e.g. 02 07
+"""arms.py <study> <changes.tsv> [--expect N] [--only arm,arm] [change ...]     lets every arm judge the changes
 
-Contracts first, then per change and arm one row in <study>/rows/<change>.<arm>.json. Continues where an earlier
-run stopped. If a usage limit or a signal interrupts it, it stops with exit code 3; start it again later.
+Refuses to start unless the table has 30 changes, or N if --expect says so, and each submission is the commit in the
+table. Survey and contracts first if they are missing, then per change and arm one row in
+<study>/rows/<change>.<arm>.json. Continues where an earlier run stopped. If a usage limit or a signal interrupts it, it
+stops with exit code 3; start it again later.
 """
-import json
+import argparse
+import shutil
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
-from common import GateRefused, Interrupted, Study, ToolFailure, ask, box, classes, copy_program, fresh, gate
-from common import instructions, stopped, total
+from common import HERE, GateRefused, Study, ToolFailure, answered, box, classes, copy_program, fresh, gate
+from common import instructions, side_by_side, stopped
 from contract import rules_of, write_rules
+from record import app_of, survey_all
 
 # The options of the gate that make the difference between the arms.
 GENERATED = {"generate": 5, "seed": 1}
 GATE_ARMS = {"C": GENERATED, "C-throws": {**GENERATED, "includeThrows": True}, "D": {}, "D-author": {}}
 ARMS = ["A", "B", *GATE_ARMS]
+PLANNED = 30
 
 
 def tests(study, change, work):
@@ -24,34 +28,37 @@ def tests(study, change, work):
     done = box(study, work, "run", "./gradlew", "check", "--console=plain")
     box(study, work, "run", "./gradlew", "--stop")
     if done.returncode == 0:
-        return {"answer": "accept", "reasons": {}, "first": None, "counts": {}}
+        return {"answer": "accept", "reasons": {}, "first": None, "counts": {}, "shown": None}
     return stopped("visible checks fail", done.stdout + done.stderr)
 
 
 def review(study, change, work):
     """Arm B: a session with the task, the change and the repository."""
     copy_program(study, change["task"], work, change)
-    answer = work / "answer.json"
-    prompt = instructions("review", ANSWER=str(answer), TASK=(work / "TASK.md").read_text())
-    uses = []
-    for number in (1, 2, 3):
-        uses.append(ask(study, work, "opus", number, prompt))
-        verdict = review_answer(answer)
-        if verdict:
-            break
-        prompt = f'Please write your decision into {answer}, as {{"answer": "accept" or "stop", "reason": "..."}}.'
-    box(study, work, "run", "./gradlew", "--stop")
-    return {**(verdict or stopped("no answer", "")), "own": total(uses)}
+    given, cost = answered(study, work, instructions(
+        "review", START=start_command(app_of(study, change["task"]), work), ANSWER=str(work / "answer.json"),
+        TASK=(work / "TASK.md").read_text()))
+    if given and given["answer"] == "accept":
+        row = {"answer": "accept", "reasons": {}, "first": None, "counts": {}, "shown": None, "comment": str(given["reason"])}
+    elif given and given["answer"] == "stop":
+        row = stopped("reviewer", str(given["reason"]))
+    else:
+        row = stopped("no answer", str(given))
+    return {**row, "own": cost}
 
 
-def review_answer(file):
-    try:
-        given = json.loads(file.read_text())
-        if given["answer"] == "accept":
-            return {"answer": "accept", "reasons": {}, "first": None, "counts": {}, "comment": str(given["reason"])}
-        return stopped("reviewer", str(given["reason"])) if given["answer"] == "stop" else None
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+def start_command(app, work):
+    """How to start the program with its simulated users. SEED and OPERATIONS are left to the reader."""
+    shutil.copy(HERE / "classpath.gradle", work)
+    path = (f"$(./gradlew -q --no-configuration-cache -I {work / 'classpath.gradle'} printClassPath"
+            " | sed -n 's/^CLASSPATH //p' | paste -sd: -)")
+    values = {"seed": "SEED", "operations": "OPERATIONS", "directory": "$(mktemp -d)"}
+    arguments = " ".join(a.format(**values) for a in app["arguments"])
+    command = f'"$JAVA_HOME/bin/java" {" ".join(app["options"])} \\\n  -cp "{path}" \\\n  {app["main"]} {arguments}'
+    control = app.get("control")
+    if control:
+        command = f"printf '{control['run'].format(n='OPERATIONS')}\\n{control['stop']}\\n' | " + command
+    return command
 
 
 def judge(study, change, work, arm):
@@ -76,7 +83,8 @@ def judge(study, change, work, arm):
 
 def judged(study, change, arm):
     def work(directory):
-        about = {"change": change["number"], "arm": arm, "task": change["task"], "author": change["author"]}
+        about = {"change": change["number"], "arm": arm, "task": change["task"], "author": change["author"],
+                 "commit": change["head"]}
         try:
             if arm == "A":
                 row = tests(study, change, directory)
@@ -92,35 +100,22 @@ def judged(study, change, arm):
 
 
 def main():
-    arguments = sys.argv[1:]
-    arms = ARMS
-    if "--only" in arguments:
-        at = arguments.index("--only")
-        arms = arguments[at + 1].split(",")
-        del arguments[at:at + 2]
-    study = Study(arguments[0])
-    (study.root / "stopped").unlink(missing_ok=True)
-    changes = [study.changes[n] for n in arguments[1:] or sorted(study.changes)]
-
-    def guarded(job):
-        try:
-            row = job()
-            print(row["key"], row.get("answer") or ("ok" if row["ok"] else row["reason"]), f"{row['seconds']:.0f} s",
-                  list(row.get("reasons", {})), flush=True)
-            return True
-        except Interrupted as e:
-            (study.root / "stopped").touch()
-            print("interrupted:", e, file=sys.stderr, flush=True)
-            return False
-
-    with ThreadPoolExecutor(2) as pool:
-        jobs = []
-        if set(arms) & {"C", "C-throws", "D"}:
-            jobs = [lambda t=t: rules_of(study, t) for t in sorted({c["task"] for c in changes})]
-        done = all(pool.map(guarded, jobs))
-        if done:
-            jobs = [lambda c=c, a=a: judged(study, c, a) for c in changes for a in arms]
-            done = all(list(pool.map(guarded, jobs)))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("study")
+    parser.add_argument("table")
+    parser.add_argument("changes", nargs="*")
+    parser.add_argument("--expect", type=int, default=PLANNED)
+    parser.add_argument("--only", default=",".join(ARMS))
+    given = parser.parse_args()
+    study = Study(given.study)
+    study.start(given.table, given.expect)
+    arms = given.only.split(",")
+    changes = [study.changes[n] for n in given.changes or sorted(study.changes)]
+    done = survey_all(study)
+    if set(arms) & {"C", "C-throws", "D"}:
+        tasks = sorted({c["task"] for c in changes})
+        done = done and side_by_side(study, [lambda t=t: rules_of(study, t) for t in tasks])
+    done = done and side_by_side(study, [lambda c=c, a=a: judged(study, c, a) for c in changes for a in arms])
     sys.exit(0 if done else 3)
 
 
