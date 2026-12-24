@@ -341,6 +341,7 @@ final class GateCommand implements Callable<Integer> {
             });
     report.witnesses().forEach(w -> System.out.println(Main.safe(w)));
     report.structure().forEach(s -> System.out.println(Main.safe(s)));
+    Main.show(report.addedFields());
     report.facts().tests().forEach(t -> System.out.println(Main.safe(t)));
     System.out.println("Evidence for comparable calls  " + Main.safe(file));
   }
