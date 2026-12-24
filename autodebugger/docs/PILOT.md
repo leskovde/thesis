@@ -257,3 +257,8 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     program) and before any arm judged a change. `pilot/call_text.py` assumed an `ArrayList`'s `elementData` node was
     always an `Array` snapshot node and raised `KeyError: 'elements'` when it was omitted/opaque. Fixed to fall back to
     normal field rendering, added a regression test, and re-froze the study directory with no change to the gate.
+27. **Sandbox fix for Codex session resume, 2026-12-24**, during contract writing (`T04.rules` retry 2) and before any
+    B/C/D arm judged a change. `pilot/box.sh` denied reading every file in `~/.codex/sessions` on every try, which
+    blocked `codex exec resume` from reading its own `try1` rollout file. Fixed `box.sh` to allow only the session's
+    own rollout file (matching `$log/session`), keeping all other Codex sessions denied, and updated `freeze.json`
+    for `scripts/box.sh` with no change to the gate.

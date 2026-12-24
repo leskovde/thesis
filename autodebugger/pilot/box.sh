@@ -22,6 +22,10 @@ mangled() { printf %s "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
   echo "(allow file-read-metadata (literal \"$HOME/.claude/projects\"))"
   echo "(allow file-read* file-write* (subpath \"$work\") (subpath \"$HOME/.claude/projects/$(mangled "$repo")\")"
   echo "  (regex #\"^/private/tmp/claude-[0-9]+/$(mangled "$repo")\"))"
+  if [ -s "$log/session" ]; then
+    sid=$(cat "$log/session")
+    find "$HOME/.codex/sessions" -type f -name "*$sid*" 2> /dev/null | sed 's/.*/(allow file-read* (literal "&"))/' || true
+  fi
 } >> "$log/sandbox.sb"
 
 if [ "$what" = ask ]; then ask "$1"; else cd "$repo"; boxed "$@"; fi
