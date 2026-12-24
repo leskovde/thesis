@@ -261,15 +261,20 @@ class ReplayTest {
         verdicts.merge(
             call.method().name() + " " + verdict.getClass().getSimpleName(), 1, Integer::sum);
         if (verdict instanceof Verdict.Diverged diverged) {
-          // Other threads take from the same shelves, or add a price to the same cache, during the
-          // call. Nothing else may differ.
-          String shared =
+          // Other threads can change the stock or price cache and advance the shared journal
+          // sequence during a call.
+          String path = diverged.path();
+          boolean shared =
               switch (scenario) {
-                case WAREHOUSE -> "after/receiver.available";
-                case SHOP -> "after/receiver.unitPrices";
-                default -> "nothing";
+                case WAREHOUSE ->
+                    path.startsWith("after/receiver.available")
+                        || path.equals("after/receiver.stock.val$journal.sequence.value");
+                case SHOP ->
+                    path.startsWith("after/receiver.unitPrices")
+                        || path.equals("after/receiver.engine.arg$1.sequence.value");
+                default -> false;
               };
-          assertTrue(diverged.path().startsWith(shared), diverged.path());
+          assertTrue(shared, path);
         }
       }
     }

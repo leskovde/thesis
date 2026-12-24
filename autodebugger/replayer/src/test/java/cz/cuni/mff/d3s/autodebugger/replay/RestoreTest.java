@@ -44,7 +44,8 @@ class RestoreTest {
             "",
             false,
             List.of());
-    Object[] roots = new Restore(loader, new Gaps(loader, none)).before(before, List.of(), types);
+    Object[] roots =
+        new Restore(loader, new Gaps(loader, none)).before(before, List.of(), types, true);
     Pair copy = (Pair) roots[0];
     assertNotSame(key, copy.key());
     assertSame(copy.key(), roots[1]);

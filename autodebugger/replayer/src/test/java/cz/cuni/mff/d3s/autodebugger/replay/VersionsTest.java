@@ -24,7 +24,8 @@ class VersionsTest {
         CrossingPolicy.STRICT,
         Untouched.NONE,
         UnreadLambdas.NONE,
-        new Unsaved(result, after, Optional.of(doubt).filter(d -> !d.isEmpty())));
+        new Unsaved(result, after, Optional.of(doubt).filter(d -> !d.isEmpty())),
+        Writes.NONE);
   }
 
   private static Observation.Observed result(int node, String doubt) {
@@ -59,7 +60,8 @@ class VersionsTest {
             seen.policy(),
             seen.gaps(),
             seen.unread(),
-            seen.unsaved());
+            seen.unsaved(),
+            seen.writes());
     var other =
         new Observation.Observed(
             thrown.outcome(),
@@ -67,7 +69,8 @@ class VersionsTest {
             seen.policy(),
             seen.gaps(),
             seen.unread(),
-            result(2, "").unsaved());
+            result(2, "").unsaved(),
+            seen.writes());
     assertEquals(new Verdict.Diverged("outcome/throw"), Replayer.compare(thrown, other));
     assertEquals(new Verdict.Diverged("outcome"), Replayer.compare(thrown, seen));
   }

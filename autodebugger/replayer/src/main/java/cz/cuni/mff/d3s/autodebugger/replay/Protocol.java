@@ -3,6 +3,7 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 import cz.cuni.mff.d3s.autodebugger.store.EventCodec;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.io.*;
+import java.nio.ByteBuffer;
 import java.util.*;
 
 /** Lengths are checked on both sides. A partial response must never yield a verdict. */
@@ -46,6 +47,7 @@ final class Protocol {
       places(out, actual.unsaved().outcome());
       places(out, actual.unsaved().after());
       text(out, actual.unsaved().doubt().orElse(""));
+      writes(out, actual.writes());
     } else {
       var failure = (Observation.NotComparable) observation;
       failure(out, failure.reason());
@@ -116,6 +118,34 @@ final class Protocol {
     return places;
   }
 
+  private static void writes(DataOutputStream out, Writes writes) throws IOException {
+    out.writeInt(writes.parts().size());
+    for (var part : writes.parts()) {
+      out.writeUTF(part.sink());
+      out.writeUTF(part.kind().name());
+      out.writeInt(part.content().length());
+      // Not as UTF-8, which has no place for half a surrogate pair.
+      out.writeChars(part.content());
+    }
+  }
+
+  private static Writes writes(DataInputStream in) throws IOException {
+    List<Writes.Part> parts = new ArrayList<>();
+    for (int i = in.readInt(); i > 0; i--) {
+      String sink = in.readUTF();
+      Writes.Kind kind = Writes.Kind.valueOf(in.readUTF());
+      int length = in.readInt();
+      if (length < 0 || length > EventCodec.LIMIT) throw new IOException("Invalid output length");
+      byte[] content = in.readNBytes(2 * length);
+      if (content.length != 2 * length) throw new EOFException("Incomplete output");
+      // writeChars sends big-endian code units, including unpaired surrogates.
+      char[] units = new char[length];
+      ByteBuffer.wrap(content).asCharBuffer().get(units);
+      parts.add(new Writes.Part(sink, kind, new String(units)));
+    }
+    return new Writes(parts);
+  }
+
   private static Untouched gaps(DataInputStream in) throws IOException {
     int count = in.readInt();
     List<String> places = new ArrayList<>();
@@ -146,7 +176,7 @@ final class Protocol {
                 places(in, Compare.state(outcome)),
                 places(in, after),
                 Optional.of(in.readUTF()).filter(doubt -> !doubt.isEmpty()));
-        yield new Observation.Observed(outcome, after, policy, gaps, unread, unsaved);
+        yield new Observation.Observed(outcome, after, policy, gaps, unread, unsaved, writes(in));
       }
       case 1 -> new Observation.NotComparable(in.readUTF(), policy, gap(in));
       default -> throw new IOException("Unexpected worker response");

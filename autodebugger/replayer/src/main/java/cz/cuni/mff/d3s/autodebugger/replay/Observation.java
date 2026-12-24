@@ -8,16 +8,22 @@ import java.util.Optional;
 public sealed interface Observation {
   CrossingPolicy policy();
 
+  /**
+   * An answer.
+   *
+   * @param writes what the call wrote. No recording has this, so only two replays can be compared
+   */
   record Observed(
       Outcome outcome,
       Snapshot after,
       CrossingPolicy policy,
       Untouched gaps,
       UnreadLambdas unread,
-      Unsaved unsaved)
+      Unsaved unsaved,
+      Writes writes)
       implements Observation {
     public Observed(Outcome outcome, Snapshot after, CrossingPolicy policy) {
-      this(outcome, after, policy, Untouched.NONE, UnreadLambdas.NONE, Unsaved.NONE);
+      this(outcome, after, policy, Untouched.NONE, UnreadLambdas.NONE, Unsaved.NONE, Writes.NONE);
     }
 
     /**
@@ -31,7 +37,7 @@ public sealed interface Observation {
       if (outcome instanceof Outcome.Threw t)
         named = new Outcome.Threw(t.type(), Unsaved.named(t.throwable(), unsaved.outcome()));
       return new Observed(
-          named, Unsaved.named(after, unsaved.after()), policy, gaps, unread, unsaved);
+          named, Unsaved.named(after, unsaved.after()), policy, gaps, unread, unsaved, writes);
     }
   }
 

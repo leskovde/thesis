@@ -15,10 +15,15 @@ final class GapSpread {
   private final FieldLayouts layouts;
   private final Map<String, Boolean> platform = new HashMap<>();
   private final int[] source;
+  private final BitSet sinks;
 
-  GapSpread(List<HeapNode> nodes, Restore restore, FieldLayouts layouts)
+  /**
+   * @param sinks unsaved objects that the program may use, because stand-ins keep what it writes
+   */
+  GapSpread(List<HeapNode> nodes, BitSet sinks, Restore restore, FieldLayouts layouts)
       throws ReflectiveOperationException {
     this.nodes = nodes;
+    this.sinks = sinks;
     this.restore = restore;
     this.layouts = layouts;
     source = new int[nodes.size()];
@@ -32,6 +37,7 @@ final class GapSpread {
     List<Integer> closed = new ArrayList<>();
     for (int i = 0; i < source.length; i++) {
       HeapNode node = nodes.get(i);
+      if (sinks.get(i)) continue;
       if (node instanceof HeapNode.Opaque) unsaved.add(i);
       else if (cannotBeRestored(node)) closed.add(i);
       List<Value> held = Snapshot.references(node);
@@ -70,6 +76,10 @@ final class GapSpread {
   boolean isGap(int node) {
     return source[node] == node
         || (source[node] >= 0 && !(nodes.get(node) instanceof HeapNode.Array));
+  }
+
+  boolean isSink(int node) {
+    return sinks.get(node);
   }
 
   /** What application code can get hold of without reading a gap first. */

@@ -90,6 +90,15 @@ final class Challenges {
     return new Reading(predicate, result);
   }
 
+  /** The relation gets no outputs, so it judges the rest, and the scope alone what was written. */
+  Reading test(CallRecord original, CallRecord next, Writes old, Writes written) {
+    Reading reading = test(original, next);
+    return scope.isEmpty() || scope.get().sameWritesElsewhere(old, written)
+        ? reading
+        : new Reading(
+            predicate, new Condition.Result(DOES_NOT_HOLD, "Wrote outside " + scope.get().paths()));
+  }
+
   private Condition.Result evaluate(CallRecord original, CallRecord next) {
     if (scope.isEmpty()) return Condition.judge(next, predicate, worker);
     if (!scope

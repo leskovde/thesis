@@ -4,15 +4,21 @@ import cz.cuni.mff.d3s.autodebugger.contrast.Difference;
 import cz.cuni.mff.d3s.autodebugger.contrast.Edit;
 import cz.cuni.mff.d3s.autodebugger.fixcheck.FixReport.Change;
 import cz.cuni.mff.d3s.autodebugger.replay.Observation;
+import cz.cuni.mff.d3s.autodebugger.replay.Writes;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** Outcomes first, then the state at exit. Use the same graph edits as the contrast view. */
+/**
+ * Outcomes first, then the state at exit, then what was written. Use the same graph edits as the
+ * contrast view.
+ */
 final class FirstChange {
   private FirstChange() {}
 
   static Change between(Observation.Observed old, Observation.Observed next, String path) {
+    for (var written : Writes.differences(old.writes(), next.writes()))
+      if (written.path().equals(path)) return new Change(path, written.before(), written.after());
     if (path.startsWith("after")) return graph("after/", old.after(), next.after());
     if (old.outcome() instanceof Outcome.Returned a && next.outcome() instanceof Outcome.Returned b)
       return graph("outcome/return", a.result(), b.result());

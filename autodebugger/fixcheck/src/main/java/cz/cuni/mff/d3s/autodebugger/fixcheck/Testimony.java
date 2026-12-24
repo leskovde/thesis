@@ -67,7 +67,8 @@ final class Testimony {
         again
             .map(second -> List.of(before, trial(0, call, second), after))
             .orElse(List.of(before, after));
-    // Only the replayer knows that unsaved objects changed places. The checker can still tell that
+    // Only the replayer knows that unsaved objects changed places, or what was written. The checker
+    // can still tell that
     // all else is as recorded, but nothing may be claimed.
     boolean hidden = differs && looksLike(old, next);
     int gaps = Claim.WithGaps.in(call.before());
@@ -108,7 +109,7 @@ final class Testimony {
             : ((Outcome.Returned) seen.outcome()).result());
   }
 
-  Evidence finish(List<CallRecord> calls, FixReport report) {
+  Evidence finish(List<CallRecord> calls, FixReport report, SortedMap<String, List<Long>> written) {
     List<Claim> claims =
         Stream.of(recorded, rebased)
             .filter(g -> !g.compared.isEmpty())
@@ -118,8 +119,15 @@ final class Testimony {
         "Only the listed comparable calls are claimed. Coverage and condition are unchecked. "
             + (unclaimed == 0
                 ? ""
-                : "Changes not claimed, because trials do not say which unsaved object is which: "
+                : "Changes not claimed, because trials do not say which unsaved object is which, "
+                    + "nor what was written: "
                     + unclaimed
+                    + ". ")
+            + (written.isEmpty()
+                ? ""
+                : "Neither the recording nor a trial says what was written. Only replays of the two "
+                    + "versions were compared in this: "
+                    + written
                     + ". ")
             + report.totals()
             + " "

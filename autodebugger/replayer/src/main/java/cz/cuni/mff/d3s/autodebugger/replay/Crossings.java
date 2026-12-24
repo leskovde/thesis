@@ -61,6 +61,8 @@ public final class Crossings {
 
   void verify() {
     if (failure != null) throw new IllegalArgumentException(failure);
+    while (!remaining.isEmpty() && restore.sinks.passedOn(remaining.element().interaction()))
+      remaining.remove();
     if (!remaining.isEmpty())
       throw new IllegalArgumentException(
           "Unused recorded crossing " + remaining.element().interaction().method());
@@ -171,6 +173,11 @@ public final class Crossings {
       } else if (args[0] == null) throw new IllegalArgumentException("Null crossing receiver");
       ReflectiveCapture capture = restore.capture();
       Snapshot before = capture.capture(types, args);
+      while (policy == CrossingPolicy.STRICT
+          && !remaining.isEmpty()
+          && !restore.resources.isSame(
+              remaining.element().interaction().method(), method, gaps.resource(args[0]))
+          && restore.sinks.passedOn(remaining.element().interaction())) remaining.remove();
       Queue<Numbered> answers =
           policy == CrossingPolicy.STRICT ? remaining : matches.get(Key.of(method, before));
       Numbered numbered = answers == null ? null : answers.poll();
@@ -185,6 +192,7 @@ public final class Crossings {
         throw new IllegalArgumentException("Changed crossing arguments " + method);
       if (!CanonicalForm.equivalent(next.arguments(), next.after()))
         applyChanges(capture, before, CanonicalForm.of(next.after()), types, args);
+      restore.sinks.crossed(method);
       Object[] result = result(next.outcome(), where + "outcome");
       if (next.outcome() instanceof Outcome.Returned returned) {
         if (type.returnType() == void.class && result.length == 0) return null;

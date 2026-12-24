@@ -270,6 +270,13 @@ final class GateCommand implements Callable<Integer> {
   }
 
   private static void show(Gate.Baseline baseline) {
+    for (var written : baseline.written())
+      System.out.println(
+          Main.safe(
+              written.calls().size()
+                  + " calls wrote to "
+                  + written.path()
+                  + ". Both versions were compared in this, the recording does not say what"));
     if (baseline.count() == 0) return;
     System.out.println(
         "Under the strict rule  "

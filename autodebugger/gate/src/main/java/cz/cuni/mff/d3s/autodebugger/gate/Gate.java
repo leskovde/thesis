@@ -73,18 +73,25 @@ public record Gate(
    * Which rows compare the new version with replays of the old one, and not with the recording.
    *
    * @param underStrictRule the decision if these calls had stopped the change
+   * @param written the outputs that only replays were compared in, and the calls that wrote there
    * @param warnings signs of a wrong old version or an outdated recording. They stop nothing
    */
   public record Baseline(
       boolean strictRecording,
       List<RebasedCalls> rebased,
       Verdict underStrictRule,
+      List<Written> written,
       List<String> warnings) {
-    Baseline(boolean strictRecording, List<RebasedCalls> rebased, Verdict underStrictRule) {
+    Baseline(
+        boolean strictRecording,
+        List<RebasedCalls> rebased,
+        Verdict underStrictRule,
+        List<Written> written) {
       this(
           strictRecording,
           rebased,
           underStrictRule,
+          written,
           rebased.stream().filter(RebasedCalls::most).map(RebasedCalls::warning).toList());
     }
 
@@ -92,6 +99,9 @@ public record Gate(
       return rebased.stream().mapToInt(m -> m.calls().size()).sum();
     }
   }
+
+  /** An output, by the path that a permission would name. */
+  public record Written(String path, List<Long> calls) {}
 
   /**
    * The re-based calls of one method.
@@ -211,6 +221,10 @@ public record Gate(
               .filter(Objects::nonNull)
               .findFirst();
       var totals = comparison.report().totals();
+      var written =
+          comparison.written().entrySet().stream()
+              .map(e -> new Written(e.getKey(), List.copyOf(e.getValue())))
+              .toList();
       var report =
           new Report(
               verdict,
@@ -228,7 +242,8 @@ public record Gate(
                   totals.unfaithful(),
                   totals.dropped()),
               survey.uses(),
-              new Baseline(strictRecording, perMethod(recording, comparison.rebased()), strict),
+              new Baseline(
+                  strictRecording, perMethod(recording, comparison.rebased()), strict, written),
               new TimingsNanos(
                   replays, survey.testing - survey.mutating(), survey.mutating(), ratchetNanos));
       var proof = comparison.evidence();
@@ -247,6 +262,13 @@ public record Gate(
                       : "Re-based calls, compared with replays of the old version and not with the "
                           + "recorded behaviour: "
                           + comparison.rebased().stream().map(r -> r.call().id()).toList()
+                          + ". ")
+                  + (written.isEmpty()
+                      ? ""
+                      : "Neither the recording nor a trial says what was written, so no claim tells "
+                          + "of a change in it. Only replays of the two versions were compared "
+                          + "in this: "
+                          + comparison.written()
                           + ". ")
                   + report.totals()
                   + " "
@@ -352,7 +374,7 @@ public record Gate(
         if (row.status() == FixReport.Status.CHANGED) {
           var actual = (Observation.Observed) old;
           var original = Mutations.with(call, actual.outcome(), actual.after());
-          allowed = Optional.of(permission.test(original, updated));
+          allowed = Optional.of(permission.test(original, updated, actual.writes(), seen.writes()));
         } else permission.unchanged(updated);
       }
       var readings = active.stream().map(t -> t.test(call, updated)).toList();

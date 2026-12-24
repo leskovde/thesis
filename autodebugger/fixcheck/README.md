@@ -59,6 +59,9 @@ Every call that the old version does not reproduce is unfaithful. Only the
 [gate](../gate/README.md#calls-that-the-old-version-does-not-repeat) may ask `FixCheck` to compare such a
 call from what two replays of the old version show.
 
+The recording does not say what a call wrote. If the old version writes, it is therefore replayed a second time
+in another JVM. If the two differ, such as in a time stamp that nobody recorded, the call is UNKNOWN.
+
 ## Evidence
 
 The existing ADCE writer stores the selected records and two strict trials for each comparable
@@ -68,7 +71,8 @@ calls changed. The checker compares both returned and thrown outcomes and the st
 If no pair qualifies, there is no claim. The checker and replayer must both support each
 reported comparison. There is one exception: if a call changed only in which unsaved object is where,
 the row says CHANGED and the evidence claims nothing about the call, because trials do not tell unsaved
-objects apart. The notes count such calls. Differences in their handling of JDK iteration order can yield UNKNOWN.
+objects apart. The same holds for a call that changed only in what it
+[wrote to a file or socket](../replayer/README.md#outputs-that-the-state-before-holds). The notes count such calls. Differences in their handling of JDK iteration order can yield UNKNOWN.
 
 Without class paths the checker takes the observations as testimony. Use both paths to rerun
 the trials, especially for untouched gaps. The claim does **not** certify selection, drops,

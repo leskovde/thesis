@@ -4,7 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Gaps the state had and the replay never read. Statics that were never read are unknown, and not
+ * Gaps the state had and the replay never read. A replay may have written to those that are
+ * outputs, which a recording does not show. Statics that were never read are unknown, and not
  * counted.
  *
  * @param places the first few, as paths into the state before

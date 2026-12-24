@@ -157,8 +157,49 @@ arrays work as recorded. Everything else ends the replay: `getClass`, tests and 
 `hashCode`, `equals`, `toString`, methods without a recorded answer, and giving the object to JDK
 code, even to a list. So does another order than the recorded one: what a resource answers depends
 on what was done to it before, so `MATCH_RECORDED` does not apply to it. A resource that the state
-before holds stays a gap, also when a crossing returns it. A resource whose class is not on the class
+before holds stays a gap, also when a crossing returns it. Outputs are the exception, see below. A resource whose class is not on the class
 path, or that the program sees as a class (`Socket`, `FileChannel`), has no stand-in.
+
+### Outputs that the state before holds
+
+A program that only writes to a file or socket learns nothing from it. So a writer or stream of the JDK
+that the record shows as a numbered resource gets a stand-in. It never touches the real file. It keeps
+what the call writes, and `Observation.Observed.writes` has it afterwards. The classes with a stand-in
+are listed in one place, `Sinks.KINDS`: `BufferedWriter`, `OutputStreamWriter`, `FileWriter`,
+`PrintWriter`, `PrintStream`, `BufferedOutputStream`, `FileOutputStream` and the streams of sockets and
+channels. An application's own subclass or wrapper is an ordinary object around one of them.
+
+**The recording does not hold what was written.** Comparing a replay with it says nothing about that.
+Only two replays are compared in it, and a difference is DIVERGED at `writes/<path of the output>`:
+
+* The content of each output counts, not the calls. One text in two pieces is the same text.
+* A flush is part of the content at its place, because from then on others can see the text. Two in a
+  row count as one. A `FileOutputStream` has nothing to flush.
+* Text and bytes differ even if they would give the same file, since the character set is unknown.
+* If each output got the same but in another order among outputs, or before instead of after another
+  crossing, there is no answer. Two outputs may end in one file, and the crossing may read it. Clocks
+  and random numbers do not count as such crossings.
+
+A time in a log line repeats if the program read the clock, because that is a crossing in the record. A
+clock that the JDK reads for itself, as in `java.util.logging`, does not. Whoever compares versions has to
+replay the old one twice to see this, as `fixcheck` does. The replay thread has the recorded name and ID,
+since programs log them.
+
+All else ends the replay as a gap: `close`, `checkError`, the encoding, `hashCode`, `equals`, `toString`,
+`getClass`, casts to a class that the stand-in is not, giving the output to JDK code as a plain object or
+interface, a write by another thread and more than a million characters. So do outputs in a place that no
+stand-in fits (a field of type `FileOutputStream`), in a hash container as a key, or without a unique path.
+A condition may not write.
+
+What the buffer held before the call is unknown, but only the outside can tell. When a buffer was full in
+the recorded JVM, the record has the write of the stream below it. The replay skips such a crossing if it
+succeeded, an output was already used and there are no more such streams than used outputs. Otherwise
+something else wrote, such as a logger, and the replay ends.
+
+`synchronized (out)` and the lock of a writer work on the stand-in. No other thread ever holds them.
+
+What it does not see: a write that fails in one version only, whether a `PrintWriter` flushes at each line,
+and `System.out`. The file write of a logger can pass for that of an output whose own buffer did not fill.
 
 ### Lambdas
 
@@ -222,7 +263,7 @@ do proves nothing, because calls can be dropped or not probed.
 ### What can still fool it
 
 * Initialisers that read what neither the catalogue nor the ambient settings cover: identity hash
-  codes, JVM properties such as `java.vendor`, thread names and unrecorded set order. Whether
+  codes, JVM properties such as `java.vendor` and unrecorded set order. Whether
   assertions are on is such a value, too.
 * The level of a logger. Loggers are known by name only.
 * Mutable fields of an enum constant reached by `valueOf` or `values` of the JDK, without a static

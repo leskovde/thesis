@@ -62,7 +62,10 @@ public final class Worker {
                   observe(
                       urls, programs, boundary, watched, entered, call, before, policy, property,
                       proposed, condition, guard));
-      new Thread(null, task, "replay", 0, false).start();
+      Thread thread = new Thread(null, task, call.threadName(), 0, false);
+      // Programs write both into their logs, and every worker counts its threads by itself.
+      Memory.number(thread, call.threadId());
+      thread.start();
       Protocol.reply(out, guard.check(task.get()));
       out.writeInt(entered.cardinality());
       for (int i = entered.nextSetBit(0); i >= 0; i = entered.nextSetBit(i + 1)) out.writeInt(i);

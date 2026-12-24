@@ -90,6 +90,17 @@ What a re-based row says is less than it seems:
   replayer, for example with the order of `Set.of`. If they differ there, the row is UNKNOWN and the change
   stops, though the call is still listed as re-based.
 
+## Calls that write to a file or socket
+
+The old and new version are compared in what they
+[write](../replayer/README.md#outputs-that-the-state-before-holds). The recording does not say what was written.
+So the old version is replayed twice for each call that writes, and a call whose two replays differ stops the
+change. `baseline.written` in the JSON report lists each output and the calls that wrote to it. A call that
+changed only in this is in no claim of the evidence, and the notes say so.
+
+A call during which the recorded JVM had to empty a full buffer still stops: its record has a write to an
+unsaved file, and the checker of the evidence takes such a record for incomplete.
+
 ## Generated calls for arm C
 
 Add `"generate": 5, "seed": 1` to the request, or `--generate 5 --seed 1` on the command line.
@@ -168,6 +179,10 @@ and compares the remaining canonical graphs. For example, `outcome/return.payabl
 that field, `outcome/return` the whole normal return, and `outcome` even a return becoming a
 throw. Other roots are `outcome/throw`, `after/receiver`, `after/arg[0]` and
 `after/static[package.Type::name]`. Select fields with dots and array elements with brackets.
+`writes/receiver.log` allows another text in the file or socket behind that field, always all of it. The
+relation does **not** see the text, so the scope alone decides. A permission for nothing but an output is
+TOOTHLESS, as no trial can show that it refuses anything. Name `outcome` as well, and let the relation demand
+that the outcome is as before.
 A named reference allows its subtree to change. Aliases still reachable elsewhere remain visible.
 The helper refuses to mask a nested field through a shared owner or ambiguous field names.
 

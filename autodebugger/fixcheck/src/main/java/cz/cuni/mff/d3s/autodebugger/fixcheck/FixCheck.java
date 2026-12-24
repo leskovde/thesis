@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /** Strict differential replay. Supply overlays first in the new class path. */
 public record FixCheck(
@@ -22,10 +23,17 @@ public record FixCheck(
    * The rows, and what supports them.
    *
    * @param rebased calls compared from what the old version does now, which a strict check refuses
+   * @param written for each output, the calls of which two replays were compared by what they wrote
+   *     there. The recording does not say what the recorded calls wrote
    */
-  public record Result(FixReport report, Evidence evidence, List<Rebased> rebased) {
+  public record Result(
+      FixReport report,
+      Evidence evidence,
+      List<Rebased> rebased,
+      SortedMap<String, List<Long>> written) {
     public Result {
       rebased = List.copyOf(rebased);
+      written = Collections.unmodifiableSortedMap(new TreeMap<>(written));
     }
   }
 
@@ -53,6 +61,7 @@ public record FixCheck(
       Recording recording, Set<MethodRef> watched, Listener listener, boolean rebase) {
     var moved = new ArrayList<Rebased>();
     var rows = new ArrayList<Row>();
+    var written = new TreeMap<String, List<Long>>();
     var proof = new Testimony(recording.immutableOrder());
     try (var old =
             new Replayer(
@@ -70,7 +79,7 @@ public record FixCheck(
                 oldPath,
                 watched,
                 recording.immutableOrder());
-        // A second opinion from another JVM, which starts only if a call diverges.
+        // A second opinion from another JVM, which starts only if a call diverges or writes.
         var again =
             new Replayer(
                 oldPath,
@@ -95,16 +104,22 @@ public record FixCheck(
                 .map(p -> Condition.evaluate(call, p, predicates))
                 .orElse(new Condition.Result(Answer.NOT_REQUESTED, ""));
         CallRecord base = call;
-        Row row = compare(call, Optional.empty(), before, after.observation(), answer, proof);
+        Row row =
+            compare(call, Optional.empty(), before, after.observation(), again, answer, proof);
         if (rebase && (row.status() == Status.UNFAITHFUL || row.status() == Status.UNKNOWN)) {
           var rebased = Rebased.of(call, before, again, row);
           if (rebased.isPresent()) {
             moved.add(rebased.get());
             base = rebased.get().call();
-            row = compare(call, rebased, before, after.observation(), answer, proof);
+            row = compare(call, rebased, before, after.observation(), again, answer, proof);
           }
         }
         rows.add(row);
+        if (row.status() == Status.CHANGED || row.status() == Status.UNCHANGED)
+          Stream.of(before, after.observation())
+              .flatMap(o -> ((Observation.Observed) o).writes().sinks().stream())
+              .distinct()
+              .forEach(s -> written.computeIfAbsent(s, k -> new ArrayList<>()).add(call.id()));
         if (row.status() == Status.CHANGED) {
           // Whoever judges a change must see all of it.
           before = ((Observation.Observed) before).named();
@@ -115,7 +130,7 @@ public record FixCheck(
       }
     }
     var report = FixReport.of(rows, recording.dropped(), recording.problems(), condition);
-    return new Result(report, proof.finish(recording.calls(), report), moved);
+    return new Result(report, proof.finish(recording.calls(), report, written), moved, written);
   }
 
   /** The evidence keeps the record of the call, also when a re-based one stands for it here. */
@@ -124,6 +139,7 @@ public record FixCheck(
       Optional<Rebased> rebased,
       Observation old,
       Observation next,
+      Replayer again,
       Condition.Result answer,
       Testimony proof) {
     CallRecord base = rebased.map(Rebased::call).orElse(call);
@@ -148,6 +164,18 @@ public record FixCheck(
     Verdict versions = Replayer.compare(left, right);
     if (versions instanceof Verdict.NotComparable failure)
       return failed(call, Status.UNKNOWN, "Old and new version: " + failure.reason(), answer);
+    // Nobody recorded what was written, so chance would look like the change or hide it.
+    if (rebased.isEmpty() && !left.writes().parts().isEmpty()) {
+      Observation second = again.observe(call);
+      if (!(second instanceof Observation.Observed repeated)
+          || !(Replayer.compare(left, repeated) instanceof Verdict.Reproduced))
+        return failed(
+            call,
+            Status.UNKNOWN,
+            "Two replays of the old version differ, and the call writes to "
+                + String.join(", ", left.writes().sinks()),
+            answer);
+    }
     boolean changed = versions instanceof Verdict.Diverged;
     var problem = proof.include(call, rebased.map(Rebased::again), left, right, changed);
     if (problem.isPresent()) return failed(call, Status.UNKNOWN, problem.get(), answer);

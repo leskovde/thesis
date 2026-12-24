@@ -1,5 +1,6 @@
 package cz.cuni.mff.d3s.autodebugger.gate;
 
+import cz.cuni.mff.d3s.autodebugger.replay.Writes;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.util.*;
 
@@ -12,7 +13,7 @@ public record Scope(List<String> paths) {
     for (String path : paths)
       if (path.length() > 512
           || !path.matches(
-              "outcome|(?:outcome/(?:return|throw)|after/(?:receiver|arg\\[[0-9]+\\]|static\\[[^\\]]+::[^\\]]+\\]))(?:\\.[\\p{javaJavaIdentifierPart}]+|\\[[0-9]+\\])*"))
+              "outcome|(?:outcome/(?:return|throw)|(?:after|writes)/(?:receiver|arg\\[[0-9]+\\]|static\\[[^\\]]+::[^\\]]+\\]))(?:\\.[\\p{javaJavaIdentifierPart}]+|\\[[0-9]+\\])*"))
         throw new IllegalArgumentException("Unsupported permission path " + path);
   }
 
@@ -27,6 +28,11 @@ public record Scope(List<String> paths) {
           && project(a.throwable(), "outcome/throw")
               .equals(project(b.throwable(), "outcome/throw"));
     return false;
+  }
+
+  /** An output can only be named as a whole. */
+  public boolean sameWritesElsewhere(Writes old, Writes proposed) {
+    return Writes.differences(old, proposed).stream().allMatch(d -> paths.contains(d.path()));
   }
 
   private Snapshot project(Snapshot source, String prefix) {

@@ -31,7 +31,7 @@ final class Invocation {
         || !statics.equals(restore.staticFields(call.before())))
       throw new IllegalArgumentException("Static roots changed: " + statics);
     if (!statics.isEmpty()) Class.forName(owner.getName(), true, loader);
-    Object[] roots = restore.before(before, statics, types);
+    Object[] roots = restore.before(before, statics, types, true);
     if ((roots[0] == null) != (method.isConstructor() || Modifier.isStatic(target.getModifiers())))
       throw new IllegalArgumentException("Invalid receiver");
     if (roots[0] != null && Catalogue.resolve(method, roots[0].getClass()) != null)
@@ -77,7 +77,8 @@ final class Invocation {
             policy,
             restore.untouched(),
             restore.unread(ending, end),
-            restore.unsaved(ending, end));
+            restore.unsaved(ending, end),
+            restore.sinks.writes());
     // The doubt may be about the result, unless the result is the recorded one.
     if (restore.doubt().isPresent()
         && !(before.equals(call.before())

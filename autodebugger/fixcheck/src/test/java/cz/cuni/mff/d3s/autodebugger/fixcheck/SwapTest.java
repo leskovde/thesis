@@ -386,6 +386,59 @@ class SwapTest {
     return new Snapshot(nodes, graph.roots(), graph.statics());
   }
 
+  @Test
+  void aFailedWriteCannotBeRebasedAsASuccess() throws Exception {
+    var before =
+        new Snapshot(
+            List.of(
+                instance(new Value.Ref(1), NULL, NULL),
+                holder(2),
+                new HeapNode.Opaque("java.io.BufferedWriter", "resource 1 outside the heap")),
+            List.of(new Value.Ref(0)));
+    String body = "((java.io.Writer) first.kept).write(65); return null;";
+    var completed = record(body, before, List.of());
+    var failed =
+        assertThrows(
+            java.io.IOException.class,
+            () -> {
+              var writer = new java.io.BufferedWriter(new java.io.StringWriter());
+              writer.close();
+              writer.write(65);
+            });
+    String type = failed.getClass().getName();
+    var thrown =
+        new Outcome.Threw(
+            type,
+            new Snapshot(
+                List.of(new HeapNode.Opaque(type, "Unsupported exception state")),
+                List.of(new Value.Ref(0))));
+    var recording = call(before, List.of(), thrown, completed.after());
+    var path = List.of(compile(body));
+    var check = new FixCheck(path, path, Duration.ofSeconds(20), Optional.empty());
+
+    var result =
+        check.check(
+            new Recording(List.of(recording), Set.of(), 0, List.of()),
+            Set.of(),
+            (c, row, old, next) -> {},
+            true);
+    assertEquals(List.of(), result.rebased());
+    var row = result.report().calls().get(0);
+    assertEquals(UNFAITHFUL, row.status(), row::toString);
+    assertTrue(row.reason().contains("Old version differs from recording at outcome"), row::reason);
+    assertTrue(result.evidence().claims().isEmpty());
+
+    var disturbed = call(before, List.of(), completed.outcome(), counted(completed.after(), 9));
+    var recovered =
+        check.check(
+            new Recording(List.of(disturbed), Set.of(), 0, List.of()),
+            Set.of(),
+            (c, verdict, old, next) -> {},
+            true);
+    assertEquals(1, recovered.rebased().size());
+    assertEquals(UNCHANGED, recovered.report().calls().get(0).status());
+  }
+
   /** Whatever else the checker refuses is no sign of another thread. */
   @Test
   void onlyAnotherValueBehindALambdaReplacesTheRecord() throws Exception {
@@ -438,7 +491,7 @@ class SwapTest {
     // To the checker they contradict each other.
     assertTrue(problem.orElseThrow().contains("the trials are not credible"), problem::get);
     var report = FixReport.of(List.of(), 0, List.of(), Optional.empty());
-    assertEquals(List.of(), disagreeing.finish(List.of(call), report).trials());
+    assertEquals(List.of(), disagreeing.finish(List.of(call), report, new TreeMap<>()).trials());
   }
 
   /** The checker does not credit a trial that ends with more unsaved objects than it started. */

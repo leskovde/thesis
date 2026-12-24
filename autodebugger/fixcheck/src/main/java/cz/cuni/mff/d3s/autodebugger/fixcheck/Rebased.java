@@ -31,6 +31,10 @@ public record Rebased(
     Verdict verdict = Replayer.compare(call, seen);
     if (verdict instanceof Verdict.Reproduced) verdict = Replayer.compareEntirely(call, seen);
     if (!(verdict instanceof Verdict.Diverged diverged)) return Optional.empty();
+    // The write may have failed then, which no stand-in does.
+    if (!seen.writes().parts().isEmpty()
+        && call.outcome() instanceof Outcome.Threw
+        && seen.outcome() instanceof Outcome.Returned) return Optional.empty();
     CallRecord observed =
         new CallRecord(
             call.id(),

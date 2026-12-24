@@ -28,6 +28,7 @@ import cz.cuni.mff.d3s.autodebugger.trace.TraceEvent;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -158,10 +159,7 @@ class LiveScenarioTest {
                             && same.gaps().places().contains("before/this.engine")));
         // The customers are in a Map.of, whose order of iteration no recording shows. It only
         // counts where another thread already made a difference.
-        onlyMissing(
-            quotes.stream().filter(quote -> !isReordered(quote, "before/this.customers")).toList(),
-            // The engine is a lambda of the simulation, which logs each call to a file.
-            "before/this.engine.arg$1.calls");
+        onlyKnownLimits(quotes, "before/this.engine.arg$1.calls", "before/this.customers");
       }
       case BILLING -> {
         allReproduced(verdicts, "totals");
@@ -173,14 +171,18 @@ class LiveScenarioTest {
         List<Verdict> lent = verdicts.getOrDefault("lend", List.of());
         assertFalse(lent.isEmpty());
         lent.forEach(each -> assertInstanceOf(Verdict.Reproduced.class, each));
-        // Then it asks a lambda for the fine. This one is of the simulation, and logs to a file.
-        onlyMissing(verdicts.getOrDefault("giveBack", List.of()), "before/this.fines.arg$1.calls");
+        // The fine calculation logs to a file. Replay can reach the branch map through it,
+        // and must still refuse when its iteration order differs.
+        onlyKnownLimits(
+            verdicts.getOrDefault("giveBack", List.of()),
+            "before/this.fines.arg$1.calls",
+            "before/this.branches.byCode");
       }
       case WAREHOUSE -> {
         // One picker works on each shelf, so no other thread interferes.
         allReproduced(verdicts, "reserve");
         // Every reservation is logged, to a file.
-        onlyMissing(
+        onlyKnownLimits(
             verdicts.getOrDefault("prepare", List.of()), "before/this.stock.val$journal.calls");
       }
     }
@@ -202,13 +204,13 @@ class LiveScenarioTest {
         && failure.reason().endsWith(" " + place);
   }
 
-  /** Replays may fail for no other reason than these places. */
-  private static void onlyMissing(List<Verdict> verdicts, String... places) {
+  private static void onlyKnownLimits(List<Verdict> verdicts, String missing, String... reordered) {
     assertFalse(verdicts.isEmpty());
     for (Verdict verdict : verdicts)
       if (verdict instanceof Verdict.NotComparable failure)
         assertTrue(
-            failure.gap().filter(gap -> List.of(places).contains(gap.path())).isPresent(),
+            failure.gap().filter(gap -> gap.path().equals(missing)).isPresent()
+                || Arrays.stream(reordered).anyMatch(place -> isReordered(verdict, place)),
             failure::toString);
   }
 

@@ -76,6 +76,19 @@ final class Memory {
     memory.setConstant(reverse, "putBoolean", boolean.class, order.isReversed());
   }
 
+  static void number(Thread thread, long id) throws ReflectiveOperationException {
+    Memory memory = new Memory();
+    Object offset =
+        memory
+            .api
+            .getMethod("objectFieldOffset", Field.class)
+            .invoke(memory.unsafe, Thread.class.getDeclaredField("tid"));
+    memory
+        .api
+        .getMethod("putLong", Object.class, long.class, long.class)
+        .invoke(memory.unsafe, thread, offset, id);
+  }
+
   private static boolean constant(Field field, Class<?> type) {
     return field.getType() == type
         && Modifier.isStatic(field.getModifiers())

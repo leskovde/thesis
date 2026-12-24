@@ -9,6 +9,8 @@ dependencies {
     "testImplementation"(project(":scenarios"))
     "testImplementation"(project(":agent"))
     "testImplementation"(targets.output)
+    // A test compiles changed targets, which have to keep their annotations.
+    "testRuntimeOnly"(libs.jspecify)
 }
 
 tasks.test {

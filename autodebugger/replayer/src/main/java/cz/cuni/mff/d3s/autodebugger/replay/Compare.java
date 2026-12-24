@@ -60,11 +60,14 @@ final class Compare {
     var results = new UnreadLambdas.Pair(state(left.outcome()), state(right.outcome()));
     var states = new UnreadLambdas.Pair(left.after(), right.after());
     if (Canonical.equivalent(results.expected(), results.actual())
-        && Canonical.equivalent(states.expected(), states.actual()))
-      return new Verdict.Reproduced(right.gaps());
+        && Canonical.equivalent(states.expected(), states.actual())
+        && old.writes().equals(next.writes())) return new Verdict.Reproduced(right.gaps());
     // Each replay may have picked its own lambda or unsaved object from a set.
     var doubt = old.unsaved().doubt().or(() -> next.unsaved().doubt());
     if (doubt.isPresent()) return new Verdict.NotComparable(doubt.get());
+    if (Canonical.equivalent(results.expected(), results.actual())
+        && Canonical.equivalent(states.expected(), states.actual()))
+      return Writes.compare(old.writes(), next.writes()).orElseThrow();
     return difference(left.outcome(), results, states);
   }
 

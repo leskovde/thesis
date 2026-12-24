@@ -15,6 +15,7 @@ final class Restore {
   private @Nullable String doubt;
   private final Memory memory;
   final Resources resources;
+  final Sinks sinks;
   private final FieldLayouts layouts = new FieldLayouts();
 
   ReflectiveCapture capture() {
@@ -26,6 +27,7 @@ final class Restore {
     this.gaps = gaps;
     memory = new Memory();
     resources = new Resources(this, gaps);
+    sinks = new Sinks(gaps);
   }
 
   ClassLoader loader() {
@@ -123,20 +125,28 @@ final class Restore {
   /** Restores what a crossing answered. */
   Object[] outcome(Outcome outcome, String where) throws ReflectiveOperationException {
     Snapshot graph = CanonicalForm.of(Compare.state(outcome));
-    return roots(graph, new Places(outcome, graph, where), List.of(), new Class<?>[0]);
+    return roots(
+        graph, new Places(outcome, graph, where), List.of(), new Class<?>[0], new BitSet());
   }
 
   /** Restores a state for a property, which gets static fields as values and installs none. */
   Object[] values(Snapshot state, String where) throws ReflectiveOperationException {
     Snapshot graph = CanonicalForm.of(state);
-    return roots(graph, new Places(graph, where), List.of(), new Class<?>[0]);
+    return roots(graph, new Places(graph, where), List.of(), new Class<?>[0], new BitSet());
   }
 
-  /** Restores the state before a call. */
-  Object[] before(Snapshot snapshot, List<Field> statics, Class<?>[] types)
+  /**
+   * Restores the state before a call.
+   *
+   * @param writes whether the call may write to its outputs. A condition may not
+   */
+  Object[] before(Snapshot snapshot, List<Field> statics, Class<?>[] types, boolean writes)
       throws ReflectiveOperationException {
     Snapshot graph = CanonicalForm.of(snapshot);
-    Object[] roots = roots(graph, new Places(graph, "before"), statics, types);
+    Places places = new Places(graph, "before");
+    BitSet outputs = new BitSet();
+    if (writes) outputs = new SinkPlaces(this, layouts, graph, places).find(statics, types);
+    Object[] roots = roots(graph, places, statics, types, outputs);
     untouched = missing;
     untouchedLambdas = missingLambdas;
     gaps.statics.recorded(statics);
@@ -161,14 +171,15 @@ final class Restore {
     return fields;
   }
 
-  private Object[] roots(Snapshot graph, Places places, List<Field> statics, Class<?>[] types)
+  private Object[] roots(
+      Snapshot graph, Places places, List<Field> statics, Class<?>[] types, BitSet outputs)
       throws ReflectiveOperationException {
     if (statics.size() != graph.statics().size())
       throw new IllegalArgumentException("Unexpected static roots");
     // Complete every class initializer before installing any field, since one can mutate another.
     for (Field f : statics) Class.forName(f.getDeclaringClass().getName(), true, loader);
     List<HeapNode> nodes = graph.nodes();
-    GapSpread spread = new GapSpread(nodes, this, layouts);
+    GapSpread spread = new GapSpread(nodes, outputs, this, layouts);
     Object[] objects = new Object[nodes.size()];
     BitSet bound =
         new FinalReferences(nodes, objects, spread, lambdas())
@@ -197,7 +208,8 @@ final class Restore {
     for (int i = 0; i < nodes.size(); i++) {
       if (spread.source(i) == i && nodes.get(i) instanceof HeapNode.Lambda) {
         if (near.get(i) && unmade++ < Untouched.SHOWN) lambdas.add(places.of(i));
-      } else if (spread.source(i) == i && unknown++ < Untouched.SHOWN) shown.add(places.of(i));
+      } else if ((spread.source(i) == i || spread.isSink(i)) && unknown++ < Untouched.SHOWN)
+        shown.add(places.of(i));
       if (!near.get(i)) {
         if (!bound.get(i) && !isShared(i, nodes, objects)) {
           // Only its identity counts, and that nobody changes it.
@@ -205,6 +217,10 @@ final class Restore {
           beyond.set(i);
           gapAt.put(i, far);
         }
+        continue;
+      }
+      if (spread.isSink(i)) {
+        output(graph, i, places, objects);
         continue;
       }
       int source = spread.source(i) >= 0 ? spread.source(i) : spread.component(i);
@@ -222,7 +238,7 @@ final class Restore {
         make(i, nodes, objects, places, new HashSet<>());
     for (int i = 0; i < nodes.size(); i++) {
       HeapNode node = nodes.get(i);
-      if (spread.isGap(i) || beyond.get(i)) continue;
+      if (spread.isGap(i) || spread.isSink(i) || beyond.get(i)) continue;
       if (node instanceof HeapNode.Array array) {
         for (int j = 0; j < array.elements().size(); j++)
           Array.set(objects[i], j, resolve(array.elements().get(j), objects));
@@ -246,7 +262,7 @@ final class Restore {
     declare(nodes, objects, spread, gapAt, near, beyond);
     // Keys must see populated fields. Nested containers usually occur later in BFS order.
     for (int i = nodes.size() - 1; i >= 0; i--) {
-      if (spread.isGap(i) || !near.get(i)) continue;
+      if (spread.isGap(i) || spread.isSink(i) || !near.get(i)) continue;
       List<@Nullable Object> keys = List.of();
       if (nodes.get(i) instanceof HeapNode.Hashed hashed) keys = fill(objects[i], hashed, objects);
       if (!Canonical.keepsOrder(nodes.get(i), objects[i], keys))
@@ -255,6 +271,19 @@ final class Restore {
     Object[] result = new Object[graph.roots().size()];
     for (int i = 0; i < result.length; i++) result[i] = resolve(graph.roots().get(i), objects);
     return result;
+  }
+
+  private void output(Snapshot graph, int id, Places places, Object[] objects)
+      throws ReflectiveOperationException {
+    HeapNode node = graph.nodes().get(id);
+    Gap gap = new Gap.Unread(places.of(id));
+    String path = Objects.requireNonNull(Sinks.path(places.of(id), graph));
+    objects[id] = sinks.make(node, path, gap);
+    gaps.add(
+        objects[id],
+        new Resources.Resource(
+            type(node.type()), new Gaps.Known(node, Arrays.asList(objects), gap, id)));
+    resources.held(node, objects[id]);
   }
 
   /** What a program can also get elsewhere, so that a copy would not be the same object. */

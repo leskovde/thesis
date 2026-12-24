@@ -43,7 +43,7 @@ public record JavaCondition(String source, MethodRef method, Map<String, byte[]>
             .insertParameterTypes(0, owner)
             .parameterArray();
     List<Field> statics = restore.staticFields(before);
-    Object[] roots = restore.before(before, statics, types);
+    Object[] roots = restore.before(before, statics, types, false);
     loader.gaps.verify();
     if (!Canonical.equivalent(
         before, restore.capture().knowing(owner).capture(types, roots, statics)))
@@ -87,7 +87,8 @@ public record JavaCondition(String source, MethodRef method, Map<String, byte[]>
         CrossingPolicy.STRICT,
         restore.untouched(),
         UnreadLambdas.NONE,
-        Unsaved.NONE);
+        Unsaved.NONE,
+        Writes.NONE);
   }
 
   void write(DataOutputStream out) throws IOException {
