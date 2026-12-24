@@ -22,6 +22,7 @@ public class ReflectiveCapture {
   private final @Nullable Gaps gaps;
   private int unsupported = -1;
   private final List<Integer> unread = new ArrayList<>();
+  private final Set<AddedField> added = new TreeSet<>();
   private final Map<Integer, String> unsaved = new HashMap<>();
 
   ReflectiveCapture() {
@@ -46,6 +47,11 @@ public class ReflectiveCapture {
   /** The nodes of unsaved objects that nobody numbered, and where they come from. */
   Map<Integer, String> unsaved() {
     return unsaved;
+  }
+
+  /** Fields that this version added to captured objects. Their values are left out. */
+  Set<AddedField> added() {
+    return added;
   }
 
   Object object(int node) {
@@ -174,8 +180,12 @@ public class ReflectiveCapture {
     String name = type.getName();
     if (o instanceof String text) return new HeapNode.Text(text);
     if (o instanceof Class<?> literal) return new HeapNode.ClassLiteral(literal.getName());
-    if (o instanceof Enum<?> e)
+    if (o instanceof Enum<?> e) {
+      if (gaps != null)
+        for (Field field : gaps.unknown.added(e.getDeclaringClass()))
+          added.add(UnknownFields.name(field));
       return new HeapNode.EnumConstant(e.getDeclaringClass().getName(), e.name());
+    }
     HeapNode constant = constants.get(o);
     if (constant != null) return constant;
     HeapNode.Lambda lambda = type.isHidden() ? describe(o) : null;
@@ -211,6 +221,7 @@ public class ReflectiveCapture {
       }
       return new HeapNode.Hashed(name, entries);
     }
+    added.addAll(layouts.added(type));
     List<HeapNode.Field> result = new ArrayList<>();
     for (Field f : layouts.fields(type))
       result.add(

@@ -3,6 +3,7 @@ package cz.cuni.mff.d3s.autodebugger.fixcheck;
 import static cz.cuni.mff.d3s.autodebugger.fixcheck.FixReport.*;
 
 import cz.cuni.mff.d3s.autodebugger.evidence.Evidence;
+import cz.cuni.mff.d3s.autodebugger.evidence.HashOrder;
 import cz.cuni.mff.d3s.autodebugger.replay.*;
 import cz.cuni.mff.d3s.autodebugger.trace.*;
 import java.nio.file.Path;
@@ -62,6 +63,7 @@ public record FixCheck(
     var moved = new ArrayList<Rebased>();
     var rows = new ArrayList<Row>();
     var written = new TreeMap<String, List<Long>>();
+    var added = new TreeMap<AddedField, Integer>(ORDER);
     var proof = new Testimony(recording.immutableOrder());
     try (var old =
             new Replayer(
@@ -115,21 +117,25 @@ public record FixCheck(
           }
         }
         rows.add(row);
-        if (row.status() == Status.CHANGED || row.status() == Status.UNCHANGED)
+        if (row.status() == Status.CHANGED || row.status() == Status.UNCHANGED) {
           Stream.of(before, after.observation())
               .flatMap(o -> ((Observation.Observed) o).writes().sinks().stream())
               .distinct()
               .forEach(s -> written.computeIfAbsent(s, k -> new ArrayList<>()).add(call.id()));
+          for (var field : ((Observation.Observed) after.observation()).added())
+            added.merge(field, 1, Integer::sum);
+        }
         if (row.status() == Status.CHANGED) {
-          // Whoever judges a change must see all of it.
-          before = ((Observation.Observed) before).named();
+          // Whoever judges a change must see all of it, and nothing that was not compared.
           var seen = (Observation.Observed) after.observation();
-          after = new Replayer.Execution(seen.named(), after.entered());
+          before = sorted((Observation.Observed) before, seen).named();
+          after = new Replayer.Execution(sorted(seen, seen).named(), after.entered());
         }
         listener.compared(base, row, before, after);
       }
     }
-    var report = FixReport.of(rows, recording.dropped(), recording.problems(), condition);
+    var report =
+        FixReport.of(rows, recording.dropped(), recording.problems(), condition, uses(added));
     return new Result(report, proof.finish(recording.calls(), report, written), moved, written);
   }
 
@@ -158,8 +164,9 @@ public record FixCheck(
           baseline instanceof Verdict.Diverged ? Status.UNFAITHFUL : Status.UNKNOWN,
           String.join(" / ", reasons),
           answer);
-    var left = (Observation.Observed) old;
     var right = (Observation.Observed) next;
+    var left = sorted((Observation.Observed) old, right);
+    right = sorted(right, right);
     // The recording cannot tell a change from what another thread did. The old version can.
     Verdict versions = Replayer.compare(left, right);
     if (versions instanceof Verdict.NotComparable failure)
@@ -168,7 +175,8 @@ public record FixCheck(
     if (rebased.isEmpty() && !left.writes().parts().isEmpty()) {
       Observation second = again.observe(call);
       if (!(second instanceof Observation.Observed repeated)
-          || !(Replayer.compare(left, repeated) instanceof Verdict.Reproduced))
+          || !(Replayer.compare((Observation.Observed) old, repeated)
+              instanceof Verdict.Reproduced))
         return failed(
             call,
             Status.UNKNOWN,
@@ -177,7 +185,13 @@ public record FixCheck(
             answer);
     }
     boolean changed = versions instanceof Verdict.Diverged;
-    var problem = proof.include(call, rebased.map(Rebased::again), left, right, changed);
+    var problem =
+        proof.include(
+            call,
+            rebased.map(Rebased::again),
+            (Observation.Observed) old,
+            (Observation.Observed) next,
+            changed);
     if (problem.isPresent()) return failed(call, Status.UNKNOWN, problem.get(), answer);
     var difference =
         versions instanceof Verdict.Diverged d
@@ -192,6 +206,31 @@ public record FixCheck(
         left.gaps().count(),
         answer.answer(),
         answer.reason());
+  }
+
+  private static final Comparator<AddedField> ORDER =
+      Comparator.comparing(AddedField::declaringClass).thenComparing(AddedField::name);
+
+  private static List<AddedUse> uses(SortedMap<AddedField, Integer> added) {
+    return added.entrySet().stream()
+        .map(e -> new AddedUse(e.getKey().declaringClass(), e.getKey().name(), e.getValue()))
+        .toList();
+  }
+
+  /** The order of hash containers depends on the hash, and that on fields the new version added. */
+  static Observation.Observed sorted(Observation.Observed seen, Observation.Observed next) {
+    if (next.added().isEmpty()) return seen;
+    Set<String> classes = new HashSet<>();
+    next.added().forEach(field -> classes.add(field.declaringClass()));
+    return new Observation.Observed(
+        HashOrder.without(classes, seen.outcome()),
+        HashOrder.without(classes, seen.after()),
+        seen.policy(),
+        seen.gaps(),
+        seen.unread(),
+        seen.unsaved(),
+        seen.writes(),
+        seen.added());
   }
 
   private static Row failed(

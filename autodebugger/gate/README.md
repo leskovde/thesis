@@ -238,12 +238,23 @@ no offending execution to display.
   a mutation inside its declared paths. Changes elsewhere must all be rejected.
 * Method comparison rebuilds each method with its own constant pool, omitting debug records and
   stack frames. Entry probes run during invocation in the new worker. Restoration earns no
-  coverage. An added constructor, bridge or helper also needs an entry. This measures no branch
+  coverage. An added constructor, bridge or helper also needs an entry. What `javac` writes for a record needs
+  none: accessors that return their component, and `equals`, `hashCode` and `toString` over all components.
+  They are recognised by their exact instructions and listed in `structure`. A hand-written accessor with identical bytecode is indistinguishable. A different implementation
+  has to run, and so has the generated one that replaces it. This measures no branch
   coverage. Removed signatures, fields and hierarchy changes appear in the report. Replay stops
   on incompatible recorded layouts. Removed code with no recorded dependency, class metadata,
   resources and behaviour outside the replay boundary can escape detection.
 * `Calls` supplies one batch and its losses. A generator can supply the same records with
   observed original results. The gate retains the batch and observations in memory.
+
+## Added fields
+
+A change may add instance fields to recorded classes. `addedFields` in the report lists them with the number of
+compared calls in whose outcome or state after such objects occur. Their values are **not compared**. A call
+that reads one on a recorded object before writing it stops the change as UNKNOWN. A contract or permission that does so has no answer. This
+includes contracts that iterate a hash container whose keys got a field, because the objects given to a
+contract come from snapshots, which do not have the new fields.
 
 ## Immutable collection order
 
@@ -259,7 +270,8 @@ calls changed under strict replay. The checker can rerun both class paths. With 
 observations are testimony. For untouched gaps the claim is wrapped in `WithGaps`. Incomparable
 calls have no claim. Re-based calls have a claim of their own, `ChangesRebased`: the old version does **not**
 do what the record says, but the same in two replays, and exactly these calls differ from that in the new
-version. The evidence keeps the original records and names these calls in its notes. No proof covers the
+version. The evidence keeps the original records and names these calls in its notes. Calls with added fields have
+their claims wrapped in `LeavingOut`, which names the fields that nobody compared. No proof covers either
 rule, so `check` confirms such evidence only with both class paths. The checker can accept a change claim even when the gate stops the patch.
 
 Independent checking of the whole decision would need trusted selection, recording totals, version

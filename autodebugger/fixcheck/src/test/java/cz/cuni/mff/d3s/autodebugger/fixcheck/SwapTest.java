@@ -58,13 +58,18 @@ class SwapTest {
   private final Map<String, Path> compiled = new HashMap<>();
 
   private Path compile(String body) throws Exception {
-    Path known = compiled.get(body);
+    return compile(body, "");
+  }
+
+  private Path compile(String body, String fields) throws Exception {
+    String source = SHOP.replace("int calls;", "int calls; " + fields).formatted(body);
+    Path known = compiled.get(source);
     if (known != null) return known;
     Path home = Files.createDirectory(folder.resolve("v" + compiled.size()));
-    Path file = Files.writeString(home.resolve("Shop.java"), SHOP.formatted(body));
+    Path file = Files.writeString(home.resolve("Shop.java"), source);
     var javac = Objects.requireNonNull(ToolProvider.getSystemJavaCompiler());
     assertEquals(0, javac.run(null, null, null, "--release", "17", "-d", "" + home, "" + file));
-    compiled.put(body, home);
+    compiled.put(source, home);
     return home;
   }
 
@@ -386,15 +391,44 @@ class SwapTest {
     return new Snapshot(nodes, graph.roots(), graph.statics());
   }
 
+  private static Snapshot withWriter() {
+    return new Snapshot(
+        List.of(
+            instance(new Value.Ref(1), NULL, NULL),
+            holder(2),
+            new HeapNode.Opaque("java.io.BufferedWriter", "resource 1 outside the heap")),
+        List.of(new Value.Ref(0)));
+  }
+
+  @Test
+  void addedFieldsDoNotHideAChangeInOutput() throws Exception {
+    var before = withWriter();
+    String body = "((java.io.Writer) first.kept).write(65); return null;";
+    var call = record(body, before, List.of());
+    var result =
+        new FixCheck(
+                List.of(compile(body)),
+                List.of(compile(body.replace("65", "66"), "int extra;")),
+                Duration.ofSeconds(20),
+                Optional.empty())
+            .check(
+                new Recording(List.of(call), Set.of(), 0, List.of()),
+                Set.of(),
+                (c, row, old, next) -> {
+                  assertEquals(CHANGED, row.status(), row::toString);
+                  assertNotEquals(
+                      ((Observation.Observed) old).writes(),
+                      ((Observation.Observed) next.observation()).writes());
+                });
+    assertEquals(List.of(new FixReport.AddedUse(SHOP_TYPE, "extra", 1)), result.report().added());
+    assertEquals(List.of(List.of(call.id())), List.copyOf(result.written().values()));
+    assertTrue(result.evidence().claims().isEmpty());
+    assertTrue(result.evidence().notes().contains("Changes not claimed"));
+  }
+
   @Test
   void aFailedWriteCannotBeRebasedAsASuccess() throws Exception {
-    var before =
-        new Snapshot(
-            List.of(
-                instance(new Value.Ref(1), NULL, NULL),
-                holder(2),
-                new HeapNode.Opaque("java.io.BufferedWriter", "resource 1 outside the heap")),
-            List.of(new Value.Ref(0)));
+    var before = withWriter();
     String body = "((java.io.Writer) first.kept).write(65); return null;";
     var completed = record(body, before, List.of());
     var failed =
@@ -490,7 +524,7 @@ class SwapTest {
     var problem = disagreeing.include(call, Optional.of(second), first, first, false);
     // To the checker they contradict each other.
     assertTrue(problem.orElseThrow().contains("the trials are not credible"), problem::get);
-    var report = FixReport.of(List.of(), 0, List.of(), Optional.empty());
+    var report = FixReport.of(List.of(), 0, List.of(), Optional.empty(), List.of());
     assertEquals(List.of(), disagreeing.finish(List.of(call), report, new TreeMap<>()).trials());
   }
 

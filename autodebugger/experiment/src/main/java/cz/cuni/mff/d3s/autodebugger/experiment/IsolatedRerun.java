@@ -29,11 +29,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/** Lets the checker run trials again. The caller owns the workers, one for each version. */
+/**
+ * Lets the checker run trials again. The caller owns the workers, one for each version.
+ *
+ * @param mayLeaveOut a version may add fields to recorded classes, though trials do not show them.
+ *     Only a claim that names these fields can stand on such a trial. A reference cannot
+ */
 public record IsolatedRerun(
     Map<String, Replayer> workers,
     Optional<PropertyWorker> propertyWorker,
-    Optional<ConditionWorker> conditionWorker)
+    Optional<ConditionWorker> conditionWorker,
+    boolean mayLeaveOut)
     implements Rerun {
   public record PropertyWorker(JavaProperty trusted, Replayer worker) {
     public Rule.Property rule() {
@@ -78,6 +84,18 @@ public record IsolatedRerun(
     }
   }
 
+  public IsolatedRerun(
+      Map<String, Replayer> workers,
+      Optional<PropertyWorker> propertyWorker,
+      Optional<ConditionWorker> conditionWorker) {
+    this(workers, propertyWorker, conditionWorker, false);
+  }
+
+  /** For evidence that compares two versions. */
+  public static IsolatedRerun ofVersions(Map<String, Replayer> workers) {
+    return new IsolatedRerun(workers, Optional.empty(), Optional.empty(), true);
+  }
+
   public IsolatedRerun(Map<String, Replayer> workers) {
     this(workers, Optional.empty());
   }
@@ -87,7 +105,7 @@ public record IsolatedRerun(
   }
 
   public IsolatedRerun with(ConditionWorker condition) {
-    return new IsolatedRerun(workers, propertyWorker, Optional.of(condition));
+    return new IsolatedRerun(workers, propertyWorker, Optional.of(condition), mayLeaveOut);
   }
 
   @Override
@@ -153,6 +171,8 @@ public record IsolatedRerun(
     if (worker == null) return new Trial.NotComparable("version " + version + " is not at hand");
     Observation seen =
         worker.observe(new Neighbour(call, state), CrossingPolicy.valueOf(policy.name()));
+    if (!mayLeaveOut && seen instanceof Observation.Observed more && !more.added().isEmpty())
+      return new Trial.NotComparable("version " + version + " has the new " + more.added());
     return seen instanceof Observation.Observed actual
         ? new Trial.Observed(actual.outcome(), actual.after())
         : new Trial.NotComparable(((Observation.NotComparable) seen).reason());

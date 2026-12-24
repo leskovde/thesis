@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
 
 /** A locally trusted entry point. The child checks the bytes it actually defines. */
 public record JavaProperty(MethodRef method, String sha256) {
+  private static final int LONGEST_CAUSE = 500;
+
   public static JavaProperty of(Method method) throws IOException {
     Class<?> owner = method.getDeclaringClass();
     String descriptor =
@@ -103,12 +105,33 @@ public record JavaProperty(MethodRef method, String sha256) {
       if (result.length != 0) args[args.length - 1] = result[0];
     }
     Predicate.Answer said = Predicate.ask(target, args, loader);
-    if (said.thrown().isPresent()) throw new InvocationTargetException(said.thrown().get());
+    if (said.thrown().isPresent())
+      return new Observation.NotComparable(cause(said.thrown().get()), CrossingPolicy.STRICT);
     Value answer = new Value.Primitive(PrimitiveType.BOOLEAN, said.holds() ? 1 : 0);
     return new Observation.Observed(
         new Outcome.Returned(new Snapshot(List.of(), List.of(answer))),
         call.after(),
         CrossingPolicy.STRICT);
+  }
+
+  /** For whoever wrote the rule: what it threw and in which of its lines. */
+  private String cause(Throwable thrown) throws NoSuchMethodException {
+    Class<?> type = thrown.getClass();
+    String text = type.getName();
+    // The rule has finished. Only use the JDK's getters, which cannot run code from the rule.
+    if (type.getMethod("getMessage").getDeclaringClass() == Throwable.class) {
+      String message = thrown.getMessage();
+      if (message != null) text += ": " + message;
+    }
+    // An address differs in each run, and a report should not.
+    text = text.replaceAll("@[0-9a-f]+\\b", "@...");
+    if (text.length() > LONGEST_CAUSE) text = text.substring(0, LONGEST_CAUSE) + "...";
+    String reason = "The rule threw " + text;
+    if (type.getMethod("getStackTrace").getDeclaringClass() == Throwable.class)
+      for (var frame : thrown.getStackTrace())
+        if (frame.getClassName().equals(method.className()))
+          return reason + ", at " + frame.getFileName() + ":" + frame.getLineNumber();
+    return reason;
   }
 
   // Keep the two graphs independent, even when both mention a static field.

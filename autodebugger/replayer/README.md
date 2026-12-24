@@ -284,7 +284,39 @@ do proves nothing, because calls can be dropped or not probed.
 * An initialiser that first runs during the replay may change recorded state that it changed long
   before the call in the recorded JVM.
 * The table size of a hash container is guessed from its order of iteration. A key added during the
-  replay can iterate elsewhere than in the recorded JVM.
+  replay can iterate elsewhere than in the recorded JVM. A `ConcurrentHashMap` that was recorded while
+  another thread was about to enlarge it is rebuilt in that state and grows with the next key.
+
+### Fields that another version added
+
+The new version may have more instance fields than the recorded class. That holds only if the recorded ones
+are all still there, with their types and in their order: a removed, renamed, retyped or moved field ends the
+replay as before. The object is rebuilt, and nobody knows what the added field held. Reading it before the
+program wrote it touches a gap, and the reason names the class and the field. Objects that the new code
+makes itself have proper values. These count as reads:
+
+* getfield, also in a subclass, and `Object.clone`
+* the `hashCode`, `toString` and `equals` that the compiler generates for a record. Two records whose known
+  components differ are different whatever the others hold, so only an `equals` that needs the new one reads it
+* `Field.get`, and making a `VarHandle`, a getter or a field updater for it: nobody sees what these read later
+* giving the object to JDK code that follows references by itself, such as `ObjectOutputStream`
+
+**Hash containers.** If the hash of the keys needs an added field, a `HashMap`, `HashSet`, their linked
+versions or a `ConcurrentHashMap` is rebuilt without asking the keys. The program may then ask for its size,
+clear it, and look up, add or remove keys that certainly differ from every rebuilt one. Everything else ends
+the replay: a key that may be there, iteration, and giving the container to JDK code. `Set.of`, `Map.of`,
+a container only some of whose keys have such a hash, and JDK objects that hold one of these containers
+end it on the first use.
+
+`Observed.added` lists the added fields of the objects in the outcome and in the state after. Snapshots do not
+contain them, nor what is reached only through them.
+
+**Added static fields** need no mark. The initialiser of the new version sets them, and the rule for
+statics that the record does not list applies: constants may be read, all others only after the call wrote
+them. For objects made by the initialiser, including enum constants, only final added fields have known values.
+
+Not seen: `sun.misc.Unsafe`, native code, and reflection inside the JDK. Reflective writes do not clear a mark. Handle lookups by name can stop a call even for an unrelated field with that name. An `equals` that somebody wrote may
+run more often than in the program, because keys are compared with every key of a rebuilt container.
 
 ### Two versions
 
@@ -402,11 +434,12 @@ making the set and map observe different orders in the same JVM. An unknown
 layout leaves the JVM's own order alone. A missing order or a salt outside the unsigned
 32-bit range selects the previous repeatable fallback (zero and false) on a known layout.
 
-This also affects collections created during a call. A backwards walk can list colliding keys
-in reverse insertion order. For string keys the worker also tries inserting the entries in
-reverse and uses that result only if every key iterates in the recorded order. Other keys
-might run application code on a second insertion. The worker cannot guarantee the same iteration
-order for keys with different hash codes or after a change to the JDK's implementation.
+This also affects collections created during a call. A walk can start in the middle of a run of
+colliding keys and can go backwards, so inserting the keys in the recorded order does not always
+give the recorded table. The worker therefore puts the keys into the slots itself: which slots are
+taken does not depend on the order of insertion, and the recorded order says which key is in
+which of them. It asks each key once for its hash. It cannot do this for keys that have
+another hash code than in the recorded JVM, or after a change to the JDK's implementation.
 Contents are still compared without iteration order. If a restored collection iterates in a
 different order, or the order cannot be checked, only a replay equal to the recorded one
 counts. Changed behaviour or changed input in that case gives NOT_COMPARABLE.

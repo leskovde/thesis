@@ -176,9 +176,14 @@ class ScenarioTest {
 
     var incompatible =
         overlay(
-            TOTALS, "implements TotalsCalculator {", "implements TotalsCalculator { int rounding;");
+            TOTALS,
+            "@Override\n  public Totals totals(Order order) {",
+            "int rounding; @Override public Totals totals(Order order) { if (rounding != 0) throw new IllegalStateException();");
     var impossible = incompatible.check(calls, contracts).report();
     assertTrue(impossible.totals().unknown() > 0);
+    assertTrue(
+        impossible.facts().rows().stream()
+            .allMatch(row -> row.reason().contains("VatTotalsCalculator.rounding")));
     assertTrue(impossible.structure().stream().anyMatch(s -> s.contains("rounding")));
     assertTrue(
         impossible.verdict().objections().stream()

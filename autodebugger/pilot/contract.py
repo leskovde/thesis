@@ -3,23 +3,28 @@
 
 A session that sees the old program, the task and instructions/contract.md writes the rules. At most three times
 they may be unusable: they do not compile, name methods that cannot be recorded, are refused by the gate, or give no
-answer on the old program. The writer gets the message. Apart from that, a contract that calls every call wrong in the
+answer on the old program. The writer gets the message, and hears of methods it added that cannot be compared. Apart from that, a contract that calls every call wrong in the
 old program is sent back once with REMARK. What the gate would *decide* is kept in the row and not told to the writer.
 """
 import json
 import re
 import shutil
 import sys
+from pathlib import Path
 
 from common import JAVA_HOME, GateRefused, Study, ToolFailure, ask, box, classes, copy_program, fresh, full_answer
 from common import gate, instructions, run, side_by_side, total
-from record import record, survey_all
+from record import COMPARED, comparable_recording, is_method, survey_all
 
 TRIES = 3
 ENOUGH_CALLS = 20
 REMARK = """In the old program, every call is wrong according to {names}. A contract judges the call that it is given. It
 must not run the program on inputs of its own. If the contract is meant as it is, leave it as it is.
 """
+LOST = """You added {names}. No call of it was recorded that can be compared, also not between the old program and itself.
+Rules about it, and calls that cannot be compared, stop every program. Better take it off the list, with its rules.
+"""
+MOST_PROMPTS = 6  # remarks do not use up a try, but they end
 FIELDS = {"methods", "contracts", "permissions"}
 METHOD = re.compile(r"[\w.$]+#([\w$]+|<init>)(\([^()]*\)[^()]+)?")
 
@@ -45,35 +50,52 @@ def write_rules(study, work, task, model, change=None):
                           METHODS="\n".join(f"- `{m}`" for m in study.methods(task)) or "None.",
                           ADDITION=instructions("addition-author") if change else "",
                           TASK=(work / "TASK.md").read_text())
-    uses, refusals, remarked, recording = [], [], [], None
+    uses, refusals, remarked, told, attempts, recording = [], [], [], [], [], None
     # What we make from the rules stays out of the writer's sight: it says what the gate thinks.
     judged = fresh(study.root / "judged" / work.name)
 
     def result(**more):
         box(study, work, "run", "./gradlew", "--stop")
-        return {"task": task, "refusals": refusals, "remarked": remarked,
+        return {"task": task, "refusals": refusals, "remarked": remarked, "told": told, "recordings": attempts,
                 "session_seconds": sum(u["seconds"] for u in uses), **total(uses), **more}
 
+    pending_notice = []
     while len(refusals) < TRIES:
         number = len(uses) + 1
         uses.append(ask(study, work, model, number, prompt))
+        told.extend(pending_notice)
+        pending_notice = []
+        lost = []
         try:
             rules = compiled(study, task, handed_in, judged / f"try{number}")
             if recording is None or recording["extra"] != rules["methods"]:
-                recording = recorded(study, task, rules["methods"], judged / f"recording{number}")
+                recording = recorded(study, task, rules["methods"], judged / f"recording{number}", attempts)
+            alone = Path(recording["trace"]).parent / "alone"
+            lost = [m for m in incomparable(rules["methods"], recording, alone) if m not in told]
+            if lost and len(uses) >= MOST_PROMPTS:
+                raise Refused("The rules still add methods without comparable calls.")
             itself = compare_with_itself(study, task, recording, rules, judged / f"itself{number}")
             answers = contract_answers(recording, judged / f"itself{number}")
             refuse_silence(answers, judged / f"itself{number}")
         except Refused as e:
             refusals.append(str(e))
             prompt = f"The rules cannot be used. Please correct the files. The message:\n\n{str(e)[-6000:]}\n"
+            if lost:
+                prompt += "\n" + LOST.format(names=", ".join(lost))
+                pending_notice = lost
             continue
         except ToolFailure as e:
             return result(ok=False, reason="tool failure", detail=str(e))
         everywhere = always_wrong(answers)
+        remarks = []
         if everywhere and not remarked:
             remarked += everywhere
-            prompt = REMARK.format(names=", ".join(everywhere))
+            remarks.append(REMARK.format(names=", ".join(everywhere)))
+        if lost:
+            pending_notice = lost
+            remarks.append(LOST.format(names=", ".join(lost)))
+        if remarks and len(uses) < MOST_PROMPTS:
+            prompt = "\n".join(remarks)
             continue
         return result(ok=True, rules=rules, recording=recording, itself=itself, always_wrong=everywhere)
     return result(ok=False, reason="no contract", detail=refusals[-1])
@@ -91,6 +113,13 @@ def contract_answers(recording, out):
     return found
 
 
+def incomparable(added, recording, out):
+    """The added methods without one comparable call."""
+    rows = full_answer(out)["report"]["facts"]["rows"]
+    seen = {name: [r["status"] for r in rows if is_method(name, recording.names[r["id"]])] for name in added}
+    return [name for name, found in seen.items() if not any(s in COMPARED for s in found)]
+
+
 def always_wrong(answers):
     return sorted(name for name, given in answers.items()
                   if len(given) >= ENOUGH_CALLS and all(answer == "DOES_NOT_HOLD" for answer, _ in given))
@@ -102,12 +131,12 @@ def refuse_silence(answers, out):
     for name, given in answers.items():
         reasons = dict.fromkeys(message for answer, message in given if answer == "NO_ANSWER")
         messages += [f"{name} gives no answer on the old program: {m}" for m in list(reasons)[:3]]
-    # The gate tries a permission on kept and slightly altered results, and keeps only how often there was no answer.
+    # The gate tries a permission on kept and slightly altered results, and keeps the first message.
     for test in full_answer(out)["report"]["facts"]["tests"]:
         if test["role"] == "PERMISSION" and test["observed"] and test["unanswered"] >= test["observed"] + test["mutations"]:
             rule = test["predicate"]["method"]
-            messages.append(f"{rule['className']}#{rule['name']} never gives an answer on results of the old program. "
-                            "The tool has kept no message; compare it with the rules of the game.")
+            messages.append(f"{rule['className']}#{rule['name']} never gives an answer on results of the old program: "
+                            f"{test['silence']}")
     if messages:
         raise Refused("\n".join(messages))
 
@@ -135,8 +164,9 @@ def compiled(study, task, handed_in, out):
     return {**rules, "classes": str(out / "classes")}
 
 
-def recorded(study, task, extra, out):
-    result = record(study, task, list(dict.fromkeys(study.methods(task) + extra)), fresh(out))
+def recorded(study, task, extra, out, attempts):
+    result = comparable_recording(study, task, list(dict.fromkeys(study.methods(task) + extra)), out, attempts)
+    result.pop("itself")  # the same without rules
     names = {m.split("(")[0] for m in extra}
     failed = [f for f in result["failed"] if f.split("(")[0] in names]
     if failed:

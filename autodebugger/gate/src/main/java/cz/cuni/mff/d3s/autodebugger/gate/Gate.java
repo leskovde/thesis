@@ -55,6 +55,11 @@ public record Gate(
 
   public record TimingsNanos(long replays, long predicates, long mutations, long ratchet) {}
 
+  /**
+   * The answer.
+   *
+   * @param addedFields fields that only the new version has. Nobody compared their values
+   */
   public record Report(
       Verdict verdict,
       Binding binding,
@@ -64,6 +69,7 @@ public record Gate(
       Facts facts,
       List<Witness> witnesses,
       List<String> structure,
+      List<FixReport.AddedUse> addedFields,
       Counts totals,
       List<PermissionUse> permissionUse,
       Baseline baseline,
@@ -235,6 +241,7 @@ public record Gate(
               facts,
               List.copyOf(witnesses),
               delta.structure(),
+              comparison.report().added(),
               new Counts(
                   totals.unchanged(),
                   totals.changed(),

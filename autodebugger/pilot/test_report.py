@@ -95,6 +95,17 @@ class ReportTest(unittest.TestCase):
         part = text.split("(item 21)")[1].split("##")[0]
         self.assertRegex(part, r"\| D +\| 1 +\| 0 of 0 +\| 0 +\| 0 +\| 1 of 1 ")
 
+    def test_recorded_again(self):
+        lost, good = {"calls": 9, "comparable": 0, "reason": "order"}, {"calls": 9, "comparable": 9, "reason": None}
+        changed = rows()
+        changed[0]["recordings"] = [lost, good]
+        changed.append({**changed[-1], "key": "08.D-author", "arm": "D-author", "answer": "accept", "reasons": {},
+                        "seconds": 1, "rules": {"recordings": [good]}})
+        text = self.shown(report.load(changed))
+        self.assertIn("3 recordings, 1 of them without", text)
+        self.assertRegex(text, r"\| T01, rules +\| 1 +\| 9 +\| 0 +\| order")
+        self.assertRegex(text, r"\| T01, rules +\| 2 +\| 9 +\| 9 +\|")
+
     def test_shared_rules_cost_once(self):
         tokens, seconds, dollars = report.cost(self.data, "D", ["01", "02", "03"])
         self.assertEqual(2 * 1110, sum(tokens.values()))

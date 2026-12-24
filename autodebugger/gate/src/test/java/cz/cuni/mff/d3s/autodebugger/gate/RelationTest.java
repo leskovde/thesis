@@ -28,6 +28,42 @@ class RelationTest {
           && ((int[]) before[1])[0] == 20
           && ((int[]) oldAfter[1])[0] == 20;
     }
+
+    static boolean broken(
+        Object[] before,
+        Object oldResult,
+        Throwable oldThrown,
+        Object[] oldAfter,
+        Object result,
+        Throwable thrown,
+        Object[] after) {
+      if (before.length > 0) throw new IllegalStateException("no price for " + new Object());
+      return true;
+    }
+
+    static boolean brokenDiagnostic(
+        Object[] before, Object result, Throwable thrown, Object[] after) {
+      if (before.length > 0) throw new DiagnosticException();
+      return true;
+    }
+
+    private static final class DiagnosticException extends RuntimeException {
+      private static final long serialVersionUID = 1L;
+
+      @Override
+      public String getMessage() {
+        throw new AssertionError("diagnostics must not call application code");
+      }
+
+      @Override
+      public StackTraceElement[] getStackTrace() {
+        throw new AssertionError("diagnostics must not call application code");
+      }
+    }
+
+    static boolean cast(Object[] before, Object result, Throwable thrown, Object[] after) {
+      return ((String) before[1]).isEmpty();
+    }
   }
 
   private static Value integer(int i) {
@@ -45,25 +81,57 @@ class RelationTest {
   }
 
   @Test
+  void aRuleWithoutAnAnswerSaysWhy() throws Exception {
+    var cp = List.of(Path.of(System.getProperty("checks")));
+    var call = call();
+    try (var worker = new Replayer(cp, Duration.ofSeconds(30))) {
+      var contract = Condition.pin(cp, Rules.class.getName() + "#cast");
+      String reason = Condition.judge(call, contract, worker).reason();
+      assertTrue(reason.startsWith("The rule threw java.lang.ClassCastException: "), reason);
+      assertTrue(reason.matches("(?s).*, at RelationTest.java:\\d+"), reason);
+
+      var custom = Condition.pin(cp, Rules.class.getName() + "#brokenDiagnostic");
+      assertEquals(
+          "The rule threw " + Rules.DiagnosticException.class.getName(),
+          Condition.judge(call, custom, worker).reason());
+
+      var permission = Condition.pin(cp, Rules.class.getName() + "#broken");
+      var scope = Optional.of(new Scope(List.of("outcome/return")));
+      var challenges = new Challenges(call.method(), permission, scope, true, worker);
+      challenges.unchanged(call);
+      challenges.challengeUnchanged();
+      var tests = challenges.summary();
+      assertTrue(tests.unanswered() > 1, tests::toString);
+      String silence = tests.silence().orElseThrow();
+      assertTrue(
+          silence.contains("IllegalStateException: no price for java.lang.Object@..., at"),
+          silence);
+    }
+  }
+
+  private static CallRecord call() {
+    return new CallRecord(
+        1,
+        OptionalLong.empty(),
+        new MethodRef("Store", "price", "([I)I"),
+        1,
+        "main",
+        0,
+        1,
+        new CallSite("Test", "test", "Test.java", 1),
+        new Ambient("en", "UTC", Map.of()),
+        points(20),
+        List.of(),
+        price(100),
+        points(20),
+        List.of());
+  }
+
+  @Test
   void permissionForTheBillCannotSpendPoints() throws Exception {
     var cp = List.of(Path.of(System.getProperty("checks")));
     var relation = Condition.pin(cp, Rules.class.getName() + "#bill");
-    var call =
-        new CallRecord(
-            1,
-            OptionalLong.empty(),
-            new MethodRef("Store", "price", "([I)I"),
-            1,
-            "main",
-            0,
-            1,
-            new CallSite("Test", "test", "Test.java", 1),
-            new Ambient("en", "UTC", Map.of()),
-            points(20),
-            List.of(),
-            price(100),
-            points(20),
-            List.of());
+    var call = call();
     var scope = new Scope(List.of("outcome/return"));
     try (var worker = new Replayer(cp, Duration.ofSeconds(30))) {
       for (int remaining : List.of(20, 0)) {

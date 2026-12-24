@@ -325,6 +325,19 @@ public final class Main {
     return report.exitCode();
   }
 
+  static void show(List<FixReport.AddedUse> added) {
+    for (var field : added)
+      System.out.println(
+          safe(
+              "Not compared: added field "
+                  + field.declaringClass()
+                  + "."
+                  + field.field()
+                  + ", in objects of "
+                  + field.calls()
+                  + " calls"));
+  }
+
   private static void printFixReport(FixReport report, Path file) {
     for (var row : report.calls()) {
       String detail =
@@ -342,6 +355,7 @@ public final class Main {
     System.out.printf(
         "%d unchanged, %d changed (%d unexplained), %d unknown, %d unfaithful, %d dropped%n",
         t.unchanged(), t.changed(), t.unexplained(), t.unknown(), t.unfaithful(), t.dropped());
+    show(report.added());
     report.problems().forEach(p -> System.out.println(safe(p)));
     report
         .explanation()
@@ -391,7 +405,7 @@ public final class Main {
       var recorded = Execution.files(oldPath);
       try (var old = rerun(recorded, observed, recorded, evidence);
           var next = rerun(Execution.files(newPath), observed, recorded, evidence)) {
-        report = Checker.check(evidence, new IsolatedRerun(Map.of("old", old, "new", next)));
+        report = Checker.check(evidence, IsolatedRerun.ofVersions(Map.of("old", old, "new", next)));
       }
     } else if (!options.path.isEmpty())
       try (var workers = new Workers(options, judging, evidence, condition)) {

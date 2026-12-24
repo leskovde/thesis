@@ -29,6 +29,7 @@ final class ApplicationLoader extends URLClassLoader {
       List<Interaction> interactions,
       CrossingPolicy policy,
       Function<Predicate<MethodRef>, Lambdas> lambdas,
+      Programs programs,
       Map<MethodRef, Integer> watched,
       BitSet entered)
       throws ReflectiveOperationException {
@@ -37,7 +38,7 @@ final class ApplicationLoader extends URLClassLoader {
     this.entered = entered;
     this.target = target;
     this.boundary = boundary;
-    gaps = new Gaps(this, lambdas.apply(method -> isCrossing(method, true)));
+    gaps = new Gaps(this, lambdas.apply(method -> isCrossing(method, true)), programs);
     behindLambdas = gaps.lambdas.implementations();
     restore = new Restore(this, gaps);
     crossings = new Crossings(interactions, restore, gaps, policy);

@@ -2,13 +2,16 @@ package cz.cuni.mff.d3s.autodebugger.evidence;
 
 import cz.cuni.mff.d3s.autodebugger.trace.CallRecord;
 import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
+import cz.cuni.mff.d3s.autodebugger.trace.HeapNode;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import cz.cuni.mff.d3s.autodebugger.trace.Value;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * The rules of {@code proofs/README.md}, one method each. They are given trials whose verdicts were
@@ -40,6 +43,11 @@ final class Rules {
   /** The most gaps in a state of a trial that the claim rests on. */
   private int gaps;
 
+  /** What the claim says that nobody compared between versions. */
+  private List<Claim.NewField> leftOut = List.of();
+
+  private Set<String> classes = Set.of();
+
   Rules(List<CallRecord> calls, List<Seen> trials) {
     calls.forEach(call -> this.calls.put(call.id(), call));
     this.trials = trials;
@@ -47,6 +55,8 @@ final class Rules {
 
   void check(Claim claim) throws Unsupported {
     gaps = 0;
+    leftOut = List.of();
+    classes = Set.of();
     apply(claim instanceof Claim.WithGaps declared ? declared.claim() : claim);
     int said = claim instanceof Claim.WithGaps declared ? declared.gaps() : 0;
     require(
@@ -60,7 +70,18 @@ final class Rules {
     else if (claim instanceof Claim.Reverses c) reverses(c.version(), c.change(), c.other());
     else if (claim instanceof Claim.Refutes c) disagrees(c);
     else if (claim instanceof Claim.ChangesRebased c) changesRebased(c);
-    else changesExactly((Claim.ChangesExactly) claim);
+    else if (claim instanceof Claim.LeavingOut c) {
+      leftOut = c.fields();
+      classes = c.classes();
+      int to =
+          c.claim() instanceof Claim.ChangesRebased r
+              ? r.to()
+              : ((Claim.ChangesExactly) c.claim()).to();
+      for (Seen trial : trials)
+        if (trial.version() == to)
+          require(!shows(trial.behaviour()), "a trial shows a field that the claim leaves out");
+      apply(c.claim());
+    } else changesExactly((Claim.ChangesExactly) claim);
   }
 
   private void reproduces(int version, long id) throws Unsupported {
@@ -150,7 +171,7 @@ final class Rules {
               claim.to(),
               id,
               before(id),
-              t -> t.strict() && t.behaviour().equals(recorded) != changed),
+              t -> t.strict() && alike(t.behaviour(), recorded) != changed),
           "no strict trial shows that call " + id + (changed ? " changes" : " stays the same"));
     }
   }
@@ -184,9 +205,29 @@ final class Rules {
               claim.to(),
               id,
               before(id),
-              t -> t.strict() && t.behaviour().equals(old.get(0)) != changed),
+              t -> t.strict() && alike(t.behaviour(), old.get(0)) != changed),
           "no strict trial shows that call " + id + (changed ? " changes" : " stays the same"));
     }
+  }
+
+  /** Whether the new version did the same, but for what the claim leaves out. */
+  private boolean alike(Behaviour next, Behaviour old) {
+    if (leftOut.isEmpty()) return next.equals(old);
+    return sorted(next).equals(sorted(old));
+  }
+
+  /** Then somebody could have compared it, and it may well be the change. */
+  private boolean shows(Behaviour seen) {
+    return Stream.of(Behaviour.held(seen.outcome()), seen.after())
+        .flatMap(state -> state.nodes().stream())
+        .filter(HeapNode.Instance.class::isInstance)
+        .flatMap(node -> ((HeapNode.Instance) node).fields().stream())
+        .anyMatch(f -> leftOut.contains(new Claim.NewField(f.declaringClass(), f.name())));
+  }
+
+  private Behaviour sorted(Behaviour seen) {
+    return Behaviour.of(
+        HashOrder.without(classes, seen.outcome()), HashOrder.without(classes, seen.after()));
   }
 
   private boolean ends(int version, Change change, Verdict verdict) {

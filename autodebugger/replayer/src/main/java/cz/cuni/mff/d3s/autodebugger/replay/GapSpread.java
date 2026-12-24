@@ -138,7 +138,8 @@ final class GapSpread {
     }
   }
 
-  private boolean isReadByJdk(HeapNode node, int position) throws ReflectiveOperationException {
+  /** Whether JDK code reads this reference of the object without the program seeing it. */
+  boolean isReadByJdk(HeapNode node, int position) throws ReflectiveOperationException {
     if (node instanceof HeapNode.Lambda lambda)
       return !restore.lambdas().passesToApplication(lambda, restore);
     return !(node instanceof HeapNode.Instance instance)

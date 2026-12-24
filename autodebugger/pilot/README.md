@@ -25,7 +25,7 @@ cd pilot
 | `decides.py` | a session per call that a stop shows ([instructions](instructions/decides.md)). Unclear ones go into `STUDY/unclear.md` for a person |
 | `call_text.py` | such a call as text |
 | `truth.py` | exit codes of the hidden checks |
-| `report.py` | all tables and the stop rules, from `rows/` only. `python3 -m unittest test_report` checks it on rows worked out by hand |
+| `report.py` | all tables and the stop rules, from `rows/` only. `python3 -m unittest test_report test_recordings` checks it on rows worked out by hand, and when a task is recorded again |
 | `author.sh`, `all-authors.sh` | made the changes |
 | `session.sh`, `box.sh` | sandbox and sessions; `box.sh` closes more than the authors' sandbox did |
 | `dev/` | `make.py` builds small programs, tasks and changes outside the project; `sandbox-test.py` tries to look out of the sandbox |
@@ -47,8 +47,10 @@ cd pilot
 - **The writer hears about form only.** It gets the message of the compiler, of the recorder for methods that it added, of
   the gate if that ends with an error, and of rules that give no answer on the old program. The rules are tried by comparing
   the old program with itself. If the gate *decides* something there, for example that a contract is toothless, this
-  is in the row under `itself`, and the writer is not told. The gate keeps no message for a permission that gives no answer, only
-  how often that happened, so the writer gets a general sentence then.
+  is in the row under `itself`, and the writer is not told.
+- The writer is also told, once per method, if a method that it added has no comparable call. This is no try either.
+- If no call of a recording is comparable with itself, the task is recorded again, at most three times in all, before a contract is
+  judged. Every attempt is in the row under `recordings` and in the report.
 - If a contract calls all comparable calls of its method wrong, and there are at least 20, the writer is asked once
   whether it runs the program on inputs of its own. This is no try, and the writer may keep the contract.
 - Both sessions about a change see a copy with two commits, "The program" and "The change", without the name of the author.

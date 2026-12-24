@@ -70,6 +70,8 @@ final class Invocation {
     Snapshot after = end.capture(types, roots, statics);
     if (end.unsupported() >= 0)
       return unsupported(new Places(after, "after").of(end.unsupported()), policy);
+    Set<AddedField> more = new TreeSet<>(ending.added());
+    more.addAll(end.added());
     var seen =
         new Observation.Observed(
             actual,
@@ -78,7 +80,8 @@ final class Invocation {
             restore.untouched(),
             restore.unread(ending, end),
             restore.unsaved(ending, end),
-            restore.sinks.writes());
+            restore.sinks.writes(),
+            List.copyOf(more));
     // The doubt may be about the result, unless the result is the recorded one.
     if (restore.doubt().isPresent()
         && !(before.equals(call.before())

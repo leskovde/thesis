@@ -16,7 +16,7 @@ final class Restore {
   private final Memory memory;
   final Resources resources;
   final Sinks sinks;
-  private final FieldLayouts layouts = new FieldLayouts();
+  private final FieldLayouts layouts;
 
   ReflectiveCapture capture() {
     return new ReflectiveCapture(layouts, gaps);
@@ -26,6 +26,7 @@ final class Restore {
     this.loader = loader;
     this.gaps = gaps;
     memory = new Memory();
+    layouts = new FieldLayouts(gaps.unknown::added);
     resources = new Resources(this, gaps);
     sinks = new Sinks(gaps);
   }
@@ -260,14 +261,27 @@ final class Restore {
     missing = new Untouched(unknown, shown);
     missingLambdas = new Untouched(unmade, lambdas);
     declare(nodes, objects, spread, gapAt, near, beyond);
+    for (int i = near.nextSetBit(0); i >= 0; i = near.nextSetBit(i + 1))
+      if (!spread.isGap(i)) {
+        boolean constant = nodes.get(i) instanceof HeapNode.EnumConstant;
+        if (constant || nodes.get(i) instanceof HeapNode.Instance)
+          gaps.unknown.mark(objects[i], new Gap.Unread(places.of(i)), constant || bound.get(i));
+      }
+    var hashes = new UnknownHashes(nodes, objects, spread, gaps, places, layouts);
     // Keys must see populated fields. Nested containers usually occur later in BFS order.
     for (int i = nodes.size() - 1; i >= 0; i--) {
       if (spread.isGap(i) || spread.isSink(i) || !near.get(i)) continue;
       List<@Nullable Object> keys = List.of();
-      if (nodes.get(i) instanceof HeapNode.Hashed hashed) keys = fill(objects[i], hashed, objects);
+      if (nodes.get(i) instanceof HeapNode.Hashed hashed) {
+        keys = resolve(hashed, objects, true);
+        List<@Nullable Object> values = resolve(hashed, objects, false);
+        if (hashes.needed(i, keys, values)) continue;
+        fill(objects[i], Containers.build(objects[i].getClass(), keys, values));
+      }
       if (!Canonical.keepsOrder(nodes.get(i), objects[i], keys))
         doubt = "Every JVM iterates this collection in an order of its own: " + places.of(i);
     }
+    hashes.close(near);
     Object[] result = new Object[graph.roots().size()];
     for (int i = 0; i < result.length; i++) result[i] = resolve(graph.roots().get(i), objects);
     return result;
@@ -381,22 +395,18 @@ final class Restore {
     gaps.add(unread, holders);
   }
 
-  /**
-   * Takes the contents from a new container, because this one may already be in use elsewhere.
-   *
-   * @return the keys in their recorded order
-   */
-  private List<@Nullable Object> fill(Object target, HeapNode.Hashed hashed, Object[] objects)
-      throws ReflectiveOperationException {
-    List<@Nullable Object> keys = new ArrayList<>();
-    List<@Nullable Object> values = new ArrayList<>();
-    for (var entry : hashed.entries()) {
-      keys.add(resolve(entry.key(), objects));
-      values.add(resolve(entry.value(), objects));
-    }
-    Object built = Containers.build(target.getClass(), keys, values);
+  /** Takes the contents from a new container, because this one may already be in use elsewhere. */
+  private void fill(Object target, Object built) throws IllegalAccessException {
     for (Field field : layouts.fields(target.getClass())) field.set(target, field.get(built));
-    return keys;
+  }
+
+  /** The keys or the values, in their recorded order. */
+  private static List<@Nullable Object> resolve(
+      HeapNode.Hashed hashed, Object[] objects, boolean isKeys) {
+    List<@Nullable Object> all = new ArrayList<>();
+    for (var entry : hashed.entries())
+      all.add(resolve(isKeys ? entry.key() : entry.value(), objects));
+    return all;
   }
 
   private static @Nullable Object resolve(Value value, Object[] objects) {
@@ -424,8 +434,12 @@ final class Restore {
     if (node instanceof HeapNode.Text t) return t.value();
     Class<?> owner = type(node.type());
     if (node instanceof HeapNode.EnumConstant e) {
-      for (Object v : owner.getEnumConstants())
-        if (((Enum<?>) v).name().equals(e.constant())) return v;
+      // getEnumConstants calls the instrumented values(), reading the synthetic $VALUES array.
+      Field field = owner.getDeclaredField(e.constant());
+      if (field.isEnumConstant()) {
+        field.setAccessible(true);
+        return field.get(null);
+      }
     } else if (node instanceof HeapNode.Array a)
       return Array.newInstance(owner.getComponentType(), a.elements().size());
     else if (node instanceof HeapNode.Hashed) return memory.allocate(owner);

@@ -2,6 +2,7 @@ package cz.cuni.mff.d3s.autodebugger.replay;
 
 import cz.cuni.mff.d3s.autodebugger.trace.Outcome;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
+import java.util.List;
 import java.util.Optional;
 
 /** What happened, without any claim that it reproduced the recording. */
@@ -12,6 +13,8 @@ public sealed interface Observation {
    * An answer.
    *
    * @param writes what the call wrote. No recording has this, so only two replays can be compared
+   * @param added fields that this version added to objects of the outcome or the state after. The
+   *     snapshots do not have them
    */
   record Observed(
       Outcome outcome,
@@ -20,8 +23,24 @@ public sealed interface Observation {
       Untouched gaps,
       UnreadLambdas unread,
       Unsaved unsaved,
-      Writes writes)
+      Writes writes,
+      List<AddedField> added)
       implements Observation {
+    public Observed {
+      added = List.copyOf(added);
+    }
+
+    public Observed(
+        Outcome outcome,
+        Snapshot after,
+        CrossingPolicy policy,
+        Untouched gaps,
+        UnreadLambdas unread,
+        Unsaved unsaved,
+        Writes writes) {
+      this(outcome, after, policy, gaps, unread, unsaved, writes, List.of());
+    }
+
     public Observed(Outcome outcome, Snapshot after, CrossingPolicy policy) {
       this(outcome, after, policy, Untouched.NONE, UnreadLambdas.NONE, Unsaved.NONE, Writes.NONE);
     }
@@ -37,7 +56,14 @@ public sealed interface Observation {
       if (outcome instanceof Outcome.Threw t)
         named = new Outcome.Threw(t.type(), Unsaved.named(t.throwable(), unsaved.outcome()));
       return new Observed(
-          named, Unsaved.named(after, unsaved.after()), policy, gaps, unread, unsaved, writes);
+          named,
+          Unsaved.named(after, unsaved.after()),
+          policy,
+          gaps,
+          unread,
+          unsaved,
+          writes,
+          added);
     }
   }
 

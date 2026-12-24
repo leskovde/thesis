@@ -35,6 +35,13 @@ final class Description {
           + c.gaps()
           + (c.gaps() == 1 ? " gap" : " gaps")
           + " and none had more";
+    if (claim instanceof Claim.LeavingOut c)
+      return words(c.claim())
+          + ", not counting the added fields "
+          + c.fields().stream()
+              .map(f -> f.declaringClass() + "." + f.name())
+              .collect(Collectors.joining(", "))
+          + ", which nobody compared, and the order of hash containers with such keys";
     if (claim instanceof Claim.Refutes c)
       return "in version "
           + c.version()
