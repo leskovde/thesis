@@ -40,6 +40,7 @@ def main():
         "development": "--development" in sys.argv,
         "uncommitted": output("git", "status", "--porcelain", "."),
         "claude": output("claude", "--version"),
+        "codex": output("codex", "--version"),
         "files": frozen_files(study)})
     print("frozen in", study / "freeze.json")
 

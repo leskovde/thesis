@@ -396,11 +396,11 @@ def full_answer(out):
 
 
 def answered(study, work, prompt):
-    """Asks Opus until <work>/answer.json has the form of an answer, at most three times.
+    """Asks Astra until <work>/answer.json has the form of an answer, at most three times.
     Returns the answer, None if there is none, and what it cost."""
     uses, given = [], None
     for number in (1, 2, 3):
-        uses.append(ask(study, work, "opus", number, prompt))
+        uses.append(ask(study, work, "astra", number, prompt))
         with contextlib.suppress(OSError, ValueError):
             given = json.loads((work / "answer.json").read_text())
         if isinstance(given, dict) and {"answer", "reason"} <= given.keys():

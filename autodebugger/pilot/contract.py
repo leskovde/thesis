@@ -186,7 +186,7 @@ def compare_with_itself(study, task, recording, rules, out):
 
 
 def rules_of(study, task):
-    return study.once(f"{task}.rules", lambda work: write_rules(study, work, task, "opus"))
+    return study.once(f"{task}.rules", lambda work: write_rules(study, work, task, "astra"))
 
 
 def main():

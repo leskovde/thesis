@@ -247,3 +247,9 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     replayed. A stand-in for such writers is being built, which also compares what two versions write. It is used in
     C and D if it is merged and checked before the freeze. **This helps C and D.** The reason was our own shop; nobody who
     works on it knows whether the pilot programs do this.
+25. **Judge and contract-writer model switched to GPT-6.3 Astra, 2026-12-24**, before the freeze and before any arm ran.
+    Claude hit its weekly usage limit until 2026-12-28 17:00, while Codex (GPT-6.3 Astra) is available. To avoid stalling
+    the pilot, Arm B, the contract writer for C and D, and the shown-call judge (`decides.py`) use **GPT-6.3 Astra**
+    (medium effort) instead of Claude Opus 5.6. Because GPT-6.3 Astra is also one of the three change authors (10 of the
+    30 changes), results are reported both overall and split by author (Astra's 10 changes vs. Sonnet and Haiku's 20
+    changes) so any same-model effect is visible. `D-author` for Sonnet and Haiku changes waits until Claude is available.
