@@ -65,7 +65,7 @@ With gaps, the checker also refuses
 snapshot, whatever the unsaved objects hold. The state in which the call really started is one of them. The
 program itself, started there without a replayer's watch and with its crossings answered as recorded,
 does what the trial shows, and the claim is true of these runs. The same goes for each changed state. This
-holds for every kind of claim but `Refutes` and `ChangesRebased`, which have no proof and are `WITHOUT_PROOF` with gaps, too. A
+holds for every kind of claim but `Refutes`, `ChangesRebased` and `LeavingOut`, which have no proof and are `WITHOUT_PROOF` with gaps, too. A
 condition that reads a gap has no value, so that its refutation is `REJECTED`. It is proven in the model (`accepted_claims_hold_for_the_program` in
 [proofs](../proofs/README.md#from-replays-to-the-program)).
 
@@ -125,6 +125,15 @@ record in the file stays as it was recorded.
 The status is `WITHOUT_PROOF`. Without a rerun the report says that it follows by a rule without proof if
 the testimony is true, and neither `allAccepted()` nor `allConfirmed()` holds.
 
+## Fields that nobody compared
+
+`Claim.LeavingOut` wraps `ChangesExactly` or `ChangesRebased` when version `to` has more fields in recorded
+classes. It names them by class and field. Trials do not show their values, and a claim is `REJECTED` if one
+does. The old version still has to do exactly what the record says. Only between the versions the checker sorts
+the entries of each `HashMap`, `HashSet` and `ConcurrentHashMap` with a key that is or leads to an object with a
+field declared by one of the named classes, because the order depends on hashes, and these on the new fields. So
+the claim does not say that the order is the same. The status is `WITHOUT_PROOF`: the model knows no such fields.
+
 ## Why edits are explicit
 
 Version 1 named edits by their index in a plan that `Difference` computes, so a checker had to trust or
@@ -135,22 +144,22 @@ does not matter. A trial holds its state and says nothing about edits.
 Left out compared with version 1: the calls that were only searched (they support no claim), best
 index, status, strength, limits (now a free-text note) and paths as text (the report renders them).
 
-## ADCE version 5
+## ADCE version 6
 
 Integers are big-endian; `i` has 32 bits, `l` 64, `b` 8. `text` is an `i` count of UTF-16 units, then the
 units. `list(T)` is an `i` count up to 500,000, then the items. `blob(T)` is an `i` length up to
 16,777,216, then a self-contained [trace-store payload](../trace-store/README.md). The second number
 of the file is the version of the trace format. A file with another number in either place is refused,
-so evidence of version 4 has to be made again.
+so evidence of version 5 has to be made again.
 
-New in version 5 are the claim `ChangesRebased` and `order`: how the JVM of the recording iterated `Set.of` and `Map.of`, copied from
+New in version 6 is the claim `LeavingOut`. New in version 5 were the claim `ChangesRebased` and `order`: how the JVM of the recording iterated `Set.of` and `Map.of`, copied from
 the trace. All trials ran under it, and `IsolatedRerun` needs workers that use it, too. Without
 it, a program whose behaviour depends on such an order can look different in a rerun, and true claims are
 rejected. The order comes from the file, so like the calls it is only as good as the recorder. Every
 claim is about this order and says nothing about others.
 
 ```text
-file    = "ADCE" i(5) i(4) list(text version) order list(blob(Call)) rule list(trial)
+file    = "ADCE" i(6) i(4) list(text version) order list(blob(Call)) rule list(trial)
           list(claim) text(notes) i(CRC32C of all bytes before it) EOF
 order   = b(0) not known | b(1) l(salt) b(reversed)
 trial   = i(version) l(call) blob(Snapshot state) text(policy) result text(verdict) text(note)
@@ -164,6 +173,7 @@ claim   = b(0) i(version) l(call)                         reproduces
         | b(6) i(version) change text(source) text(class) text(method) text(descriptor)
           text(SHA-256) b(holds)                          this condition is wrong about this state
         | b(7) i(from) i(to) list(l call) list(l changed) exactly these change, from replays
+        | b(8) list(text(class) text(field)) claim        b(4) or b(7), without these fields
 change  = l(call) blob(Snapshot joint) list(edit)
 edit    = b(0) list(i owner) i(slot) list(value old) list(value new) | b(1) list(i owner) text text
 value   = b(0) | b(1) text(primitive type) l(bits) | b(2) i(node)
@@ -219,7 +229,7 @@ Fourteen faults put into `Gaps`, `Rules` and `Checker` by hand were each caught 
 | Part | Lines of code |
 |---|---:|
 | this module | 1,074 (1,210 with comments) |
-| of which rules, states and behaviour (compared with the model, except `Refutes` and `ChangesRebased`) | 356 |
+| of which rules, states and behaviour (compared with the model, except `Refutes`, `ChangesRebased` and `LeavingOut`) | 356 |
 | of which counting gaps (**not** compared with the model) | 81 |
 | `trace-model` | 268 |
 | `EventCodec` in `trace-store` | 358 |

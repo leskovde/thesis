@@ -14,6 +14,8 @@ dependencies {
 }
 
 tasks.test {
+    jvmArgs(
+        listOf("java.lang", "java.util", "java.util.concurrent").map { "--add-opens=java.base/$it=ALL-UNNAMED" })
     systemProperty("fixcheckStudy", providers.gradleProperty("fixcheckStudy").orElse("false").get())
     testLogging { showStandardStreams = true }
     overlays.forEach {

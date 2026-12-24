@@ -132,6 +132,15 @@ public final class EvidenceWriter {
       text(c.condition().method().descriptor());
       text(c.condition().sha256());
       out.writeBoolean(c.holds());
+    } else if (claim instanceof Claim.LeavingOut c) {
+      out.writeByte(8);
+      list(
+          c.fields(),
+          field -> {
+            text(field.declaringClass());
+            text(field.name());
+          });
+      claim(c.claim());
     } else if (claim instanceof Claim.ChangesRebased c) {
       out.writeByte(7);
       out.writeInt(c.from());

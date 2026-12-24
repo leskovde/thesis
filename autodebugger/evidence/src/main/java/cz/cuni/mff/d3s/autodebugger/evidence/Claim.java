@@ -4,6 +4,8 @@ import cz.cuni.mff.d3s.autodebugger.trace.CanonicalForm;
 import cz.cuni.mff.d3s.autodebugger.trace.MethodRef;
 import cz.cuni.mff.d3s.autodebugger.trace.Snapshot;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** What evidence can support. Versions are indices into {@link Evidence#versions()}. */
 public sealed interface Claim {
@@ -37,6 +39,26 @@ public sealed interface Claim {
     public ChangesRebased {
       calls = List.copyOf(calls);
       changed = List.copyOf(changed);
+    }
+  }
+
+  /** An instance field that only one of two versions has. */
+  record NewField(String declaringClass, String name) {}
+
+  /**
+   * Another claim about two versions, of which nobody compared all: the second version has these
+   * fields in addition, and the trials do not show what they held. Nor is the order compared in
+   * which a hash container iterates whose keys have such fields. No proof covers the rule for this.
+   */
+  record LeavingOut(List<NewField> fields, Claim claim) implements Claim {
+    public LeavingOut {
+      fields = List.copyOf(fields);
+      if (fields.isEmpty() || !(claim instanceof ChangesExactly || claim instanceof ChangesRebased))
+        throw new IllegalArgumentException("only a comparison of versions can leave out fields");
+    }
+
+    Set<String> classes() {
+      return fields.stream().map(NewField::declaringClass).collect(Collectors.toSet());
     }
   }
 

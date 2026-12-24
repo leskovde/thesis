@@ -22,7 +22,7 @@ import java.util.zip.CheckedInputStream;
 /** Reads ADCE version 5, described in {@code README.md}. Any malformed input is an IOException. */
 public final class EvidenceReader {
   public static final int MAGIC = 0x41444345;
-  public static final int VERSION = 5;
+  public static final int VERSION = 6;
   public static final int MAX_ITEMS = 500_000;
   public static final int MAX_DEPTH = 64;
 
@@ -115,6 +115,7 @@ public final class EvidenceReader {
       case 7 ->
           new Claim.ChangesRebased(
               in.readInt(), in.readInt(), list(in::readLong), list(in::readLong));
+      case 8 -> new Claim.LeavingOut(list(() -> new Claim.NewField(text(), text())), claim());
       default -> throw unknown();
     };
   }

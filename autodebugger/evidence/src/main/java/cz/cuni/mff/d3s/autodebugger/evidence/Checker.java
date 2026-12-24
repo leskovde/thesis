@@ -72,7 +72,7 @@ public final class Checker {
     if (!problems.isEmpty())
       return new Ruling(claim, Status.REJECTED, "; the trials are not credible");
     if (bare(claim) instanceof Claim.Refutes refutes) return refutation(claim, refutes, trials);
-    if (bare(claim) instanceof Claim.ChangesRebased) {
+    if (bare(claim) instanceof Claim.ChangesRebased || bare(claim) instanceof Claim.LeavingOut) {
       try {
         new Rules(evidence.calls(), trials).check(claim);
         return new Ruling(claim, Status.WITHOUT_PROOF, "");
