@@ -1,6 +1,7 @@
 # Related work
 
-Searched and checked on 2026-12-22. References are keys in [references.bib](references.bib).
+Searched and checked on 2026-12-22, with additions on checked changes on 2026-12-25.
+References are keys in [references.bib](references.bib).
 
 ## How far each source was read
 
@@ -261,13 +262,17 @@ Consequences:
   experiment; and the refutation can be checked by others.
 - That group works on exactly this. Expect a follow-up; search again before submission.
 
-## Checked changes (added 2026-12-22)
+## Checked changes (added 2026-12-22, expanded 2026-12-25)
 
 For the two later directions in `DESIGN.md`: fixes checked against real calls, and the gate for agents' changes.
 Section B above still holds: comparing two versions on recorded calls is **not** new.
 
 | Work | Read | What it does | What it leaves open |
 |---|---|---|---|
+| Change contracts, Yi et al., ISSTA 2013 (`yi2013changecontracts`) | P, language and checking approach | Extends JML to relate the pre- and post-states of a method across versions and to state what is preserved. The tool checks change contracts with tests | This is close to our *permission*, which relates old and new behaviour for one change and requires the rest to stay equal. Our gate checks that relation on replayed call records and checks lasting contracts separately |
+| Dynamic software updating, Jvolve, Subramanian et al., PLDI 2009 (`subramanian2009jvolve`), and Kitsune, Hayden et al., OOPSLA 2012 (`hayden2012kitsune`) | P, state transformation | Jvolve uses class and object transformers for Java. Kitsune generates code to traverse and transform old state in C from programmer-written specifications | This is the heap-layout and schema-evolution problem behind the pilot's Lower Wall. Both migrate live state for an update. Cross-version replay needs to map a recorded snapshot into the new layout and account for how the mapping affects the comparison |
+| Regression verification, Godlin and Strichman, DAC 2009 (`godlin2009regression`) | A | Seeks to prove equivalence of closely related program versions | A proof of equivalence applies to the inputs covered by its assumptions. The gate compares individual calls and uses permissions where behaviour is intended to change |
+| Safe regression test selection, Rothermel and Harrold, TOSEM 1997 (`rothermel1997selection`), and Ekstazi, Gligoric et al., ISSTA 2015 (`gligoric2015ekstazi`) | P, selection and safety | Rothermel and Harrold compare control-flow graphs to select tests that can exercise changes under stated assumptions. Ekstazi checks whether files a test depended on have changed | This gives a basis for filtering incomparable calls out of the gate when they cannot reach or otherwise depend on changed code. An incomplete replay may stop before that dependency can be determined |
 | Poracle, Ismayilzada et al., TOSEM 2023 | abstract, introduction | The user adds a *preservation condition* to the failing test: where it holds, the old and the patched version must agree. Fuzzing looks for an input that breaks this and so rejects the patch | A person writes the condition. Inputs are fuzzed from one test, not taken from a running program |
 | Kiro, "property-aware code evolution", Amazon, blog post, 19 Feb 2026 | in part | The agent writes the bug condition C and the postcondition P. *Fix*: C implies P. *Preservation*: outside C nothing changes. Both are tested as properties | Inputs are generated. The post reports no controlled evaluation of the kind we plan |
 | Treude, "Review the Checks Instead of Code", arXiv 2612.01434, 1 Dec 2026 | in part | A position: people review changes to specifications and checks, and changes outside classes that were authorised before. States that no general automated method finds unspecified behaviour in a change | No tool and no measurements |
@@ -276,10 +281,11 @@ Section B above still holds: comparing two versions on recorded calls is **not**
 
 Consequences:
 
-- **Not new:** a condition that splits "must change" from "must not change" (Poracle, Kiro); replaying
+- **Not new:** relating old and new behaviour in a change specification (Yi et al.); a condition that
+  splits "must change" from "must not change" (Poracle, Kiro); replaying
   recorded calls on two versions (section B); reviewing checks and exceptions instead of code (Treude).
 - **Poracle and Kiro are the baselines** for the decisive experiment. RICK is the one for recorded calls.
-- **Possibly new, together:** every difference on real calls must be explained by a contract; contracts may
+- **Possibly new, together:** every difference on real calls must be explained by a permission; contracts may
   not get weaker without a person; contracts must be able to fail; the evidence can be checked by others.
 - This area moves by the week. Search again before submission.
 
