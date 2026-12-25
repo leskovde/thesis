@@ -94,24 +94,31 @@ def settles(data, change, row):
 
 
 def cost(data, arm, changes):
-    """Tokens and seconds of an arm. Rules that serve several changes count once."""
-    tokens, seconds, dollars, tasks = Counter(), 0.0, 0.0, set()
+    """Tokens, seconds and reported dollars (None if unpriced). Shared rules count once."""
+    seconds, tasks, uses = 0.0, set(), []
     for change in changes:
         row = data["changes"][change].get(arm)
         if row is None:
             continue
         seconds += row["seconds"]
-        own = row.get("own", {})
-        tokens.update(own.get("tokens", {}))
-        dollars += own.get("dollars", 0)
+        uses.append(row.get("own", {}))
         if row.get("rules_from", "").endswith(".rules"):
             tasks.add(row["task"])
     for task in tasks:
         rules = data["rules"][task]
         seconds += rules["seconds"]
-        tokens.update(rules["tokens"])
-        dollars += rules["dollars"]
-    return tokens, seconds, dollars
+        uses.append(rules)
+
+    tokens, dollars, unpriced = Counter(), 0.0, False
+    for use in uses:
+        usage = use.get("tokens", {})
+        price = use.get("dollars") or 0.0
+        tokens.update(usage)
+        dollars += price
+        # Codex rows record token use but leave dollars at zero when no price is reported.
+        if not price and any(usage.values()):
+            unpriced = True
+    return tokens, seconds, None if unpriced else dollars
 
 
 def reasons(data, arm, changes):
@@ -176,10 +183,11 @@ def show_arms(data, changes):
         if not n:
             continue
         tokens, seconds, dollars = cost(data, arm, changes)
+        price = "n/a" if dollars is None else f"{dollars:.2f}"
         lines.append([arm, n, f"{s['wrong accepted']} of {s['wrong']}", s["wrong, by behaviour"],
                       s["wrong"] - s["wrong accepted"] - s["wrong, by behaviour"], f"{s['right stopped']} of {s['right']}",
                       s["questions"], s["with a call"], s["decided by it"], f"{sum(tokens.values()):,}", f"{tokens['output']:,}",
-                      f"{dollars:.2f}", f"{seconds / 60:.1f}", f"{seconds / 60 / n:.1f}"])
+                      price, f"{seconds / 60:.1f}", f"{seconds / 60 / n:.1f}"])
     table(["Arm", "Changes", "Wrong accepted", "Wrong stopped by behaviour", "only technical", "Right stopped", "Questions",
            "with a call", "that decides", "Tokens", "of them output", "Dollars at list price", "Minutes", "per change"], lines)
 

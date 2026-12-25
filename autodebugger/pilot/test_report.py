@@ -130,6 +130,20 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(1.0, dollars)
         self.assertEqual(8 * 60, sum(report.cost(self.data, "B", self.all)[0].values()))
 
+    def test_list_price_requires_a_price_for_all_model_usage(self):
+        text = self.shown(self.data)
+        self.assertRegex(text, r"\| A +\|[^\n]*\| 0\.00 +\|")
+        self.assertRegex(text, r"\| B +\|[^\n]*\| 0\.80 +\|")
+
+        changed = rows()
+        review = next(row for row in changed if row["key"] == "01.B")
+        review["own"].update(models=["astra"], dollars=0.0)
+        self.assertRegex(self.shown(report.load(changed)), r"\| B +\|[^\n]*\| n/a +\|")
+
+        rules = next(row for row in changed if row["key"] == "T01.rules")
+        del rules["dollars"]
+        self.assertRegex(self.shown(report.load(changed)), r"\| D +\|[^\n]*\| n/a +\|")
+
     def test_reasons(self):
         found = {k: tuple(v[n] for n in ("changes", "alone", "alone, right"))
                  for k, v in report.reasons(self.data, "D", self.all).items()}
