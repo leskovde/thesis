@@ -262,3 +262,9 @@ that time; nobody working on the gate, the coordinator included, had seen a task
     blocked `codex exec resume` from reading its own `try1` rollout file. Fixed `box.sh` to allow only the session's
     own rollout file (matching `$log/session`), keeping all other Codex sessions denied, and updated `freeze.json`
     for `scripts/box.sh` with no change to the gate.
+28. **The 30-task Haiku extension is skipped, 2026-12-25**, after the pilot. With only 1 wrong change out of 30,
+    the last two comparisons have no verdict. Rule 1 ("Drop the gate" if D stops more than half of the right changes)
+    already fired decisively. D stopped 24 of 29 right changes overall (82.8%) and 23 of 26 completed right changes
+    (88.5%). This closes the extension rule for the frozen gate. The frozen pilot artifact is preserved untouched
+    at commit `0e513722`, with freeze manifest SHA-256
+    `b97a12cc592db7644ade02c0a80d45f9838d2de4bba34d9bb6694e14a3e97c87`.
